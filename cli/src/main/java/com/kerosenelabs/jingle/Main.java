@@ -19,7 +19,7 @@ import java.util.Map;
 
 public final class Main {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private final ArgumentParser parser = new ArgumentParser("jingle", "Interpreted REST endpoints for the JVM");
+    private final ArgumentParser parser = new ArgumentParser("jingle", "Write less. Get some REST.");
     private int exitCode;
 
     @FunctionalInterface

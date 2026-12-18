@@ -100,6 +100,7 @@ class CliIT {
     @Test
     void helpAndInputBindingFollowTheRegisteredCommands() throws Exception {
         String help = invoke(0, "--help");
+        assertEquals("Jingle — Write less. Get some REST.", help.lines().findFirst().orElseThrow());
         assertEquals(help, invoke(0));
         assertTrue(help.contains("jingle run FILE [--port N]"));
         assertTrue(help.contains("jingle check FILE [--json]"));
