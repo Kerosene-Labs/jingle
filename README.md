@@ -1,6 +1,8 @@
 # Jingle
 
-Jingle is an interpreted language for writing small REST services. Its Java 21 runtime checks a `.jgl` file once, then evaluates the selected endpoint for each request. You can try a request in the terminal or serve the same program over HTTPS with [Kindling](docs/kindling.md).
+**Write less. Get some REST.**
+
+Jingle is an interpreted language for writing small REST services. It checks a `.jgl` file once, then evaluates the selected endpoint for each request. You can try a request in the terminal or serve the same program over HTTPS with [Kindling](docs/kindling.md).
 
 **v0.1.0** supports public GET endpoints, typed path and query inputs, immutable local values, conditions and JSON responses. The CLI uses [Arg](https://github.com/Kerosene-Labs/arg) for command and option parsing. The built-in `jingle lsp` provides light syntax highlighting in [Zed](docs/zed.md).
 
