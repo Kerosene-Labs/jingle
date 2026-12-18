@@ -13,7 +13,15 @@ Claude and Codex share one documentation set. The owner of a behavior change upd
 
 Run `./mvnw clean verify` on Java 21. This builds the interpreter and CLI. Test `./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'` and `./jingle check fixtures/invalid/unknown-name.jgl` from the root. Expect a 200 response and a JGL108 error with exit code 1 respectively. Keep examples runnable from the packaged JAR. A source change must take effect on the next invocation without rebuilding the interpreter.
 
-For [Zed](zed.md) changes, build the adapter separately and check a `.jgl` file with an unfinished string. For [Kindling](kindling.md) upgrades, verify the package and source-tag builds, update the version and revision in [CI](../.github/workflows/verify.yml), and compare HTTPS with `eval`.
+For [Zed](zed.md) changes, build the adapter separately and check a `.jgl` file with an unfinished string. For [Arg and Kindling](dependencies.md) upgrades, compare the registry and source-tag builds. Check CLI output and exit codes for Arg changes. Compare HTTPS with `eval` for Kindling changes.
+
+## Upstream frameworks
+
+When a missing capability belongs in Arg or Kindling, tell the maintainer which project you plan to change, why, and how Jingle will use the result. Give this notice before starting upstream work and before pushing or publishing. Keep the change general enough for other users of the framework and follow its existing API style, tests and release process.
+
+Arg owns command and input parsing. Kindling owns HTTP and TLS transport. Jingle owns command names, option meanings, exit codes, language behavior and its HTTP response contract. Avoid local copies or framework patches tied to one Jingle use case.
+
+Test the upstream change with independent examples and existing callers. Verify Jingle against a staged package in a separate Maven cache. After upstream checks pass, publish the release, pin the registry version in Jingle and update the public source revision in CI. Rebuild from the published package and record the results.
 
 ## Documentation models
 

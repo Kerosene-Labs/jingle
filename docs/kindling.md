@@ -4,31 +4,7 @@ The [CLI](../cli/pom.xml) depends on [`io.kerosenelabs:kindling:0.5.1`](https://
 
 ## Building Jingle
 
-[GitHub Packages](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) requires authentication for Maven downloads, including public packages. Choose one setup below. With Kindling cached, run `./mvnw clean verify` normally.
-
-### Download with GitHub Packages
-
-If your Maven settings already configure a server named `github` with package read access, run `./mvnw clean verify`. Otherwise the [optional settings file](../.mvn/github-settings.xml) reads credentials from the environment and declares the GitHub Packages origin. In a POSIX shell with an authenticated GitHub CLI and the `read:packages` scope, use the following command from Jingle's root.
-
-```sh
-GITHUB_ACTOR="$(gh api user --jq .login)" GITHUB_TOKEN="$(gh auth token)" \
-  ./mvnw -s .mvn/github-settings.xml clean verify
-```
-
-For a 401 or 403, check the account and package read scope. After correcting authentication, add `-U` to retry a cached resolution failure. Keep tokens out of POMs, source files and logs.
-
-### Build from the public tag without GitHub credentials
-
-Run from the Jingle root with Git and a full JDK 21. Use a new temporary directory so an existing Kindling checkout is unaffected.
-
-```sh
-work=$(mktemp -d)
-git clone --depth 1 --branch v0.5.1 https://github.com/Kerosene-Labs/kindling.git "$work/kindling"
-./mvnw -f "$work/kindling/pom.xml" clean install
-./mvnw clean verify
-```
-
-The install step puts the locally built jar into your Maven cache. Use a separate cache for local development versions to keep released coordinates reproducible.
+See [Maven dependencies](dependencies.md) to resolve both Kindling and Arg, including the source build without GitHub credentials.
 
 ## Release provenance
 

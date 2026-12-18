@@ -20,8 +20,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install the pinned public Kindling tag without package credentials
+      - name: Install the pinned Arg and Kindling tags without package credentials
         run: |
+          git clone --depth 1 --branch v0.2.0 https://github.com/Kerosene-Labs/arg.git "$RUNNER_TEMP/arg"
+          test "$(git -C "$RUNNER_TEMP/arg" rev-parse HEAD)" = "20d152de0e0c941a458c65521419af01048a388b"
+          ./mvnw -B -ntp -f "$RUNNER_TEMP/arg/pom.xml" clean install
           git clone --depth 1 --branch v0.5.1 https://github.com/Kerosene-Labs/kindling.git "$RUNNER_TEMP/kindling"
           test "$(git -C "$RUNNER_TEMP/kindling" rev-parse HEAD)" = "bd1a2a9eba2660e1753622adf365163d7707dc69"
           ./mvnw -B -ntp -f "$RUNNER_TEMP/kindling/pom.xml" clean install

@@ -1,6 +1,11 @@
 package com.kerosenelabs.jingle;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.kerosenelabs.arg.ArgumentParser;
+import io.kerosenelabs.arg.Arguments;
+import io.kerosenelabs.arg.Command;
+import io.kerosenelabs.arg.exception.DuplicateCommandException;
+import io.kerosenelabs.arg.exception.UsageException;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -13,102 +18,117 @@ import java.security.GeneralSecurityException;
 import java.util.Map;
 
 public final class Main {
-    private static final String USAGE = """
-            Jingle — interpreted REST endpoints for the JVM
-
-              jingle new FILE                 Create a starter .jgl file
-              jingle check [--json] FILE      Validate without serving
-              jingle eval FILE TARGET         Evaluate one GET, e.g. '/hello/Ada?visits=2'
-              jingle run FILE [--port N]      Serve local HTTPS (8443 by default, 0 for any free port)
-              jingle lsp                      Serve highlighting over standard input/output
-              jingle --version                Print the installed version
-            """;
     private static final ObjectMapper JSON = new ObjectMapper();
+    private final ArgumentParser parser = new ArgumentParser("jingle", "Interpreted REST endpoints for the JVM");
+    private int exitCode;
 
-    private Main() {}
-
-    public static void main(String[] args) {
-        int exit = 2;
-        try {
-            exit = execute(args, System.out, System.err);
-        } catch (FileAlreadyExistsException e) {
-            System.err.println("File already exists: " + e.getFile());
-        } catch (IOException | GeneralSecurityException | InvalidPathException e) {
-            System.err.println("jingle: " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            exit = 130;
-        }
-        System.exit(exit);
+    @FunctionalInterface
+    private interface Action {
+        void run(Arguments input) throws IOException, GeneralSecurityException, InterruptedException;
     }
 
-    private static int execute(String[] args, PrintStream out, PrintStream err)
-            throws IOException, GeneralSecurityException, InterruptedException {
-        if (args.length == 0 || args.length == 1 && args[0].equals("--help")) {
-            out.print(USAGE);
-            return 0;
-        }
-        String command = args[0];
-        if (args.length == 1 && command.equals("--version")) {
-            out.println("jingle " + Main.class.getPackage().getImplementationVersion());
-            return 0;
-        }
-        if (args.length == 1 && command.equals("lsp")) {
-            return new LanguageServer(JSON).listen(System.in, out);
-        }
-        if (args.length == 2 && command.equals("new")) {
-            try (var starter = Main.class.getResourceAsStream("/greeting.jgl")) {
-                if (starter == null) {
-                    throw new IOException("Missing bundled starter");
-                }
-                Files.copy(starter, Path.of(args[1]));
-            }
-            out.println("Created " + args[1]);
-            return 0;
-        }
-        boolean structured = command.equals("check") && args.length == 3 && args[1].equals("--json");
-        boolean valid = switch (command) {
-            case "check" -> structured || args.length == 2 && !args[1].equals("--json");
-            case "eval" -> args.length == 3;
-            case "run" -> args.length == 2 || args.length == 4 && args[2].equals("--port");
-            default -> false;
-        };
-        if (!valid) {
-            err.print(USAGE);
-            return 2;
-        }
-        int port = 8443;
-        if (args.length == 4) {
-            if (!args[3].matches("[0-9]{1,5}") || Integer.parseInt(args[3]) > 65535) {
-                err.println("Port must be an integer from 0 to 65535.");
-                return 2;
-            }
-            port = Integer.parseInt(args[3]);
-        }
-        Path file = Path.of(args[structured ? 2 : 1]);
-        Program program;
+    private Main() throws DuplicateCommandException {
+        register("new", "Create a starter .jgl file", this::create).argument("FILE");
+        register("check", "Validate without serving", this::check)
+                .argument("FILE").flag("json", "Write structured diagnostics");
+        register("eval", "Evaluate one GET, e.g. '/hello/Ada?visits=2'", this::evaluate)
+                .argument("FILE").argument("TARGET");
+        register("run", "Serve local HTTPS (8443 by default, 0 for any free port)", this::serve)
+                .argument("FILE").option("port", "N", "Local HTTPS port");
+        register("lsp", "Serve highlighting over standard input/output",
+                input -> exitCode = new LanguageServer(JSON).listen(System.in, System.out));
+        register("--version", "Print the installed version",
+                input -> System.out.println("jingle " + Main.class.getPackage().getImplementationVersion()));
+        register("--help", "Show this help", input -> help(System.out));
+    }
+
+    public static void main(String[] args) throws DuplicateCommandException {
+        var cli = new Main();
         try {
-            program = Program.parse(Files.readString(file));
+            cli.parser.parseOrThrow(args.length == 0 ? new String[]{"--help"} : args);
+        } catch (UsageException e) {
+            System.err.println("jingle: " + e.getMessage());
+            cli.help(System.err);
+            cli.exitCode = 2;
+        }
+        System.exit(cli.exitCode);
+    }
+
+    private Command register(String name, String description, Action action) throws DuplicateCommandException {
+        var command = Command.of(name, description, input -> invoke(action, input));
+        parser.addCommand(command);
+        return command;
+    }
+
+    private void help(PrintStream out) {
+        out.println("Jingle — " + parser.getApplicationDescription());
+        out.println();
+        for (Command command : parser.getCommands()) {
+            out.printf("  jingle %-25s %s%n", command.getUsage(), command.getHelpText());
+        }
+    }
+
+    private void invoke(Action action, Arguments input) {
+        try {
+            action.run(input);
+        } catch (FileAlreadyExistsException e) {
+            System.err.println("File already exists: " + e.getFile());
+            exitCode = 2;
         } catch (MalformedInputException e) {
-            err.println("jingle: " + file + " must be UTF-8.");
-            return 2;
+            System.err.println("jingle: " + input.argument("FILE") + " must be UTF-8.");
+            exitCode = 2;
         } catch (SourceError e) {
             var problem = e.diagnostic();
-            if (structured) {
-                out.println(JSON.writeValueAsString(Map.of("file", file.toString(), "error", problem)));
+            String file = input.argument("FILE");
+            if (input.has("json")) {
+                System.out.println(JSON.createObjectNode().put("file", file).set("error", JSON.valueToTree(problem)));
             } else {
-                err.printf("%s:%d:%d [%s] %s%n", file, problem.line(), problem.column(),
+                System.err.printf("%s:%d:%d [%s] %s%n", file, problem.line(), problem.column(),
                         problem.code(), problem.message());
             }
-            return 1;
+            exitCode = 1;
+        } catch (IOException | GeneralSecurityException | InvalidPathException e) {
+            System.err.println("jingle: " + e.getMessage());
+            exitCode = 2;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            exitCode = 130;
         }
-        switch (command) {
-            case "check" -> out.println(structured
-                    ? JSON.writeValueAsString(Map.of("file", file.toString(), "ok", true))
-                    : "OK " + file);
-            case "eval" -> out.println(JSON.writeValueAsString(program.get(args[2])));
-            case "run" -> new LocalServer(program, JSON).serve(port, out);
+    }
+
+    private void create(Arguments input) throws IOException {
+        Path file = Path.of(input.argument("FILE"));
+        try (var starter = Main.class.getResourceAsStream("/greeting.jgl")) {
+            if (starter == null) {
+                throw new IOException("Missing bundled starter");
+            }
+            Files.copy(starter, file);
         }
-        return 0;
+        System.out.println("Created " + file);
+    }
+
+    private Program load(Arguments input) throws IOException {
+        return Program.parse(Files.readString(Path.of(input.argument("FILE"))));
+    }
+
+    private void check(Arguments input) throws IOException {
+        load(input);
+        String file = input.argument("FILE");
+        System.out.println(input.has("json")
+                ? JSON.writeValueAsString(Map.of("file", file, "ok", true))
+                : "OK " + file);
+    }
+
+    private void evaluate(Arguments input) throws IOException {
+        var response = load(input).get(input.argument("TARGET"));
+        System.out.println(JSON.writeValueAsString(response));
+    }
+
+    private void serve(Arguments input) throws IOException, GeneralSecurityException, InterruptedException {
+        String port = input.value("port").orElse("8443");
+        if (!port.matches("[0-9]{1,5}") || Integer.parseInt(port) > 65535) {
+            throw new UsageException("Port must be an integer from 0 to 65535.");
+        }
+        new LocalServer(load(input), JSON).serve(Integer.parseInt(port), System.out);
     }
 }

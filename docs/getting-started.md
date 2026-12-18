@@ -4,7 +4,7 @@ Use a full JDK 21 including `keytool`. In this checkout, `./jingle` starts the l
 
 ## Build once
 
-Start in the repository root. On macOS, select Java 21 with `export JAVA_HOME=$(/usr/libexec/java_home -v 21)` if needed. Check the Java version in `./mvnw -v`. Follow [the Kindling setup](kindling.md#building-jingle) for the first build. Once the dependency is cached, the usual build is
+Start in the repository root. On macOS, select Java 21 with `export JAVA_HOME=$(/usr/libexec/java_home -v 21)` if needed. Check the Java version in `./mvnw -v`. Follow [the Arg and Kindling setup](dependencies.md) for the first build. Once the dependencies are cached, the usual build is
 
 ```sh
 ./mvnw clean verify
@@ -12,6 +12,8 @@ Start in the repository root. On macOS, select Java 21 with `export JAVA_HOME=$(
 ```
 
 Expect `jingle 0.1.0`. Maven builds and tests the Java runtime. When you change a `.jgl` file, rerun the command that reads it. There is no build step for your file.
+
+Run `./jingle --help` to see the accepted syntax. Jingle builds this list from the commands registered with Arg.
 
 ## Make one request without a server
 

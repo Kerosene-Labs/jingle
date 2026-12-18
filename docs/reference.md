@@ -57,11 +57,13 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 | Command | Behavior |
 | --- | --- |
 | `jingle new FILE` | Copy the starter into an existing directory. Refuse to overwrite. |
-| `jingle check [--json] FILE` | Parse, check routes, names, types and control flow. No listener or generated files. |
+| `jingle check FILE [--json]` | Parse, check routes, names, types and control flow. No listener or generated files. |
 | `jingle eval FILE TARGET` | Evaluate one GET in memory and print a JSON object with `status` and `body`. |
 | `jingle run FILE [--port N]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. |
 | `jingle lsp` | Provide [syntax highlighting](zed.md) on standard input and output. |
 | `jingle --version`, `jingle --help` | Show the packaged version or usage. No arguments also prints usage. |
+
+Arg binds options anywhere after the command. Both `jingle check --json FILE` and `jingle check FILE --json` work. Supply a port as two tokens, such as `--port 8443`. Unknown and repeated options, missing option values and incorrect argument counts fail before the command runs. Use `--` to end option parsing for a filename that begins with two hyphens, for example `jingle check -- --draft.jgl`.
 
 Exit 0 means the command succeeded, including `eval` when the request returned an error status. Exit 1 signals a source error. Exit 2 covers usage, file, encoding and startup failures. Normal output goes to stdout, errors to stderr. `check --json` writes its structured source result to stdout. `lsp` reserves stdout for the protocol and exits 1 if closed before shutdown.
 

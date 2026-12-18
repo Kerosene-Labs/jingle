@@ -9,6 +9,7 @@ The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for
 | ID | Lead | Delivered and how to verify |
 | --- | --- | --- |
 | P0 | Codex | [Maven reactor](../pom.xml), wrapper, example and rejected fixtures, CLI packaging, [CI workflow](../.github/workflows/verify.yml). Run `./mvnw clean verify`. |
+| A0 | Codex | [Arg 0.2.0](dependencies.md#arg) parses commands and provides help syntax. [CLI tests](../cli/src/test/java/com/kerosenelabs/jingle/CliIT.java) check flag position, literal paths, invalid arguments, output streams and exit codes. |
 | K0 | Claude | [Kindling 0.5.1](kindling.md#release-provenance) with caller-owned listener and query fixes in PRs #20 and #21. Registry and tag builds match. The legacy keystore overload is outside the Jingle startup path. |
 | L1 | Codex | [Grammar](../spec/v0.ebnf), shared lexer, source spans, parser and `check --json`. [ProgramTest](../interpreter/src/test/java/com/kerosenelabs/jingle/ProgramTest.java) covers CRLF, Unicode, malformed literals and missing blocks. |
 | L2 | Codex | Checked [Program](../interpreter/src/main/java/com/kerosenelabs/jingle/Program.java) with typed inputs, route conflicts, lexical scope, immutable values and branches. `eval` interprets the program using request-local state. |

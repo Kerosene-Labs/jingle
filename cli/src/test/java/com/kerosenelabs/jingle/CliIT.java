@@ -98,6 +98,40 @@ class CliIT {
     }
 
     @Test
+    void helpAndInputBindingFollowTheRegisteredCommands() throws Exception {
+        String help = invoke(0, "--help");
+        assertEquals(help, invoke(0));
+        assertTrue(help.contains("jingle run FILE [--port N]"));
+        assertTrue(help.contains("jingle check FILE [--json]"));
+        assertTrue(help.contains("jingle lsp"));
+        Path file = directory.resolve("--starter.jgl");
+        invoke(0, "new", file.toString());
+        var check = JSON.readTree(invoke(0, "check", file.toString(), "--json"));
+        assertTrue(check.path("ok").asBoolean());
+        assertEquals(file.toString(), check.path("file").asText());
+        assertEquals("OK --starter.jgl", invoke(0, command("check", "--", "--starter.jgl")
+                .directory(directory.toFile())));
+        var reply = JSON.readTree(invoke(0, "eval", file.toString(), "/hello/A--B?visits=2"));
+        assertEquals("Hello, A--B", reply.path("body").path("message").asText());
+    }
+
+    @Test
+    void invalidArgumentsHaveNoSideEffectsOrProtocolOutput() throws Exception {
+        Path file = directory.resolve("must-not-exist.jgl");
+        for (String[] args : List.of(new String[]{"new", file.toString(), "extra"},
+                new String[]{"check", "--json", "--json", "missing.jgl"},
+                new String[]{"eval", "missing.jgl"},
+                new String[]{"run", "missing.jgl", "--port"},
+                new String[]{"run", "--port", "0", "missing.jgl", "--port", "0"},
+                new String[]{"lsp", "--json"}, new String[]{"--version", "extra"})) {
+            String message = invoke(2, args);
+            assertTrue(message.contains("jingle --help"), message);
+            assertEquals("", Files.readString(directory.resolve("out")));
+        }
+        assertFalse(Files.exists(file));
+    }
+
+    @Test
     void reportsInvalidUtf8WithTheSourcePath() throws Exception {
         Path file = directory.resolve("invalid encoding.jgl");
         Files.write(file, new byte[]{(byte) 0xc3, 0x28});
