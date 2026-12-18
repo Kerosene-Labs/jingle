@@ -1,0 +1,34 @@
+# Jingle
+
+Jingle is an interpreted language for writing small REST services. Its Java 21 runtime checks a `.jgl` file once, then evaluates the selected endpoint for each request. You can try a request in the terminal or serve the same program over HTTPS with [Kindling](docs/kindling.md).
+
+**v0.1.0** supports public GET endpoints, typed path and query inputs, immutable local values, conditions and JSON responses. The built-in `jingle lsp` provides light syntax highlighting in [Zed](docs/zed.md).
+
+## Try a request
+
+Use a full JDK 21. For the first build, [resolve Kindling 0.5.1](docs/kindling.md#building-jingle) via GitHub Packages or its public source tag. Then run these commands from the repository root.
+
+```sh
+./mvnw clean verify
+./jingle check docs/examples/greeting.jgl
+./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'
+```
+
+```json
+{"status":200,"body":{"message":"Hello, Ada","visits":2}}
+```
+
+Try `visits=0` to take the error branch. Use `./jingle run docs/examples/greeting.jgl` for loopback HTTPS. The server is for local development. See the [walkthrough](docs/getting-started.md) for certificate verification and a new file of your own.
+
+## Project layout
+
+Open [pom.xml](pom.xml) as a Maven project. The wrapper pins Maven 3.10.0. Maven builds the Java runtime into one executable JAR at `cli/target/jingle.jar`. Run `java -jar cli/target/jingle.jar --help` for the command list. Changes to Jingle source take effect on the next invocation.
+
+| Directory | Purpose |
+| --- | --- |
+| [interpreter](interpreter/) | Lexer, checked syntax tree, request binding and evaluation. Build independently with `./mvnw -pl interpreter -am clean verify`. |
+| [cli](cli/) | Commands, Kindling adapter, local TLS and language server in Java. Includes tests that launch the packaged JAR. |
+| [editors/zed](editors/zed/) | Zed language registration and a small Rust launcher for `jingle lsp`. |
+| [docs/examples](docs/examples/) | Runnable programs used by the tests and starter command. |
+
+[Documentation](docs/README.md) · [Language reference](docs/reference.md) · [Implementation board](docs/implementation.md) · [v1 proposal](docs/v1.md)

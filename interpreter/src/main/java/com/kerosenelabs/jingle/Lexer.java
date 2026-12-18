@@ -1,0 +1,93 @@
+package com.kerosenelabs.jingle;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** Tolerant of unfinished source so the editor and interpreter share one tokenization. */
+public final class Lexer {
+    public enum Kind { KEYWORD, TYPE, BOOLEAN, INTEGER, STRING, NAME, SYMBOL, COMMENT, INVALID, NEWLINE, EOF }
+
+    /** Positions are zero-based UTF-16 code units. Tokens never cross a line. */
+    public record Token(Kind kind, String text, int line, int column) {}
+
+    private static final Set<String> KEYWORDS = Set.of("endpoint", "GET", "allow", "public",
+            "accepts", "as", "from", "path", "query", "let", "be", "if", "else", "is",
+            "not", "less", "greater", "than", "return", "with", "end");
+
+    private Lexer() {}
+
+    public static List<Token> scan(String source) {
+        List<Token> tokens = new ArrayList<>();
+        int line = 0;
+        int startOfLine = 0;
+        int offset = 0;
+        while (offset < source.length()) {
+            int start = offset;
+            char c = source.charAt(offset++);
+            Kind kind;
+            if (c == '\n' || c == '\r') {
+                tokens.add(new Token(Kind.NEWLINE, "", line++, start - startOfLine));
+                if (c == '\r' && offset < source.length() && source.charAt(offset) == '\n') {
+                    offset++;
+                }
+                startOfLine = offset;
+                continue;
+            } else if (c == ' ' || c == '\t') {
+                continue;
+            } else if (c == '#') {
+                kind = Kind.COMMENT;
+                while (offset < source.length() && !newline(source.charAt(offset))) {
+                    offset++;
+                }
+            } else if (c == '"') {
+                kind = Kind.STRING;
+                while (offset < source.length() && !newline(source.charAt(offset))) {
+                    char next = source.charAt(offset++);
+                    if (next == '"') {
+                        break;
+                    }
+                    if (next == '\\' && offset < source.length() && !newline(source.charAt(offset))) {
+                        offset++;
+                    }
+                }
+            } else if (letter(c)) {
+                while (offset < source.length() && namePart(source.charAt(offset))) {
+                    offset++;
+                }
+                String word = source.substring(start, offset);
+                kind = switch (word) {
+                    case "Text", "Integer", "Boolean" -> Kind.TYPE;
+                    case "true", "false" -> Kind.BOOLEAN;
+                    default -> KEYWORDS.contains(word) ? Kind.KEYWORD : Kind.NAME;
+                };
+            } else if (digit(c) || c == '-' && offset < source.length() && digit(source.charAt(offset))) {
+                kind = Kind.INTEGER;
+                while (offset < source.length() && digit(source.charAt(offset))) {
+                    offset++;
+                }
+            } else {
+                kind = "{}:,+".indexOf(c) >= 0 ? Kind.SYMBOL : Kind.INVALID;
+            }
+            tokens.add(new Token(kind, source.substring(start, offset), line, start - startOfLine));
+        }
+        tokens.add(new Token(Kind.EOF, "", line, offset - startOfLine));
+        return List.copyOf(tokens);
+    }
+
+    private static boolean newline(char c) {
+        return c == '\n' || c == '\r';
+    }
+
+    private static boolean letter(char c) {
+        return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z';
+    }
+
+    private static boolean digit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private static boolean namePart(char c) {
+        return letter(c) || digit(c) || c == '_';
+    }
+}

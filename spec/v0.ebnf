@@ -1,0 +1,31 @@
+(* Jingle 0.1.0. Commas mean sequence. Brackets mark an optional part.
+   Braces mean zero or more repetitions. The lexer skips horizontal spaces,
+   comments and blank lines. EOF may replace the last line break. *)
+
+program     = endpoint, { endpoint } ;
+endpoint    = "endpoint", "GET", string, line,
+              "allow", "public", line,
+              { input }, block, "end", line ;
+input       = "accepts", name, "as", type, "from", ("path" | "query"), line ;
+type        = "Text" | "Integer" | "Boolean" ;
+
+block       = { "let", name, "be", expression, line }, (branch | response) ;
+branch      = "if", expression, line, block, "else", line, block, "end", line ;
+response    = "return", "{", [ field, { ",", field } ], "}",
+              "with", ("200" | "400" | "404"), line ;
+field       = string, ":", expression ;
+expression  = joined, [ "is", [ "not" | "less", "than" | "greater", "than" ], joined ] ;
+joined      = atom, { "+", atom } ;
+atom        = string | integer | "true" | "false" | name ;
+
+name        = letter, { letter | digit | "_" } ;
+integer     = [ "-" ], digit, { digit } ;
+letter      = ? ASCII A to Z or a to z ? ;
+digit       = ? ASCII 0 to 9 ? ;
+string      = ? double-quoted JSON string with valid Unicode scalar values ? ;
+line        = ? LF, CRLF or CR ? ;
+
+(* The decoded endpoint string is a separate path template. *)
+template    = "/", [ segment, { "/", segment } ] ;
+segment     = "{", name, "}" | literalChar, { literalChar } ;
+literalChar = letter | digit | "-" | "_" ;

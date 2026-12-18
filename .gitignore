@@ -1,0 +1,8 @@
+target/
+.idea/
+*.iml
+.DS_Store
+*.p12
+.env
+
+editors/zed/extension.wasm

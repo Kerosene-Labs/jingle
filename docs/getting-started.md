@@ -1,0 +1,78 @@
+# Run your first endpoint
+
+Use a full JDK 21 including `keytool`. In this checkout, `./jingle` starts the locally built interpreter. If the launcher is on your PATH you can type `jingle` from any directory. On Windows the corresponding commands use `.\mvnw.cmd` and `java -jar cli/target/jingle.jar`.
+
+## Build once
+
+Start in the repository root. On macOS, select Java 21 with `export JAVA_HOME=$(/usr/libexec/java_home -v 21)` if needed. Check the Java version in `./mvnw -v`. Follow [the Kindling setup](kindling.md#building-jingle) for the first build. Once the dependency is cached, the usual build is
+
+```sh
+./mvnw clean verify
+./jingle --version
+```
+
+Expect `jingle 0.1.0`. Maven builds and tests the Java runtime. When you change a `.jgl` file, rerun the command that reads it. There is no build step for your file.
+
+## Make one request without a server
+
+Open [health.jgl](examples/health.jgl). It gives the path, explicitly allows public access and returns a JSON object with a boolean field.
+
+```sh
+./jingle check docs/examples/health.jgl
+./jingle eval docs/examples/health.jgl /health
+```
+
+```text
+OK docs/examples/health.jgl
+{"status":200,"body":{"ready":true}}
+```
+
+## Write a service
+
+Choose an unused filename. `new` copies [greeting.jgl](examples/greeting.jgl) from the JAR and refuses to overwrite files. The program includes `/health` and a second endpoint with two required inputs. `name` comes from the path, `visits` from the query. `let` names the greeting. `if` selects the response.
+
+```sh
+./jingle new hello.jgl
+./jingle check hello.jgl
+./jingle eval hello.jgl '/hello/Ada?visits=2'
+./jingle eval hello.jgl '/hello/Ada?visits=0'
+```
+
+```text
+Created hello.jgl
+OK hello.jgl
+{"status":200,"body":{"message":"Hello, Ada","visits":2}}
+{"status":400,"body":{"error":"Visits must be positive"}}
+```
+
+Change `"Hello, "` in your copy and repeat the first `eval`. Try omitting `?visits=2`. The runtime reports `missing_input` for `visits` before entering your code. Quote request targets to keep the shell from interpreting `?` or `&`.
+
+## Fix a source error
+
+```sh
+./jingle check fixtures/invalid/unknown-name.jgl
+```
+
+```text
+fixtures/invalid/unknown-name.jgl:4:22 [JGL108] Unknown name 'nmae'.
+```
+
+Exit code 1 means the program failed checking. In a copy of [the fixture](../fixtures/invalid/unknown-name.jgl), change `nmae` to `name` on line 4. The same check now passes. See the [reference](reference.md#diagnostics) for structured output.
+
+## Serve the program locally
+
+```sh
+./jingle run docs/examples/greeting.jgl
+```
+
+Startup prints the path to a temporary certificate and a URL on `127.0.0.1`. In another terminal, replace the example path below with the path after `Certificate:`. Use the URL the server printed if you changed the port.
+
+```sh
+curl --cacert '/path/from/startup/localhost.pem' 'https://127.0.0.1:8443/hello/Ada?visits=2'
+```
+
+The HTTP body is `{"message":"Hello, Ada","visits":2}`. The status travels in the HTTP response. `eval` includes both in its terminal output. Press Ctrl+C to stop. Restart after editing the source or when the one-day certificate expires. Each launch creates a new certificate. Your system trust store is unchanged.
+
+If the address is in use, run `./jingle run docs/examples/greeting.jgl --port 0` for an available port. If the JAR is missing, rerun `./mvnw clean verify`. If TLS startup fails, check the selected JDK for `bin/keytool` and ensure loopback sockets are allowed.
+
+This is a public, local development service. Keep it on loopback and use sample data. For syntax highlighting, follow the [Zed guide](zed.md).

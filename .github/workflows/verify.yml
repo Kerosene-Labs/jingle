@@ -1,0 +1,45 @@
+name: Verify Jingle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the pinned public Kindling tag without package credentials
+        run: |
+          git clone --depth 1 --branch v0.5.1 https://github.com/Kerosene-Labs/kindling.git "$RUNNER_TEMP/kindling"
+          test "$(git -C "$RUNNER_TEMP/kindling" rev-parse HEAD)" = "bd1a2a9eba2660e1753622adf365163d7707dc69"
+          ./mvnw -B -ntp -f "$RUNNER_TEMP/kindling/pom.xml" clean install
+      - name: Verify the interpreter, packaged CLI, LSP and HTTPS server
+        run: |
+          ./mvnw -B -ntp clean verify
+          ./jingle check docs/examples/greeting.jgl
+          ./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'
+
+  zed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the Zed launcher
+        working-directory: editors/zed
+        run: |
+          rustup target add wasm32-wasip2
+          cargo build --locked --release --target wasm32-wasip2

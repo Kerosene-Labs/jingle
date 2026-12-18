@@ -1,0 +1,3 @@
+endpoint GET "/private"
+    return {"ok": true} with 200
+end

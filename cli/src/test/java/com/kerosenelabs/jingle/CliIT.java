@@ -1,0 +1,115 @@
+package com.kerosenelabs.jingle;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CliIT {
+    static final ObjectMapper JSON = new ObjectMapper();
+    static final Path EXAMPLES = Path.of("../docs/examples");
+    @TempDir Path directory;
+
+    static ProcessBuilder command(String... args) {
+        var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-jar", Path.of("target/jingle.jar").toAbsolutePath().toString()));
+        command.addAll(List.of(args));
+        return new ProcessBuilder(command);
+    }
+
+    private String invoke(int status, String... args) throws IOException, InterruptedException {
+        return invoke(status, command(args));
+    }
+
+    private String invoke(int status, ProcessBuilder command) throws IOException, InterruptedException {
+        Path stdout = directory.resolve("out");
+        Path stderr = directory.resolve("err");
+        var process = command.redirectOutput(stdout.toFile()).redirectError(stderr.toFile()).start();
+        try {
+            assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+            String out = Files.readString(stdout);
+            String err = Files.readString(stderr);
+            assertEquals(status, process.exitValue(), () -> String.join(" ", command.command()) + "\n" + err);
+            assertTrue(out.isEmpty() || err.isEmpty(), "CLI output must use one stream");
+            if (status == 0) {
+                assertEquals("", err);
+            }
+            return (out.isEmpty() ? err : out).strip();
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    @Test
+    void interpretsEditsWithOnlyJavaBaseAndLeavesTheSourceDirectoryUntouched() throws Exception {
+        Path project = Files.createDirectory(directory.resolve("standalone app"));
+        Path file = project.resolve("app.jgl");
+        String source = Files.readString(EXAMPLES.resolve("health.jgl"));
+        Files.writeString(file, source);
+        var eval = command("eval", "app.jgl", "/health").directory(project.toFile());
+        eval.command().add(1, "--limit-modules=java.base");
+        eval.environment().put("PATH", "");
+        assertEquals("{\"status\":200,\"body\":{\"ready\":true}}", invoke(0, eval));
+        Files.writeString(file, source.replace("true", "false"));
+        assertEquals("{\"status\":200,\"body\":{\"ready\":false}}", invoke(0, eval));
+        try (var files = Files.list(project)) {
+            assertEquals(List.of(file), files.toList());
+        }
+    }
+
+    @Test
+    void createsChecksAndRunsTheDocumentedExample() throws Exception {
+        Path source = directory.resolve("my example.jgl");
+        assertEquals("Created " + source, invoke(0, "new", source.toString()));
+        assertEquals(Files.readString(EXAMPLES.resolve("greeting.jgl")), Files.readString(source));
+        assertEquals("OK " + source, invoke(0, "check", source.toString()));
+        var result = JSON.readTree(invoke(0, "eval", source.toString(), "/hello/Ada?visits=2"));
+        assertEquals(200, result.path("status").asInt());
+        assertEquals("Hello, Ada", result.path("body").path("message").asText());
+        assertEquals(2, result.path("body").path("visits").asInt());
+        assertTrue(JSON.readTree(invoke(0, "check", "--json", source.toString())).path("ok").asBoolean());
+        Files.writeString(source, "keep this");
+        assertTrue(invoke(2, "new", source.toString()).contains("already exists"));
+        assertEquals("keep this", Files.readString(source));
+    }
+
+    @Test
+    void distinguishesSourceFailuresFromInvocationFailures() throws Exception {
+        String bad = "../fixtures/invalid/unknown-name.jgl";
+        var diagnostic = JSON.readTree(invoke(1, "check", "--json", bad)).path("error");
+        assertEquals("JGL108", diagnostic.path("code").asText());
+        assertEquals(4, diagnostic.path("line").asInt());
+        assertEquals(22, diagnostic.path("column").asInt());
+        assertTrue(invoke(1, "run", bad).contains(":4:22 [JGL108]"));
+        assertTrue(invoke(2, "check", directory.resolve("absent.jgl").toString()).contains("absent.jgl"));
+        assertTrue(invoke(2, "run", bad, "--port", "65536").contains("Port"));
+        assertTrue(invoke(2, "compile", bad).contains("jingle run"));
+        assertEquals("jingle 0.1.0", invoke(0, "--version"));
+    }
+
+    @Test
+    void reportsInvalidUtf8WithTheSourcePath() throws Exception {
+        Path file = directory.resolve("invalid encoding.jgl");
+        Files.write(file, new byte[]{(byte) 0xc3, 0x28});
+        assertEquals("jingle: " + file + " must be UTF-8.", invoke(2, "check", file.toString()));
+    }
+
+    @Test
+    void reportsAnOccupiedPortWithoutAnnouncingReadiness() throws Exception {
+        try (var listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            String port = Integer.toString(listener.getLocalPort());
+            String message = invoke(2, "run", EXAMPLES.resolve("health.jgl").toString(), "--port", port);
+            assertEquals("jingle: Cannot bind 127.0.0.1:" + port + ". Try --port 0.", message);
+        }
+    }
+}

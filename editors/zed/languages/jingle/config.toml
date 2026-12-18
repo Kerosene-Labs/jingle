@@ -1,0 +1,4 @@
+name = "Jingle"
+path_suffixes = ["jgl"]
+line_comments = ["# "]
+tab_size = 4

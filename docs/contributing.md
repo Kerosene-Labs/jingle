@@ -1,0 +1,23 @@
+# Maintaining the documentation
+
+Claude and Codex share one documentation set. The owner of a behavior change updates the relevant guide, reference, example and tests in the same change. The reviewer runs the documented command from the root and verifies both the result and a failure. Record results and remaining limitations in the handoff. For internal changes review the architecture notes and document any changed development steps.
+
+## Adding a language feature
+
+1. Start with a small program and a rejected variant. Put runnable examples in docs/examples and use them as test inputs. Keep speculative examples in the design until they pass. Do not copy a runnable program into multiple pages.
+2. Add a short guide for the task and a reference entry for precise grammar, types, defaults, effects, errors and evaluation. Update [the grammar](../spec/v0.ebnf) with the parser. Link both from the [index](README.md). Include one recovery step for common failures.
+3. Run `./mvnw clean verify` and the guide commands. The [interpreter tests](../interpreter/src/test/java/com/kerosenelabs/jingle/ProgramTest.java) load the source files directly. The CLI packages [greeting.jgl](examples/greeting.jgl) as the starter. Add assertions for each new example. Use the packaged [CLI](../cli/src/test/java/com/kerosenelabs/jingle/CliIT.java), [HTTPS](../cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java) and [LSP](../cli/src/test/java/com/kerosenelabs/jingle/LanguageServerIT.java) suites for changes at those boundaries.
+4. Update the implementation board with what shipped and what remains. When a feature graduates from proposal to supported behavior, link its reference from the design. Record incompatible changes and migration instructions before release.
+
+## Verify the user path
+
+Run `./mvnw clean verify` on Java 21. This builds the interpreter and CLI. Test `./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'` and `./jingle check fixtures/invalid/unknown-name.jgl` from the root. Expect a 200 response and a JGL108 error with exit code 1 respectively. Keep examples runnable from the packaged JAR. A source change must take effect on the next invocation without rebuilding the interpreter.
+
+For [Zed](zed.md) changes, build the adapter separately and check a `.jgl` file with an unfinished string. For [Kindling](kindling.md) upgrades, verify the package and source-tag builds, update the version and revision in [CI](../.github/workflows/verify.yml), and compare HTTPS with `eval`.
+
+## Documentation models
+
+- [Clojure's getting started guide](https://clojure.org/guides/getting_started) and [reader reference](https://clojure.org/reference/reader) separate the first working session from precise source rules. Jingle starts with a file check and keeps grammar in a separate reference.
+- [Groovy's syntax chapter](https://docs.groovy-lang.org/docs/latest/html/documentation/core-syntax.html) illustrates language forms and differences between them. Use comparison tables when Jingle gains multiple literal or binding forms.
+- [JRuby's project guide](https://github.com/jruby/jruby) makes JVM integration visible to newcomers. Distinguish the JDK used for the runtime from the ordinary commands used to interpret source files.
+- [Spring Boot's introduction](https://docs.spring.io/spring-boot/index.html) puts application startup and operational concerns in context. Document configuration, readiness, credentials and shutdown alongside the run command.

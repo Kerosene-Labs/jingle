@@ -1,0 +1,98 @@
+# Jingle 0.1.0 reference
+
+A program is one UTF-8 file containing one or more GET endpoints. See [health.jgl](examples/health.jgl), [greeting.jgl](examples/greeting.jgl) and the [complete v0 grammar](../spec/v0.ebnf). The [v1 proposal](v1.md) describes future features.
+
+## Source rules
+
+- Each statement takes one line. Spaces and tabs separate tokens. Indentation is cosmetic. Blank lines are allowed. `#` starts a comment outside a string. LF, CRLF and CR are accepted. A trailing newline is optional.
+- Names match `[A-Za-z][A-Za-z0-9_]*` and are case sensitive. Keywords, verb, type names and boolean literals in the grammar are reserved. Every binding has a unique name within its visible scope.
+- `endpoint GET "/path"` opens an endpoint. `allow public` is its first required statement. Only public access exists in v0. Each endpoint and conditional ends with `end`.
+- A route is `/` or a slash-separated list of literal segments and whole placeholders such as `/hello/{name}`. Literal segments match `[A-Za-z0-9_-]+`. A placeholder name can occur once. Any pair of routes that could match the same path is rejected, including `/users/current` and `/users/{id}`. Input types do not disambiguate them.
+- Declare all inputs before local values using `accepts name as Text from path` or `accepts visits as Integer from query`. Each placeholder requires one matching path input. Query names are exact. All inputs are required.
+
+## Values and control flow
+
+| Type | Source form | Path or query form |
+| --- | --- | --- |
+| `Text` | Double-quoted string with JSON escapes and paired Unicode surrogates | Decoded text. An empty query value is valid. |
+| `Integer` | Signed 64-bit decimal, optional minus and ASCII digits | Same syntax and range. No decimal point, leading plus or whitespace. |
+| `Boolean` | `true` or `false` | Exactly those lowercase words |
+
+`let greeting be "Hello, " + name` assigns an immutable value. Earlier bindings are visible in later expressions and both branches of a condition. Branch-local names stay in that branch. Redeclaring a visible name is an error. Types are inferred from literals and bindings.
+
+| Expression | Operand types | Result |
+| --- | --- | --- |
+| `a + b` | Two Text values | Concatenated Text |
+| `a is b`, `a is not b` | Same type | Boolean equality or inequality |
+| `a is less than b`, `a is greater than b` | Two Integers | Boolean ordering |
+
+Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each block has zero or more `let` statements followed by exactly one `return` or `if … else … end`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions are allowed.
+
+`return {"message": greeting, "visits": visits} with 200` returns a flat JSON object with a status of 200, 400 or 404. Keys must be unique strings. Values can be any scalar expression. An empty object is allowed. Arrays, nested objects, loops, method calls, writes and external I/O in the program are outside v0.
+
+## Request handling
+
+`eval` takes a request target such as `/hello/Ren%C3%A9e?visits=2`. Use the same target with `run`. The interpreter splits the raw path from the query at the first `?`, separates segments and pairs, then decodes percent-encoded UTF-8 once. A literal `+` stays a plus in a path and becomes a space in a query. Use `%2B` to send a query plus.
+
+Request parsing happens before matching. A matched route converts inputs in declaration order, checks for extra query keys and evaluates the body in a new scope. Errors use a JSON `code` and add `field` for missing or invalid declared inputs. A program's explicit `return` controls its own response body.
+
+| Status | Runtime code | Cause |
+| --- | --- | --- |
+| 400 | `invalid_target` | Missing leading slash, a fragment marker, raw ASCII space or control, or more than 8,192 UTF-16 units |
+| 400 | `invalid_path` | Empty segment, `.` or `..` segment, slash or backslash inside a decoded segment |
+| 400 | `invalid_encoding` | Invalid percent escape or malformed UTF-8 |
+| 400 | `invalid_query` | Expected nonempty key and `=` in each `&`-separated pair. A lone trailing `?` means no pairs. |
+| 400 | `duplicate_query`, `unknown_query` | Repeated decoded key or undeclared query key |
+| 400 | `missing_input`, `invalid_input` | Required input absent or conversion failed |
+| 404 | `not_found` | No matching GET endpoint |
+| 500 | `text_limit` | A concatenation, or the combined field names and text values in one response, exceeded 1,048,576 UTF-16 units |
+| 500 | `internal_error` | Unexpected failure in the HTTP handler |
+
+The local [Kindling transport](kindling.md#server-contract) can reject malformed requests before Jingle runs. For example, a malformed query percent escape yields plain HTTP 400 at that boundary. An empty value such as `?visits=` reaches Jingle and fails Integer conversion. A bare `?visits` reaches Jingle and fails query syntax.
+
+## Command line
+
+Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/jingle.jar`. The [walkthrough](getting-started.md) shows setup and the first request.
+
+| Command | Behavior |
+| --- | --- |
+| `jingle new FILE` | Copy the starter into an existing directory. Refuse to overwrite. |
+| `jingle check [--json] FILE` | Parse, check routes, names, types and control flow. No listener or generated files. |
+| `jingle eval FILE TARGET` | Evaluate one GET in memory and print a JSON object with `status` and `body`. |
+| `jingle run FILE [--port N]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. |
+| `jingle lsp` | Provide [syntax highlighting](zed.md) on standard input and output. |
+| `jingle --version`, `jingle --help` | Show the packaged version or usage. No arguments also prints usage. |
+
+Exit 0 means the command succeeded, including `eval` when the request returned an error status. Exit 1 signals a source error. Exit 2 covers usage, file, encoding and startup failures. Normal output goes to stdout, errors to stderr. `check --json` writes its structured source result to stdout. `lsp` reserves stdout for the protocol and exits 1 if closed before shutdown.
+
+## Diagnostics
+
+Checking stops at the first source error. Positions are one-based. Columns and span lengths count UTF-16 code units. A missing token at end of line or file can have length zero. `check --json` returns `file` with either `ok: true` or an `error` object. For `./jingle check --json fixtures/invalid/unknown-name.jgl` the result is
+
+```json
+{
+  "file": "fixtures/invalid/unknown-name.jgl",
+  "error": {
+    "code": "JGL108",
+    "line": 4,
+    "column": 22,
+    "length": 4,
+    "message": "Unknown name 'nmae'."
+  }
+}
+```
+
+| Code | Repair |
+| --- | --- |
+| JGL001 | Correct the expected syntax, statement boundary or nesting depth. |
+| JGL002 | Close the string and check JSON escapes and Unicode pairs. |
+| JGL101 | Start the route with `/` and use supported segments. |
+| JGL102 | Give each placeholder a unique name. |
+| JGL103 | Make the route distinct from earlier routes. |
+| JGL104 | Explicitly declare `allow public` for an endpoint meant to be public. |
+| JGL105 | Match each path input to exactly one placeholder. |
+| JGL106 | Use each JSON field name once. |
+| JGL107 | Keep Integer literals in the signed 64-bit range. |
+| JGL108 | Use a previously declared name. |
+| JGL109 | Supply the required operand or condition type. |
+| JGL110 | Choose a fresh binding name. |

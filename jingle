@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+script=$0
+while [ -L "$script" ]; do
+    link=$(readlink "$script")
+    case "$link" in
+        /*) script=$link ;;
+        *) script=$(dirname "$script")/$link ;;
+    esac
+done
+root=$(CDPATH= cd -P "$(dirname "$script")" && pwd)
+jar=$root/cli/target/jingle.jar
+if [ ! -f "$jar" ]; then
+    echo "Build Jingle first with ./mvnw clean verify in $root" >&2
+    exit 2
+fi
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$jar" "$@"
