@@ -211,4 +211,26 @@ class ProgramTest {
             assertEquals(i % 2 == 0 ? "Welcome " + i + "!" : "Hi " + i, result.body().get("value"));
         });
     }
+
+    @Test
+    void outcomesNameTheEndpointAndSeparateRuntimeFailuresFromReturnedErrors() {
+        var program = Program.parse("""
+                endpoint GET "/hello/{name}"
+                    allow public
+                    accepts name as Text from path
+                    accepts visits as Integer from query
+                    return {"code": name} with 400
+                end
+                """);
+        var returned = program.evaluate("/hello/private?visits=1");
+        assertEquals("GET /hello/{name}", returned.endpoint());
+        assertNull(returned.failure());
+        assertEquals(400, returned.response().status());
+        var invalid = program.evaluate("/hello/private?visits=private");
+        assertEquals("GET /hello/{name}", invalid.endpoint());
+        assertEquals(new Program.Failure("invalid_input", "visits"), invalid.failure());
+        var missing = program.evaluate("/private");
+        assertNull(missing.endpoint());
+        assertEquals(new Program.Failure("not_found", null), missing.failure());
+    }
 }

@@ -23,6 +23,15 @@ public final class Program {
         }
     }
 
+    /**
+     * One evaluated request. The endpoint is its declared template, such as GET /hello/{name}, or null when none matched.
+     * A failure is a response produced by the runtime. Responses returned by Jingle source carry no failure.
+     */
+    public record Outcome(String endpoint, Failure failure, Response response) {}
+
+    /** A runtime failure code and, for input failures, the declared input name. Neither contains request values. */
+    public record Failure(String code, String field) {}
+
     final Ast tree;
     private final List<Endpoint> endpoints;
     private volatile Map<Token, Object> constants;
@@ -63,20 +72,35 @@ public final class Program {
 
     /** Evaluate a GET request target such as /hello/Ada?visits=2 without opening a socket. */
     public Response get(String target) {
+        return evaluate(target).response();
+    }
+
+    /** Evaluate a GET and identify what handled it, without exposing the raw target. */
+    public Outcome evaluate(String target) {
+        String matched = null;
         try {
             var request = Request.parse(target);
             for (Endpoint endpoint : endpoints) {
                 var captures = endpoint.path().match(request.segments());
-                if (captures != null) return execute(endpoint, captures, request.query());
+                if (captures == null) continue;
+                matched = "GET " + endpoint.path().template();
+                return new Outcome(matched, null, execute(endpoint, captures, request.query()));
             }
-            return new Response(404, Map.of("code", "not_found"));
+            return failed(null, 404, new Failure("not_found", null));
         } catch (Request.BadInput e) {
-            return new Response(400, e.body());
+            return failed(matched, 400, e.failure());
         } catch (CallLimit e) {
-            return new Response(500, Map.of("code", "call_limit"));
+            return failed(matched, 500, new Failure("call_limit", null));
         } catch (TextLimit e) {
-            return new Response(500, Map.of("code", "text_limit"));
+            return failed(matched, 500, new Failure("text_limit", null));
         }
+    }
+
+    private static Outcome failed(String endpoint, int status, Failure failure) {
+        var body = new LinkedHashMap<String, Object>();
+        body.put("code", failure.code());
+        if (failure.field() != null) body.put("field", failure.field());
+        return new Outcome(endpoint, failure, new Response(status, body));
     }
 
     private Response execute(Endpoint endpoint, Map<String, String> captures, Map<String, String> query) {

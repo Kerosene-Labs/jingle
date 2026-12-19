@@ -101,6 +101,16 @@ curl --cacert '/path/from/startup/localhost.pem' 'https://127.0.0.1:8443/hello/A
 
 The HTTP body is `{"message":"Hello, Ada","visits":2}`. The status travels in the HTTP response. `eval` includes both in its terminal output. Press Ctrl+C to stop. Restart after editing the source or when the one-day certificate expires. Each launch creates a new certificate. Your system trust store is unchanged.
 
+The server logs each request to stderr.
+
+```text
+2026-12-18T15:04:05.123Z INFO  request id=0f3c… method=GET route=/hello/{name} status=200 duration_ms=0.214
+```
+
+To investigate a failure, repeat the request with `curl -i` and search the log for the `X-Request-Id` value. Try `/hello/Ada?visits=` for a 400 with `code=invalid_input field=visits`. Add `--log-format json` for one JSON object per line. The [server log reference](reference.md#server-log) lists every event and what is left out.
+
+If `curl` reports an untrusted certificate, the log shows `connection_failed`. Pass the current certificate path with `--cacert`.
+
 If the address is in use, run `./jingle run docs/examples/greeting.jgl --port 0` for an available port. If the JAR is missing, rerun `./mvnw clean verify`. If TLS startup fails, check the selected JDK for `bin/keytool` and ensure loopback sockets are allowed.
 
 This is a public, local development service. Keep it on loopback and use sample data. [Trace a change](analysis.md) in the terminal or use [Zed](zed.md) for live diagnostics and navigation.

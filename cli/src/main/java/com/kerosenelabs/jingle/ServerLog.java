@@ -1,0 +1,117 @@
+package com.kerosenelabs.jingle;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * Server events, one per line. Entries hold only values from the checked program, the runtime and the server.
+ * Request targets, input values, headers, bodies and exception messages never reach this class's output.
+ */
+final class ServerLog {
+    enum Format { TEXT, JSON }
+    private enum Level { INFO, WARN, ERROR }
+
+    private final PrintStream out;
+    private final Format format;
+    private final ObjectMapper json;
+
+    ServerLog(PrintStream out, Format format, ObjectMapper json) {
+        this.out = out;
+        this.format = format;
+        this.json = json;
+    }
+
+    void started(String address) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("address", address);
+        write(Level.INFO, "server_started", fields);
+    }
+
+    void stopped(long requests, long nanos) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("requests", requests);
+        fields.put("uptime_ms", nanos / 1_000_000);
+        write(Level.INFO, "server_stopped", fields);
+    }
+
+    /** Duration covers evaluation and encoding. It excludes the TLS handshake, request read and response write. */
+    void request(String id, String method, Program.Outcome outcome, long nanos) {
+        int status = outcome.response().status();
+        var fields = requestFields(id, method, outcome.endpoint(), status, nanos);
+        var failure = outcome.failure();
+        if (failure != null) {
+            fields.put("code", failure.code());
+            if (failure.field() != null) fields.put("field", failure.field());
+        }
+        write(status >= 500 ? Level.ERROR : status >= 400 ? Level.WARN : Level.INFO, "request", fields);
+    }
+
+    void requestFailed(String id, String method, String endpoint, Throwable error, long nanos) {
+        var fields = requestFields(id, method, endpoint, 500, nanos);
+        fields.put("code", "internal_error");
+        describe(error, fields);
+        write(Level.ERROR, "request", fields);
+    }
+
+    /** A worker ended without completing its response, before or after the request was handled. */
+    void connectionFailed(String id, Throwable error) {
+        Throwable cause = error.getCause() instanceof IOException io ? io : error;
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("id", id);
+        describe(cause, fields);
+        if (cause instanceof IOException) write(Level.WARN, "connection_failed", fields);
+        else if (cause instanceof RuntimeException) write(Level.WARN, "unreadable_request", fields);
+        else write(Level.ERROR, "worker_failed", fields);
+    }
+
+    private static Map<String, Object> requestFields(String id, String method, String endpoint, int status, long nanos) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("id", id);
+        fields.put("method", method);
+        if (endpoint != null) fields.put("route", endpoint.substring(endpoint.indexOf(' ') + 1));
+        fields.put("status", status);
+        fields.put("duration_ms", Math.round(nanos / 1_000.0) / 1_000.0);
+        return fields;
+    }
+
+    /** The type and code location identify a defect. Messages are omitted because they can quote request values. */
+    private static void describe(Throwable error, Map<String, Object> fields) {
+        fields.put("error", error.getClass().getName());
+        var trace = error.getStackTrace();
+        if (trace.length > 0) {
+            var frame = trace[0];
+            fields.put("at", frame.getClassName() + "." + frame.getMethodName() + ":" + frame.getLineNumber());
+        }
+    }
+
+    private void write(Level level, String event, Map<String, Object> fields) {
+        String time = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
+        String line = switch (format) {
+            // No value needs quoting. Templates, codes, names and class names cannot contain spaces.
+            case TEXT -> "%s %-5s %s %s".formatted(time, level, event, fields.entrySet().stream()
+                    .map(field -> field.getKey() + "=" + field.getValue()).collect(Collectors.joining(" ")));
+            case JSON -> {
+                var entry = new LinkedHashMap<String, Object>();
+                entry.put("time", time);
+                entry.put("level", level.name());
+                entry.put("event", event);
+                entry.putAll(fields);
+                try {
+                    yield json.writeValueAsString(entry);
+                } catch (JsonProcessingException e) {
+                    throw new IllegalStateException("Log fields must be scalar", e);
+                }
+            }
+        };
+        out.println(line);
+        out.flush();
+    }
+}

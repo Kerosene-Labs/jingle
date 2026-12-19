@@ -93,6 +93,7 @@ class CliIT {
         assertTrue(invoke(1, "run", bad).contains(":4:22 [JGL108]"));
         assertTrue(invoke(2, "check", directory.resolve("absent.jgl").toString()).contains("absent.jgl"));
         assertTrue(invoke(2, "run", bad, "--port", "65536").contains("Port"));
+        assertTrue(invoke(2, "run", bad, "--log-format", "xml").contains("text or json"));
         assertTrue(invoke(2, "compile", bad).contains("jingle run"));
         assertEquals("jingle 0.1.0", invoke(0, "--version"));
     }
@@ -162,7 +163,7 @@ class CliIT {
         String help = invoke(0, "--help");
         assertEquals("Jingle — Write less. Get some REST.", help.lines().findFirst().orElseThrow());
         assertEquals(help, invoke(0));
-        assertTrue(help.contains("jingle run FILE [--port N]"));
+        assertTrue(help.contains("jingle run FILE [--port N] [--log-format FORMAT]"));
         assertTrue(help.contains("jingle check FILE [--json]"));
         assertTrue(help.contains("jingle lsp"));
         Path file = directory.resolve("--starter.jgl");

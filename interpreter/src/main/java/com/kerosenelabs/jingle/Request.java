@@ -11,18 +11,18 @@ import java.util.Map;
 
 record Request(List<String> segments, Map<String, String> query) {
     static final class BadInput extends RuntimeException {
-        private final Map<String, Object> body;
+        private final Program.Failure failure;
 
         BadInput(String code) {
-            body = Map.of("code", code);
+            this(code, null);
         }
 
         BadInput(String code, String field) {
-            body = Map.of("code", code, "field", field);
+            failure = new Program.Failure(code, field);
         }
 
-        Map<String, Object> body() {
-            return body;
+        Program.Failure failure() {
+            return failure;
         }
     }
 

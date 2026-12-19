@@ -50,7 +50,8 @@ public final class Main {
         register("eval", "Evaluate one GET, e.g. '/hello/Ada?visits=2'", this::evaluate)
                 .argument("FILE").argument("TARGET");
         register("run", "Serve local HTTPS (8443 by default, 0 for any free port)", this::serve)
-                .argument("FILE").option("port", "N", "Local HTTPS port");
+                .argument("FILE").option("port", "N", "Local HTTPS port")
+                .option("log-format", "FORMAT", "Request log on stderr: text (default) or json");
         register("lsp", "Serve diagnostics and semantic tools over stdio",
                 input -> exitCode = new LanguageServer(JSON).listen(System.in, System.out));
         register("--version", "Print the installed version",
@@ -209,6 +210,13 @@ public final class Main {
         if (!port.matches("[0-9]{1,5}") || Integer.parseInt(port) > 65535) {
             throw new UsageException("Port must be an integer from 0 to 65535.");
         }
-        new LocalServer(load(input), JSON).serve(Integer.parseInt(port), System.out);
+        var format = switch (input.value("log-format").orElse("text")) {
+            case "text" -> ServerLog.Format.TEXT;
+            case "json" -> ServerLog.Format.JSON;
+            default -> throw new UsageException("Log format must be text or json.");
+        };
+        var program = load(input);
+        new LocalServer(program::evaluate, JSON, new ServerLog(System.err, format, JSON))
+                .serve(Integer.parseInt(port), System.out);
     }
 }
