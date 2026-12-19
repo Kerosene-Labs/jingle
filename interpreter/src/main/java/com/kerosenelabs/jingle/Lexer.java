@@ -31,7 +31,7 @@ public final class Lexer {
         return scan(source, null);
     }
 
-    static List<Token> scan(String source, String file) {
+    public static List<Token> scan(String source, String file) {
         List<Token> tokens = new ArrayList<>();
         int line = 0;
         int startOfLine = 0;

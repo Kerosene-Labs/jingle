@@ -1,0 +1,99 @@
+package com.kerosenelabs.jingle.analysis;
+
+import com.kerosenelabs.jingle.analysis.Importables.Candidate;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ImportablesTest {
+    private static final String REPORT = "resources/reports/report.jgl";
+    private static final String LABELS = "resources/reports/lib/labels.jgl";
+
+    private static final Map<String, String> PROJECT = Map.of(
+            REPORT, """
+                    import label from "./lib/labels"
+                    web resource Report
+                        let title as Text be "Reports"
+                        endpoint GET "/"
+                            allow public
+                            let local as Text be title
+                            return {"label": label(local)} with 200
+                    """,
+            LABELS, """
+                    # function ignored returns Text
+                    function label returns Text
+                        accepts name as Text
+                        let prefix as Text be "Report for "
+                        return prefix + name
+                    let suffix as Text be "!"
+                    """,
+            "resources/reports/lib/java.jgl", """
+                    import java "java.lang.Long.toString" as digits
+                        accepts value as Integer
+                        returns Text
+                    """,
+            "resources/reports/types/summary.jgl", "type Summary\n    has label as Text\n",
+            "types/status.jgl", "type Status\n    has ready as Boolean\n",
+            "resources/orders/order.jgl", "resource Order\n    let code as Text be \"x\"\n",
+            "resources/orders/lib/secrets.jgl", "let secret as Text be \"x\"\n",
+            "resources/orders/types/total.jgl", "type Total\n    has label as Text\n");
+
+    private static Set<Candidate> from(String file, Map<String, String> changes) {
+        var texts = new HashMap<>(PROJECT);
+        texts.putAll(changes);
+        var found = Importables.of(texts, file);
+        assertEquals(found.size(), Set.copyOf(found).size(), "No candidate repeats");
+        return Set.copyOf(found);
+    }
+
+    @Test
+    void findsEveryKindOfDeclarationAndSpellsItsPath() {
+        assertEquals(Set.of(new Candidate("label", "./lib/labels"), new Candidate("suffix", "./lib/labels"),
+                new Candidate("digits", "./lib/java"), new Candidate("Summary", "./types/summary"),
+                new Candidate("Status", "types/status"), new Candidate("Total", "resources/orders/types/total")),
+                from(REPORT, Map.of()));
+    }
+
+    @Test
+    void spellsPathsForTheImportingFileAndLeavesOutItsOwnNames() {
+        assertEquals(Set.of(new Candidate("title", "resources/reports/report"), new Candidate("digits", "./java"),
+                new Candidate("Summary", "resources/reports/types/summary"), new Candidate("Status", "types/status"),
+                new Candidate("Total", "resources/orders/types/total")), from(LABELS, Map.of()));
+        // An own name hides the same name elsewhere, because importing it would collide.
+        assertFalse(from(REPORT, Map.of(REPORT, "resource Report\n    let suffix as Text be \"?\"\n"))
+                .contains(new Candidate("suffix", "./lib/labels")));
+    }
+
+    @Test
+    void worksWhileFilesAreUnfinished() {
+        var expected = from(REPORT, Map.of());
+        for (String text : List.of("import la", "import label from \"", "", "import label from \"./lib/labels\"\nresource\n  \tlet")) {
+            assertEquals(expected, from(REPORT, Map.of(REPORT, text)), text);
+        }
+        var broken = Map.of(LABELS, "function label returns\nlet\nfunction\nlet suffix as Text be \"unfinished");
+        assertEquals(expected, from(REPORT, broken));
+    }
+
+    @Test
+    void neverListsAPrivateHelperOfAnotherResource() {
+        // A misplaced helper in a type file isn't importable, so it stays private too.
+        var found = from(REPORT, Map.of("resources/orders/types/misplaced.jgl", "let secret as Text be \"x\""));
+        assertEquals(from(REPORT, Map.of()), found);
+    }
+
+    @Test
+    void offersNothingWhereImportsAreNotAllowed() {
+        assertEquals(Set.of(), from("types/status.jgl", Map.of()));
+        assertEquals(Set.of(), from("resources/reports/types/summary.jgl", Map.of()));
+    }
+
+    @Test
+    void leavesOutFilesThatNoPathReaches() {
+        assertEquals(from(REPORT, Map.of()), from(REPORT, Map.of("resources/reports/lib/a\\b.jgl", "let odd as Text be \"x\"")));
+    }
+}

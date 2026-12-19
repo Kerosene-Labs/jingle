@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -13,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -82,10 +85,7 @@ class LanguageServerIT {
     @Test
     void tracksUnsavedProjectTypesAndOffersCheckedCrossFileEdits(@TempDir Path temp) throws Exception {
         Path root = temp.resolve("work 👋");
-        Path example = CliIT.EXAMPLES.resolve("catalog");
-        try (var paths = Files.walk(example)) {
-            for (var path : paths.toList()) Files.copy(path, root.resolve(example.relativize(path)));
-        }
+        copyCatalog(root);
         Path report = root.resolve("resources/reports/report.jgl");
         Path summary = root.resolve("resources/reports/types/summary.jgl");
         Path helper = root.resolve("resources/reports/lib/labels.jgl");
@@ -94,8 +94,8 @@ class LanguageServerIT {
         String typeUri = summary.toUri().toASCIIString();
         String text = Files.readString(report);
         var target = Map.of("uri", uri);
-        var call = Map.of("textDocument", target, "position", Map.of("line", 4, "character", 26));
-        var field = Map.of("line", 4, "character", 17);
+        var call = Map.of("textDocument", target, "position", Map.of("line", 7, "character", 26));
+        var field = Map.of("line", 7, "character", 17);
         var process = CliIT.command("lsp").redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try (var in = process.getOutputStream(); var out = process.getInputStream()) {
             send(in, 1, "initialize", Map.of("workspaceFolders", List.of(Map.of(
@@ -112,7 +112,7 @@ class LanguageServerIT {
             send(in, 3, "textDocument/hover", call);
             assertTrue(read(out).at("/result/contents/value").asText().contains("function label(name as Text)"));
             send(in, 4, "textDocument/semanticTokens/full", call);
-            assertTrue(decode(read(out), legend).containsAll(List.of("4:25:5:function", "4:31:4:parameter")));
+            assertTrue(decode(read(out), legend).containsAll(List.of("7:25:5:function", "7:31:4:parameter")));
             send(in, 5, "textDocument/definition", Map.of("textDocument", target, "position", field));
             assertEquals(typeUri, read(out).at("/result/uri").asText());
             send(in, 6, "textDocument/rename", Map.of("textDocument", target, "position", field, "newName", "caption"));
@@ -128,9 +128,12 @@ class LanguageServerIT {
                     "context", Map.of("includeDeclaration", true));
             send(in, "refs", "textDocument/references", references);
             var uses = read(out).path("result");
-            assertEquals(2, uses.size());
+            assertEquals(3, uses.size());
             assertEquals(helperUri, uses.at("/0/uri").asText());
             assertEquals(uri, uses.at("/1/uri").asText());
+            assertEquals(0, uses.at("/1/range/start/line").asInt(), "The import comes before the call");
+            assertEquals(uri, uses.at("/2/uri").asText());
+            assertEquals(7, uses.at("/2/range/start/line").asInt());
             send(in, "find", "workspace/symbol", Map.of("query", "label"));
             var labels = read(out).path("result");
             assertEquals(2, labels.size());
@@ -194,7 +197,7 @@ class LanguageServerIT {
                     "context", Map.of("diagnostics", List.of(diagnostic))));
             assertEquals("name", read(out).at("/result/0/edit/changes").path(uri).at("/0/newText").asText());
             send(in, 13, "textDocument/completion", Map.of("textDocument", target,
-                    "position", Map.of("line", 4, "character", 34)));
+                    "position", Map.of("line", 7, "character", 34)));
             assertTrue(read(out).path("result").toString().contains("\"name\""));
             send(in, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 4),
                     "contentChanges", List.of(Map.of("text", "web "))));
@@ -325,6 +328,230 @@ class LanguageServerIT {
         } finally {
             process.destroyForcibly();
         }
+    }
+
+    private static final String REPORT = "resources/reports/report.jgl";
+    private static final String BODY = """
+            web resource Report
+                endpoint GET "/{name}" returns Summary
+                    allow public
+                    accepts name as Text from path
+                    return {"label": label(name)} with 200
+            """;
+    private static final String IMPORT_LABEL = "import label from \"./lib/labels\"\n";
+    private static final String IMPORT_SUMMARY = "import Summary from \"./types/summary\"\n";
+
+    private static void copyCatalog(Path root) throws IOException {
+        Path example = CliIT.EXAMPLES.resolve("catalog");
+        try (var paths = Files.walk(example)) {
+            for (var path : paths.toList()) Files.copy(path, root.resolve(example.relativize(path)));
+        }
+    }
+
+    /** One server on a project, with the report open. Sources use the given line ending. */
+    private static final class Editor implements AutoCloseable {
+        private final String eol;
+        private final boolean finalNewline;
+        private final Process process;
+        private final String uri;
+        private final Path root;
+        private int version;
+        private JsonNode diagnostics;
+        String text;
+
+        Editor(Path root, String eol, boolean finalNewline) throws IOException {
+            this.root = root;
+            this.eol = eol;
+            this.finalNewline = finalNewline;
+            uri = uri(REPORT);
+            process = CliIT.command("lsp").redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            send(process.getOutputStream(), 0, "initialize", Map.of("rootUri", root.toUri().toASCIIString(),
+                    "capabilities", Map.of()));
+            read(process.getInputStream());
+            send(process.getOutputStream(), null, "initialized", Map.of());
+        }
+
+        String uri(String file) {
+            return root.resolve(file).toUri().toASCIIString();
+        }
+
+        String source(String source) {
+            return (finalNewline ? source : source.stripTrailing()).replace("\n", eol);
+        }
+
+        void open(String file, String source) throws IOException {
+            send(process.getOutputStream(), null, "textDocument/didOpen", Map.of("textDocument", Map.of(
+                    "uri", uri(file), "version", 0, "languageId", "jingle", "text", source)));
+        }
+
+        void edit(String source) throws IOException {
+            if (version == 0) open(REPORT, source);
+            send(process.getOutputStream(), null, "textDocument/didChange", Map.of("textDocument",
+                    Map.of("uri", uri, "version", ++version), "contentChanges", List.of(Map.of("text", source))));
+            text = source;
+        }
+
+        /** Send a request about the report and skip any diagnostics published before its result. */
+        JsonNode ask(String method, Map<String, Object> params) throws IOException {
+            var all = new LinkedHashMap<String, Object>(params);
+            all.put("textDocument", Map.of("uri", uri));
+            send(process.getOutputStream(), method, method, all);
+            while (true) {
+                var message = read(process.getInputStream());
+                if (message.path("method").asText().equals("textDocument/publishDiagnostics")) {
+                    if (message.at("/params/uri").asText().equals(uri)) diagnostics = message.at("/params/diagnostics");
+                } else {
+                    assertTrue(message.has("result"), message::toString);
+                    return message.path("result");
+                }
+            }
+        }
+
+        List<String> codes() throws IOException {
+            ask("textDocument/documentSymbol", Map.of());
+            return diagnostics.findValuesAsText("code");
+        }
+
+        JsonNode at(String method, int line, int character) throws IOException {
+            return ask(method, Map.of("position", Map.of("line", line, "character", character),
+                    "context", Map.of("includeDeclaration", true)));
+        }
+
+        /** Titles and edits offered for the first diagnostic. */
+        JsonNode fixes() throws IOException {
+            codes();
+            return ask("textDocument/codeAction", Map.of("range", diagnostics.at("/0/range"), "context", Map.of()));
+        }
+
+        /** Apply the one offered fix as an editor would. */
+        void fix(String title) throws IOException {
+            var fixes = fixes();
+            assertEquals(List.of(title), fixes.findValuesAsText("title"));
+            var edits = fixes.at("/0/edit/changes").path(uri);
+            assertEquals(1, edits.size());
+            edit(apply(edits.get(0)));
+        }
+
+        String apply(JsonNode edit) {
+            return text.substring(0, offset(edit.at("/range/start"))) + edit.path("newText").asText()
+                    + text.substring(offset(edit.at("/range/end")));
+        }
+
+        private int offset(JsonNode position) {
+            int start = 0;
+            for (int line = position.path("line").asInt(); line > 0; line--) start = text.indexOf('\n', start) + 1;
+            return start + position.path("character").asInt();
+        }
+
+        @Override public void close() {
+            process.destroyForcibly();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, true", "false, false", "true, true", "true, false"})
+    void addsMissingImportsOneAtATimeAndRemovesUnusedOnes(boolean crlf, boolean finalNewline, @TempDir Path temp) throws Exception {
+        Path root = temp.resolve("work");
+        copyCatalog(root);
+        String saved = Files.readString(root.resolve(REPORT));
+        try (var editor = new Editor(root, crlf ? "\r\n" : "\n", finalNewline)) {
+            // The second missing import only appears after the first is fixed.
+            editor.edit(editor.source(BODY));
+            assertEquals(List.of("JGL203"), editor.codes());
+            editor.fix("Import 'Summary' from './types/summary'");
+            assertEquals(editor.source(IMPORT_SUMMARY + "\n" + BODY), editor.text);
+            assertEquals(List.of("JGL108"), editor.codes());
+            editor.fix("Import 'label' from './lib/labels'");
+            assertEquals(editor.source(IMPORT_SUMMARY + IMPORT_LABEL + "\n" + BODY), editor.text);
+            assertEquals(List.of(), editor.codes());
+
+            String unused = BODY.replace("label(name)", "name");
+            editor.edit(editor.source(IMPORT_SUMMARY + IMPORT_LABEL + "\n" + unused));
+            assertEquals(List.of("JGL206"), editor.codes());
+            editor.fix("Remove unused import 'label'");
+            assertEquals(editor.source(IMPORT_SUMMARY + "\n" + unused), editor.text);
+            assertEquals(List.of(), editor.codes());
+
+            String alone = unused.replace(" returns Summary", "");
+            editor.edit(editor.source(IMPORT_LABEL + "\n" + alone));
+            editor.fix("Remove unused import 'label'");
+            assertEquals(editor.source(alone), editor.text);
+            assertEquals(List.of(), editor.codes());
+        }
+        assertEquals(saved, Files.readString(root.resolve(REPORT)), "Fixes are edits for the editor to apply");
+    }
+
+    @Test
+    void correctsImportPathsOnlyWhenTheNameCanBeImported(@TempDir Path temp) throws Exception {
+        copyCatalog(temp.resolve("work"));
+        try (var editor = new Editor(temp.resolve("work"), "\n", true)) {
+            editor.edit(IMPORT_SUMMARY + "import label from \"../labels\"  # why\n\n" + BODY);
+            assertEquals(List.of("JGL205"), editor.codes());
+            editor.fix("Use './lib/labels'");
+            assertEquals(IMPORT_SUMMARY + "import label from \"./lib/labels\"  # why\n\n" + BODY, editor.text);
+            assertEquals(List.of(), editor.codes());
+            editor.edit("import missing from \"./lib/absent\"\n" + editor.text);
+            assertEquals(List.of("JGL205"), editor.codes());
+            assertEquals(0, editor.fixes().size());
+        }
+    }
+
+    @Test
+    void completesAndNavigatesImportLines(@TempDir Path temp) throws Exception {
+        Path root = temp.resolve("work");
+        copyCatalog(root);
+        Files.createDirectories(root.resolve("resources/health/lib"));
+        Files.writeString(root.resolve("resources/health/lib/secrets.jgl"), "let secret as Text be \"x\"");
+        try (var editor = new Editor(root, "\n", true)) {
+            editor.edit("import la");
+            var names = editor.at("textDocument/completion", 0, 9);
+            assertEquals(List.of("Status", "Summary", "java", "label"),
+                    names.findValuesAsText("label").stream().sorted().toList());
+            assertTrue(names.toString().contains("\"detail\":\"./lib/labels\""), names::toString);
+            editor.edit("import label from \"./lib/labels\"\nimport \n" + BODY);
+            assertFalse(editor.at("textDocument/completion", 1, 7).findValuesAsText("label").contains("label"),
+                    "Importing a name twice is an error");
+
+            editor.edit("import label from \"");
+            var path = editor.at("textDocument/completion", 0, 19);
+            assertEquals(List.of("./lib/labels"), path.findValuesAsText("label"));
+            assertEquals("import label from \"./lib/labels", editor.apply(path.at("/0/textEdit")));
+            for (String rest : List.of("\"\n", "\"  # why \"quoted\"\n\n" + BODY)) {
+                for (int cursor : new int[]{19, 21, 24}) {
+                    editor.edit("import label from \"./old" + rest);
+                    path = editor.at("textDocument/completion", 0, cursor);
+                    assertEquals("import label from \"./lib/labels" + rest, editor.apply(path.at("/0/textEdit")));
+                }
+                assertEquals(0, editor.at("textDocument/completion", 0, 25).size(), "After the closing quote");
+            }
+            editor.edit("import label from \"./l  # why");
+            assertEquals("import label from \"./lib/labels  # why",
+                    editor.apply(editor.at("textDocument/completion", 0, 22).at("/0/textEdit")));
+            editor.edit("import label from ");
+            assertEquals(0, editor.at("textDocument/completion", 0, 18).size(), "Not path and query");
+
+            editor.edit("import other from \"\"\n" + BODY);
+            assertEquals(List.of("./lib/labels", "./types/summary", "types/status"), editor.at("textDocument/completion", 0, 19)
+                    .findValuesAsText("label").stream().sorted().toList());
+            editor.open("resources/reports/lib/draft.jgl", "let other as Text be \"unsaved\"");
+            assertEquals(List.of("./lib/draft"), editor.at("textDocument/completion", 0, 19).findValuesAsText("label"));
+
+            String unused = IMPORT_SUMMARY + IMPORT_LABEL + "\n" + BODY;
+            for (String source : List.of(unused, unused.replace("label(name)", "name"))) {
+                editor.edit(source);
+                boolean called = source.equals(unused);
+                assertEquals(called ? List.of() : List.of("JGL206"), editor.codes());
+                var definition = editor.at("textDocument/definition", 1, 8);
+                assertEquals(editor.uri("resources/reports/lib/labels.jgl"), definition.path("uri").asText());
+                assertEquals(0, definition.at("/range/start/line").asInt(-1));
+                assertEquals(called ? List.of(0, 1, 7) : List.of(0, 1),
+                        editor.at("textDocument/references", 1, 8).findValues("start").stream()
+                                .map(start -> start.path("line").asInt()).toList());
+                assertEquals(editor.uri("resources/reports/types/summary.jgl"),
+                        editor.at("textDocument/definition", 0, 8).path("uri").asText());
+            }
+        }
+        assertFalse(Files.exists(root.resolve("resources/reports/lib/draft.jgl")));
     }
 
     private static void send(OutputStream input, Object id, String method, Object params) throws IOException {

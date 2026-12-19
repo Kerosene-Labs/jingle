@@ -4,7 +4,7 @@ import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import com.kerosenelabs.jingle.Lexer.Token;
 
 /** Import paths and source keys use forward slashes. Each target has one valid path from a given file. */
-final class ImportPath {
+public final class ImportPath {
     private static final String EXTENSION = ".jgl";
     private static final String BELOW = "./";
 
@@ -38,7 +38,7 @@ final class ImportPath {
     }
 
     /** The complete line that imports a declaration into a file, or null when no valid path reaches its source name. */
-    static String line(String from, Token declaration) {
+    public static String line(String from, Token declaration) {
         String path = spelling(from, declaration.file());
         try {
             if (!resolve(declaration, path, from).equals(declaration.file())) return null;
@@ -50,7 +50,7 @@ final class ImportPath {
     }
 
     /** Whether the target belongs to another resource and isn't one of its types. The target needn't exist. */
-    static boolean isPrivate(String from, String target) {
+    public static boolean isPrivate(String from, String target) {
         String owner = resource(target);
         // These directories are lowercase, so different letter case is a misspelling. It gets a correction instead.
         return owner != null && !owner.equalsIgnoreCase(resource(from))

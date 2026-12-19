@@ -7,10 +7,14 @@ import com.kerosenelabs.jingle.SourceError;
 
 import java.io.IOException;
 import java.nio.charset.MalformedInputException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
@@ -67,11 +71,7 @@ public final class Sources {
     /** Read the same project as the CLI with unsaved, project-relative document contents overlaid. */
     public static Snapshot loadProject(Path root, Map<String, String> documents) throws IOException {
         Path base = root.toAbsolutePath().normalize();
-        var buffers = new HashMap<Path, String>();
-        documents.forEach((name, source) -> {
-            if (!relativeSource(name)) throw new IllegalArgumentException("Expected a project-relative .jgl file.");
-            buffers.put(base.resolve(name), source);
-        });
+        var buffers = buffers(base, documents);
         var project = new ResourceProject(base, buffers);
         var program = project.load();
         var texts = project.texts();
@@ -81,6 +81,54 @@ public final class Sources {
             }
         }
         return new Snapshot(base, program, texts);
+    }
+
+    private static Map<Path, String> buffers(Path base, Map<String, String> documents) {
+        var buffers = new HashMap<Path, String>();
+        documents.forEach((name, source) -> {
+            if (!relativeSource(name)) throw new IllegalArgumentException("Expected a project-relative .jgl file.");
+            buffers.put(base.resolve(name), source);
+        });
+        return buffers;
+    }
+
+    /**
+     * Sources under resources/ and types/ with unsaved contents overlaid, whether or not the project is valid.
+     * Skips symlinks and files that cannot be read.
+     */
+    public static Map<String, String> texts(Path root, Map<String, String> documents) throws IOException {
+        Path base = root.toAbsolutePath().normalize();
+        var texts = new HashMap<String, String>();
+        var buffers = buffers(base, documents);
+        for (String folder : List.of("resources", "types")) {
+            Path start = base.resolve(folder);
+            Files.walkFileTree(start, new SimpleFileVisitor<>() {
+                @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                    if (!attributes.isRegularFile() || !file.toString().endsWith(".jgl")) return FileVisitResult.CONTINUE;
+                    try {
+                        texts.put(name(base.relativize(file)), read(file));
+                    } catch (IOException unreadable) {
+                        // Checking the project reports this file.
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override public FileVisitResult visitFileFailed(Path file, IOException unreadable) {
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+            buffers.forEach((file, source) -> {
+                if (file.startsWith(start) && !throughLink(base, file)) texts.put(name(base.relativize(file)), source);
+            });
+        }
+        return Map.copyOf(texts);
+    }
+
+    private static boolean throughLink(Path base, Path file) {
+        for (Path path = file; !path.equals(base); path = path.getParent()) {
+            if (Files.isSymbolicLink(path)) return true;
+        }
+        return false;
     }
 
     /** Source keys use canonical forward slashes and never leave the project. */

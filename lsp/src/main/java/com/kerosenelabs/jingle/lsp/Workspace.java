@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.kerosenelabs.jingle.SemanticModel.Position;
 import com.kerosenelabs.jingle.SemanticModel.Span;
 import com.kerosenelabs.jingle.SourceError;
+import com.kerosenelabs.jingle.analysis.Importables;
 import com.kerosenelabs.jingle.analysis.SemanticTools;
 import com.kerosenelabs.jingle.analysis.StaticAnalysis;
 import com.kerosenelabs.jingle.project.Sources;
@@ -196,6 +197,18 @@ final class Workspace {
                 var start = new Position(0, 0);
                 add(open.keySet().iterator().next(), new Range(start, start), 1, "IO",
                         "Cannot read the Jingle project. " + failure.getMessage(), List.of());
+            }
+        }
+
+        /** Names this file could import, including from unsaved files and while the project can't be checked. */
+        List<Importables.Candidate> importables(String file) {
+            if (unit.root() == null) return List.of();
+            var buffers = new HashMap<String, String>();
+            open.forEach((name, document) -> buffers.put(name, document.text()));
+            try {
+                return Importables.of(Sources.texts(unit.root(), buffers), file);
+            } catch (IOException unreadable) {
+                return List.of();
             }
         }
 

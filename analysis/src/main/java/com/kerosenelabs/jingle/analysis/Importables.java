@@ -1,0 +1,71 @@
+package com.kerosenelabs.jingle.analysis;
+
+import com.kerosenelabs.jingle.ImportPath;
+import com.kerosenelabs.jingle.Lexer;
+import com.kerosenelabs.jingle.Lexer.Kind;
+import com.kerosenelabs.jingle.Lexer.Token;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+
+/** Names one file could import. Reads tokens instead of parsing, so it works while files are unfinished. */
+public final class Importables {
+    /** The path as it is written between the quotes. */
+    public record Candidate(String name, String path) {}
+
+    private Importables() {}
+
+    /** Candidates in path order, without the file's own names. Texts are keyed by project-relative path. */
+    public static List<Candidate> of(Map<String, String> texts, String file) {
+        if (isTypeFile(file)) return List.of();
+        var own = declarations(file, texts.getOrDefault(file, "")).stream().map(Token::text).collect(Collectors.toSet());
+        var found = new ArrayList<Candidate>();
+        new TreeMap<>(texts).forEach((target, source) -> {
+            if (target.equals(file) || ImportPath.isPrivate(file, target)) return;
+            for (var name : declarations(target, source)) {
+                String line = ImportPath.line(file, name);
+                if (line != null && !own.contains(name.text())) found.add(new Candidate(name.text(), path(line)));
+            }
+        });
+        return List.copyOf(found);
+    }
+
+    /** The path between the quotes of a complete import line. */
+    public static String path(String line) {
+        return line.substring(line.indexOf('"') + 1, line.lastIndexOf('"'));
+    }
+
+    private static boolean isTypeFile(String file) {
+        return file.matches("(resources/[^/]+/)?types/.*");
+    }
+
+    /** Type files declare types. Other files declare helpers, one level deeper inside a resource. */
+    private static List<Token> declarations(String file, String source) {
+        boolean types = isTypeFile(file);
+        var names = new ArrayList<Token>();
+        int indent = 0;
+        int line = -1;
+        var tokens = Lexer.scan(source, file);
+        for (int i = 0; i < tokens.size(); i++) {
+            var first = tokens.get(i);
+            if (first.line() == line) continue;
+            line = first.line();
+            if (first.kind() != Kind.KEYWORD) continue;
+            if (first.column() == 0) indent = first.text().equals("resource") || first.text().equals("web") ? 4 : 0;
+            if (first.column() != indent) continue;
+            // A name follows its keyword, or comes last in: import java "target" as name
+            int name = switch (first.text()) {
+                case "type" -> types ? i + 1 : -1;
+                case "function", "let" -> types ? -1 : i + 1;
+                case "import" -> !types && tokens.get(i + 1).text().equals("java") ? i + 4 : -1;
+                default -> -1;
+            };
+            if (name >= 0 && name < tokens.size() && tokens.get(name).kind() == Kind.NAME
+                    && tokens.get(name).line() == line) names.add(tokens.get(name));
+        }
+        return names;
+    }
+}

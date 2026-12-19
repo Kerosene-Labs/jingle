@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.kerosenelabs.jingle.Lexer;
 import com.kerosenelabs.jingle.SemanticModel.*;
 import com.kerosenelabs.jingle.SourceError;
+import com.kerosenelabs.jingle.analysis.Importables;
 import com.kerosenelabs.jingle.analysis.Rename;
 import com.kerosenelabs.jingle.analysis.SemanticTools;
 import com.kerosenelabs.jingle.analysis.StaticAnalysis;
@@ -19,11 +20,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** Translate LSP positions, edits and symbol kinds at the protocol boundary. */
 final class TextDocumentService {
     private static final List<String> LEGEND = List.of("keyword", "type", "string", "number",
             "comment", "variable", "operator", "enumMember", "function", "parameter", "property", "class");
+    /** An import line up to its closing quote. Groups are the name, the path so far and the quote if present. */
+    private static final Pattern IMPORT = Pattern.compile("import[ \\t]+(\\w+)[ \\t]+from[ \\t]*\"([^\"]*)(\"?)");
+    private static final Pattern IMPORTED_NAME = Pattern.compile("import[ \\t]+(?!java\\b)(\\w+)");
     private final Document document;
     private final Snapshot snapshot;
 
@@ -197,6 +202,8 @@ final class TextDocumentService {
                 && start.compareTo(Snapshot.errorRange(e).end()) <= 0
                 && end.compareTo(Snapshot.errorRange(e).start()) >= 0).findFirst().orElse(null);
         if (error == null) return List.of();
+        var importFix = importFix(error);
+        if (importFix != null) return List.of(importFix);
         String suggestion = StaticAnalysis.suggestion(error);
         if (suggestion == null) return List.of();
         Range problem = Snapshot.errorRange(error);
@@ -218,14 +225,34 @@ final class TextDocumentService {
         } catch (IOException e) {
             return List.of();
         }
-        return List.of(Map.of("title", "Replace '" + error.token() + "' with '" + suggestion + "'",
-                "kind", "quickfix", "isPreferred", true,
-                "edit", workspaceEdit(edits)));
+        return List.of(action("Replace '" + error.token() + "' with '" + suggestion + "'", edits));
+    }
+
+    private Map<String, Object> action(String title, List<Rename.Edit> edits) {
+        return Map.of("title", title, "kind", "quickfix", "isPreferred", true, "edit", workspaceEdit(edits));
+    }
+
+    /** The checker supplied the exact line. A preview would reject a fix that only reveals the next error. */
+    private Map<String, Object> importFix(SourceError error) {
+        var edits = new ImportEdits(document.file(), document.text());
+        int line = error.diagnostic().line() - 1;
+        if (error.diagnostic().code().equals("JGL206")) {
+            return action("Remove unused import '" + error.token() + "'", List.of(edits.remove(line)));
+        }
+        String statement = error.importLine();
+        if (statement == null) return null;
+        String path = Importables.path(statement);
+        if (error.diagnostic().code().equals("JGL205")) {
+            return action("Use '" + path + "'", List.of(edits.replace(line, statement)));
+        }
+        return action("Import '" + error.token() + "' from '" + path + "'", List.of(edits.insert(statement)));
     }
 
     private List<?> completion(Position point) {
         String line = document.text().lines().skip(point.line()).findFirst().orElse("");
-        String prefix = line.substring(0, Math.min(line.length(), point.character())).stripLeading();
+        String typed = line.substring(0, Math.min(line.length(), point.character()));
+        if (typed.startsWith("import ") && !typed.startsWith("import java ")) return completeImport(line, typed, point);
+        String prefix = typed.stripLeading();
         if (prefix.matches(".*\\b(as|returns|List\\s+of)\\s+\\w*") && !prefix.startsWith("endpoint ")) {
             return labels(List.of("Text", "Integer", "Boolean", "List of "), 7);
         }
@@ -248,6 +275,38 @@ final class TextDocumentService {
                     case TYPE -> 22;
                     default -> 6;
                 })).toList();
+    }
+
+    private List<?> completeImport(String line, String typed, Position point) {
+        if (typed.matches("import\\s+\\w*")) {
+            var imported = new ArrayList<String>();
+            var lines = document.text().lines().toList();
+            for (int i = 0; i < lines.size(); i++) {
+                var other = IMPORTED_NAME.matcher(lines.get(i));
+                if (i != point.line() && other.lookingAt()) imported.add(other.group(1));
+            }
+            var names = new ArrayList<Map<String, Object>>();
+            for (var candidate : snapshot.importables(document.file())) {
+                if (imported.contains(candidate.name())) continue;
+                names.add(Map.of("label", candidate.name(), "detail", candidate.path(), "kind", 18));
+            }
+            names.add(Map.of("label", "java", "kind", 14));
+            return names;
+        }
+        var statement = IMPORT.matcher(line);
+        if (!statement.lookingAt() || typed.length() < statement.start(2) || typed.length() > statement.end(2)) {
+            return List.of();
+        }
+        // Without a closing quote the string runs on, so replace only the word at the cursor.
+        int end = typed.length();
+        if (!statement.group(3).isEmpty()) end = statement.end(2);
+        else while (end < line.length() && !Character.isWhitespace(line.charAt(end))) end++;
+        var range = new Range(new Position(point.line(), statement.start(2)), new Position(point.line(), end));
+        var all = snapshot.importables(document.file());
+        var named = all.stream().filter(candidate -> candidate.name().equals(statement.group(1))).toList();
+        return (named.isEmpty() ? all : named).stream().map(Importables.Candidate::path).distinct()
+                .map(path -> Map.of("label", path, "kind", 17, "textEdit", Map.of("range", range, "newText", path)))
+                .toList();
     }
 
     private static List<?> labels(List<String> names, int kind) {

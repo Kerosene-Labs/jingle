@@ -85,6 +85,30 @@ class SourcesTest {
     }
 
     @Test
+    void readsTextsWithBuffersWithoutCheckingThem(@TempDir Path other) throws Exception {
+        assertEquals(Map.of(), Sources.texts(project, Map.of()));
+        write("resources/reports/report.jgl", "resource");
+        write("resources/reports/lib/labels.jgl", "saved");
+        write("resources/reports/lib/notes.txt", "notes");
+        write("types/status.jgl", "type");
+        write("stray.jgl", "stray");
+        Files.write(project.resolve("types/binary.jgl"), new byte[]{(byte) 0xff});
+        Files.writeString(other.resolve("outside.jgl"), "outside");
+        Files.createSymbolicLink(project.resolve("types/linked.jgl"), other.resolve("outside.jgl"));
+        Files.createSymbolicLink(project.resolve("resources/linked"), other);
+        assertEquals(Map.of("resources/reports/report.jgl", "resource", "resources/reports/lib/labels.jgl", "saved",
+                "types/status.jgl", "type"), Sources.texts(project, Map.of()));
+
+        assertEquals(Map.of("resources/reports/report.jgl", "resource", "resources/reports/lib/labels.jgl", "unsaved",
+                        "resources/reports/lib/new/file.jgl", "new", "types/status.jgl", "type"),
+                Sources.texts(project, Map.of("resources/reports/lib/labels.jgl", "unsaved",
+                        "resources/reports/lib/new/file.jgl", "new", "stray.jgl", "unsaved",
+                        "types/linked.jgl", "unsaved", "resources/linked/outside.jgl", "unsaved")));
+        assertFalse(Files.exists(project.resolve("resources/reports/lib/new")));
+        assertThrows(IllegalArgumentException.class, () -> Sources.texts(project, Map.of("../outside.jgl", "bad")));
+    }
+
+    @Test
     void neverImportsThroughASymlink(@TempDir Path other) throws Exception {
         Path original = Sources.addResource(project, "Customer");
         Files.writeString(original, "import label from \"./lib/labels\"\n\n"
