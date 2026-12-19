@@ -31,7 +31,8 @@ public final class McpServer {
     private static final Argument PROJECT = Argument.text("project",
             "Absolute local path to the Jingle application directory containing resources/. Supply it on every call.", true);
     private static final Argument NAME = Argument.text("name", "Resource name, such as Report.", true);
-    private static final Argument PATH = Argument.text("path", "GET route template, such as /reports/{name}.", true);
+    private static final Argument PATH = Argument.text("path", "Route template, such as /reports/{name}.", true);
+    private static final Argument METHOD = Argument.text("method", "HTTP method, default GET.", false);
     private static final Argument QUERY = Argument.text("query", "Case-sensitive substring of a declaration name.", false);
     private static final Argument SYMBOL = Argument.text("symbol", "Exact declaration id from list_symbols.", true);
     private static final Argument NEW_NAME = Argument.text("newName", "Proposed Jingle identifier.", true);
@@ -44,9 +45,9 @@ public final class McpServer {
     private static final List<Tool> TOOLS = List.of(
             new Tool("check_project", "Check saved files and report warnings or source diagnostics."),
             new Tool("check_changes", "Check proposed additions or replacements in memory. No files are written.", FILES),
-            new Tool("list_resources", "List resources, exposed types and checked GET routes."),
+            new Tool("list_resources", "List resources, exposed types and checked routes."),
             new Tool("inspect_resource", "Show a resource by name, including routes and owned types.", NAME),
-            new Tool("explain_route", "Look up an exact GET route template, including its source and inputs.", PATH),
+            new Tool("explain_route", "Look up a method and route template, including source and inputs.", PATH, METHOD),
             new Tool("list_symbols", "Find declarations by optional case-sensitive name substring. Use the returned id as symbol.", QUERY),
             new Tool("analyze_project", "List checked symbols, signatures, effects, references, calls and unused declarations."),
             new Tool("analyze_impact", "Show a symbol's direct references, execution constraints and transitive dependents.", SYMBOL),
@@ -200,6 +201,7 @@ public final class McpServer {
                 case "list_resources" -> view;
                 case "inspect_resource" -> view.resource(args.get("name").asText());
                 case "explain_route" -> view.routes().stream()
+                        .filter(r -> r.method().equals(args.path("method").asText("GET")))
                         .filter(r -> r.path().equals(args.get("path").asText())).findFirst().orElse(null);
                 default -> throw new AssertionError(name);
             };

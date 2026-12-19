@@ -63,10 +63,10 @@ final class ServerLog {
     }
 
     /** Rejected before routing, so there is no method or route to report. */
-    void malformedRequest(String id, Throwable error) {
+    void malformedRequest(String id, int status, Throwable error) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("id", id);
-        fields.put("status", 400);
+        fields.put("status", status);
         describe(error, fields);
         write(Level.WARN, "malformed_request", fields);
     }

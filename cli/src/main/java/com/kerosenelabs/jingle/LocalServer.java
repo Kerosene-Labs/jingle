@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kerosenelabs.kindling.HttpRequest;
 import com.kerosenelabs.kindling.HttpResponse;
 import com.kerosenelabs.kindling.KindlingServer;
-import com.kerosenelabs.kindling.constant.HttpMethod;
 import com.kerosenelabs.kindling.constant.HttpStatus;
 import com.kerosenelabs.kindling.constant.MimeType;
 import com.kerosenelabs.kindling.exception.KindlingException;
@@ -27,12 +26,12 @@ import java.util.function.Function;
 /** One Kindling dispatcher for the whole program, restricted to IPv4 loopback. */
 final class LocalServer extends RequestHandler {
     static final String REQUEST_ID = "X-Request-Id";
-    private final Function<String, Program.Outcome> service;
+    private final Function<Program.Input, Program.Outcome> service;
     private final ObjectMapper json;
     private final ServerLog log;
     private final AtomicLong requests = new AtomicLong();
 
-    LocalServer(Function<String, Program.Outcome> service, ObjectMapper json, ServerLog log) {
+    LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
         this.service = service;
         this.json = json;
         this.log = log;
@@ -77,8 +76,10 @@ final class LocalServer extends RequestHandler {
         @Override
         public HttpResponse onMalformedRequest(Exception error) {
             String id = workerId(Thread.currentThread());
-            log.malformedRequest(id, error);
-            return failure(id, HttpStatus.BAD_REQUEST, "malformed_request");
+            HttpStatus status = error instanceof HttpRequest.Rejected rejected ? rejected.status() : HttpStatus.BAD_REQUEST;
+            log.malformedRequest(id, status.getNumber(), error);
+            return failure(id, status, status == HttpStatus.BAD_REQUEST ? "malformed_request"
+                    : status.name().toLowerCase(Locale.ROOT));
         }
 
         @Override
@@ -108,8 +109,17 @@ final class LocalServer extends RequestHandler {
         String method = request.getHttpMethod().name();
         Program.Outcome outcome = null;
         try {
-            outcome = request.getHttpMethod() == HttpMethod.GET ? service.apply(request.getResource()) : notFound();
-            var response = response(id, status(outcome.response().status()), json.writeValueAsString(body(id, outcome)));
+            outcome = service.apply(new Program.Input(Program.Method.valueOf(method), request.getResource(),
+                    request.getContent(), request.getHeader("Content-Type")));
+            var headers = new HashMap<>(Map.of(REQUEST_ID, id));
+            if (!outcome.allowed().isEmpty()) {
+                headers.put("Allow", String.join(", ", outcome.allowed().stream().map(Enum::name).toList()));
+            }
+            var builder = new HttpResponse.Builder().headers(headers).status(status(outcome.response().status()));
+            if (outcome.response().status() != 204) {
+                builder.contentType(MimeType.APPLICATION_JSON).content(json.writeValueAsString(body(id, outcome)));
+            }
+            var response = builder.build();
             log.request(id, method, outcome, System.nanoTime() - started);
             return response;
         } catch (Exception e) {
@@ -117,11 +127,6 @@ final class LocalServer extends RequestHandler {
             log.requestFailed(id, method, endpoint, e, System.nanoTime() - started);
             return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
         }
-    }
-
-    private static Program.Outcome notFound() {
-        return new Program.Outcome(null, new Program.Failure("not_found", null),
-                new Program.Response(404, Map.of("code", "not_found")));
     }
 
     /** Runtime failures carry the ID in the body. A body returned by Jingle source stays exactly as written. */
@@ -135,6 +140,12 @@ final class LocalServer extends RequestHandler {
     private static HttpStatus status(int status) {
         return switch (status) {
             case 200 -> HttpStatus.OK;
+            case 201 -> HttpStatus.CREATED;
+            case 204 -> HttpStatus.NO_CONTENT;
+            case 405 -> HttpStatus.METHOD_NOT_ALLOWED;
+            case 409 -> HttpStatus.CONFLICT;
+            case 413 -> HttpStatus.PAYLOAD_TOO_LARGE;
+            case 415 -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
             case 400 -> HttpStatus.BAD_REQUEST;
             case 404 -> HttpStatus.NOT_FOUND;
             case 500 -> HttpStatus.INTERNAL_SERVER_ERROR;

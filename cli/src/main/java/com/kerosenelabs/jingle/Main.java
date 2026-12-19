@@ -57,8 +57,10 @@ public final class Main {
                 .argument("FILE").flag("json", "Write structured diagnostics");
         register("analyze", "List symbols, references and effects, or trace a change", this::analyze)
                 .argument("FILE").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
-        register("eval", "Evaluate one GET, e.g. '/hello/Ada?visits=2'", this::evaluate)
-                .argument("FILE").argument("TARGET");
+        register("eval", "Evaluate one request (default GET)", this::evaluate)
+                .argument("FILE").argument("TARGET")
+                .option("method", "METHOD", "GET, POST, PUT, PATCH or DELETE")
+                .option("body", "JSON", "JSON request object");
         register("run", "Serve local HTTPS (8443 by default, 0 for any free port)", this::serve)
                 .argument("FILE").option("port", "N", "Local HTTPS port")
                 .option("log-format", "FORMAT", "Request log on stderr: text (default) or json");
@@ -215,7 +217,14 @@ public final class Main {
     }
 
     private void evaluate(Arguments input) throws IOException {
-        var response = load(input).get(input.argument("TARGET"));
+        Program.Method method;
+        try {
+            method = Program.Method.valueOf(input.value("method").orElse("GET"));
+        } catch (IllegalArgumentException e) {
+            throw new UsageException("Expected GET, POST, PUT, PATCH or DELETE.");
+        }
+        var request = new Program.Input(method, input.argument("TARGET"), input.value("body").orElse(null), "application/json");
+        var response = load(input).evaluate(request).response();
         System.out.println(JSON.writeValueAsString(response));
     }
 

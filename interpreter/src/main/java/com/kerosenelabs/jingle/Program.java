@@ -30,7 +30,16 @@ public final class Program {
      * One evaluated request. The endpoint is its declared template, such as GET /hello/{name}, or null when none matched.
      * A failure is a response produced by the runtime. Responses returned by Jingle source carry no failure.
      */
-    public record Outcome(String endpoint, Failure failure, Response response) {}
+    public record Outcome(String endpoint, Failure failure, Response response, List<Method> allowed) {
+        public Outcome(String endpoint, Failure failure, Response response) {
+            this(endpoint, failure, response, List.of());
+        }
+    }
+
+    public enum Method { GET, POST, PUT, PATCH, DELETE }
+
+    /** Body and content type are null when absent. */
+    public record Input(Method method, String target, String body, String contentType) {}
 
     /** A runtime failure code and, for input failures, the declared input name. Neither contains request values. */
     public record Failure(String code, String field) {}
@@ -65,7 +74,7 @@ public final class Program {
         for (Parser file : files) file.declarations(pending);
         symbols.checkAll();
         if (pending.isEmpty()) {
-            throw new SourceError(files.getFirst().current(), "JGL001", "Declare at least one GET endpoint.");
+            throw new SourceError(files.getFirst().current(), "JGL001", "Declare at least one endpoint.");
         }
         var failures = new ArrayList<SourceError>();
         var scope = symbols.link(null, null, pending, new LinkedHashMap<>(), Map.of(), failures);
@@ -80,14 +89,36 @@ public final class Program {
 
     /** Evaluate a GET and identify what handled it, without exposing the raw target. */
     public Outcome evaluate(String target) {
+        return evaluate(new Input(Method.GET, target, null, null));
+    }
+
+    public Outcome evaluate(Input input) {
         String matched = null;
         try {
-            var request = Request.parse(target);
+            var request = Request.parse(input.target());
+            var allowed = java.util.EnumSet.noneOf(Method.class);
             for (Endpoint endpoint : endpoints) {
                 var captures = endpoint.path().match(request.segments());
                 if (captures == null) continue;
-                matched = "GET " + endpoint.path().template();
-                return new Outcome(matched, null, execute(endpoint, captures, request.query()));
+                if (endpoint.path().method() != input.method()) {
+                    allowed.add(endpoint.path().method());
+                    continue;
+                }
+                matched = endpoint.name();
+                if (input.body() != null && !input.body().isEmpty()) {
+                    if (input.body().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 1_048_576) {
+                        return failed(matched, 413, new Failure("payload_too_large", null));
+                    }
+                    if (!JsonBody.supports(input.contentType())) {
+                        return failed(matched, 415, new Failure("unsupported_media_type", null));
+                    }
+                    if (input.method() == Method.GET) throw new Request.BadInput("unexpected_body");
+                }
+                return new Outcome(matched, null, execute(endpoint, captures, request.query(), input.body()));
+            }
+            if (!allowed.isEmpty()) {
+                var error = failed(null, 405, new Failure("method_not_allowed", null));
+                return new Outcome(null, error.failure(), error.response(), List.copyOf(allowed));
             }
             return failed(null, 404, new Failure("not_found", null));
         } catch (Request.BadInput e) {
@@ -110,14 +141,15 @@ public final class Program {
         return new Outcome(endpoint, failure, new Response(status, body));
     }
 
-    private Response execute(Endpoint endpoint, Map<String, String> captures, Map<String, String> query) {
-        var locals = new HashMap<String, Object>();
+    private Response execute(Endpoint endpoint, Map<String, String> captures, Map<String, String> query, String body) {
+        var locals = JsonBody.bind(endpoint.inputs(), body);
         int queryCount = 0;
         for (Binding binding : endpoint.inputs()) {
             String name = binding.name().text();
+            if (binding.source() == Source.BODY) continue;
             boolean fromQuery = binding.source() == Source.QUERY;
             if (fromQuery) queryCount++;
-            locals.put(name, Request.convert(binding.type(), name, (fromQuery ? query : captures).get(name)));
+            locals.put(name, Request.convert((Scalar) binding.type(), name, (fromQuery ? query : captures).get(name)));
         }
         if (queryCount != query.size()) throw new Request.BadInput("unknown_query");
         if (constants == null) initializeConstants();

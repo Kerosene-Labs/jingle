@@ -4,11 +4,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kerosenelabs.kindling.HttpRequest;
 import org.junit.jupiter.api.Test;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.PrintStream;
-import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.net.SocketException;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,8 +26,8 @@ class ServerLogTest {
         var server = new LocalServer(target -> {
             throw new IllegalStateException("sentinel " + target);
         }, JSON, log(ServerLog.Format.JSON));
-        var request = new HttpRequest(new BufferedReader(new StringReader(
-                "GET /sentinel?token=sentinel HTTP/1.1\r\nAuthorization: Bearer sentinel\r\n\r\n")));
+        var request = new HttpRequest(new ByteArrayInputStream(
+                "GET /sentinel?token=sentinel HTTP/1.1\r\nAuthorization: Bearer sentinel\r\n\r\n".getBytes(StandardCharsets.US_ASCII)));
         String response = server.handle(request).toString();
         var entry = JSON.readTree(output.toString());
         assertEquals("ERROR", entry.path("level").asText());
@@ -46,7 +46,7 @@ class ServerLogTest {
         var log = log(ServerLog.Format.TEXT);
         log.connectionFailed("a", "write", new SocketException("sentinel"));
         log.connectionFailed("b", "read", new EOFException("sentinel"));
-        log.malformedRequest("c", new IllegalArgumentException("sentinel"));
+        log.malformedRequest("c", 400, new IllegalArgumentException("sentinel"));
         log.workerFailed("d", new OutOfMemoryError("sentinel"));
         var lines = output.toString().lines().toList();
         assertTrue(lines.get(0).contains(" WARN  connection_failed id=a phase=write error=java.net.SocketException at="), lines.get(0));

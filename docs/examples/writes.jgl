@@ -1,0 +1,27 @@
+endpoint POST "/items"
+    allow public
+    accepts title as Text from body
+    accepts quantity as Integer from body
+    return {"title": title, "quantity": quantity} with 201
+end
+
+endpoint PUT "/items/{id}"
+    allow public
+    accepts id as Integer from path
+    accepts title as Text from body
+    accepts active as Boolean from body
+    return {"id": id, "title": title, "active": active} with 200
+end
+
+endpoint PATCH "/items/{id}"
+    allow public
+    accepts id as Integer from path
+    accepts active as Boolean from body
+    return {"id": id, "active": active} with 200
+end
+
+endpoint DELETE "/items/{id}"
+    allow public
+    accepts id as Integer from path
+    return {} with 204
+end

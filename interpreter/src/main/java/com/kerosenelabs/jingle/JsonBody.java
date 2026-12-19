@@ -1,0 +1,84 @@
+package com.kerosenelabs.jingle;
+
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.StreamReadFeature;
+import com.kerosenelabs.jingle.Ast.*;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** Decode only declared fields. The checked type bounds recursion and no input is coerced. */
+final class JsonBody {
+    private static final Pattern JSON = Pattern.compile(
+            "(?i)application/json(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|\"utf-8\"))?");
+    private static final JsonFactory FACTORY = JsonFactory.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+    private int remaining = 10_000;
+
+    static boolean supports(String contentType) {
+        return contentType != null && JSON.matcher(contentType.strip()).matches();
+    }
+
+    static Map<String, Object> bind(List<Binding> inputs, String body) {
+        if (body == null || body.isEmpty()) {
+            for (var input : inputs) {
+                if (input.source() == Source.BODY) throw new Request.BadInput("missing_input", input.name().text());
+            }
+            return new HashMap<>();
+        }
+        var fields = new LinkedHashMap<String, Type>();
+        for (var input : inputs) {
+            if (input.source() == Source.BODY) fields.put(input.name().text(), input.type());
+        }
+        try (var parser = FACTORY.createParser(body)) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) throw new Request.BadInput("invalid_body");
+            var locals = new JsonBody().object(parser, fields, null);
+            if (parser.nextToken() != null) throw new Request.BadInput("invalid_body");
+            return locals;
+        } catch (IOException invalid) {
+            throw new Request.BadInput("invalid_body");
+        }
+    }
+
+    private Map<String, Object> object(JsonParser parser, Map<String, Type> fields, String owner) throws IOException {
+        var result = new LinkedHashMap<String, Object>();
+        while (parser.nextToken() != JsonToken.END_OBJECT) {
+            if (!parser.hasToken(JsonToken.FIELD_NAME)) throw new Request.BadInput("invalid_body");
+            String key = parser.currentName();
+            Type type = fields.get(key);
+            if (type == null) throw new Request.BadInput("unknown_body_field", owner);
+            parser.nextToken();
+            result.put(key, value(parser, type, owner == null ? key : owner));
+        }
+        for (String key : fields.keySet()) {
+            if (!result.containsKey(key)) throw new Request.BadInput("missing_input", owner == null ? key : owner);
+        }
+        return result;
+    }
+
+    private Object value(JsonParser parser, Type type, String field) throws IOException {
+        if (--remaining < 0) throw new Request.BadInput("collection_limit", field);
+        if (type == Scalar.TEXT && parser.hasToken(JsonToken.VALUE_STRING)) {
+            String text = parser.getText();
+            if (text.codePoints().noneMatch(c -> c >= 0xd800 && c <= 0xdfff)) return text;
+        } else if (type == Scalar.INTEGER && parser.hasToken(JsonToken.VALUE_NUMBER_INT)) {
+            return parser.getLongValue();
+        } else if (type == Scalar.BOOLEAN && parser.currentToken() != null && parser.currentToken().isBoolean()) {
+            return parser.getBooleanValue();
+        } else if (type instanceof ObjectType object && parser.hasToken(JsonToken.START_OBJECT)) {
+            return object(parser, object.fields(), field);
+        } else if (type instanceof ListType list && parser.hasToken(JsonToken.START_ARRAY)) {
+            var items = new ArrayList<>();
+            while (parser.nextToken() != JsonToken.END_ARRAY) items.add(value(parser, list.element(), field));
+            return List.copyOf(items);
+        }
+        throw new Request.BadInput("invalid_input", field);
+    }
+}

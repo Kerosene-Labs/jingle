@@ -41,7 +41,7 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
         }
     }
 
-    enum Source { PATH, QUERY }
+    enum Source { PATH, QUERY, BODY }
     enum Operator { EQUAL, NOT_EQUAL, LESS, GREATER }
 
     record Shape(Token name, Map<String, Property> fields, Token end) {}
@@ -54,9 +54,9 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
         }
     }
     record Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType, Token end) {
-        String name() { return "GET " + path.template(); }
+        String name() { return path.method() + " " + path.template(); }
     }
-    record Binding(Token name, Scalar type, Source source) {}
+    record Binding(Token name, Type type, Source source) {}
 
     record Block(List<Statement> statements, Result result, Token boundary) {}
     sealed interface Statement permits Local, Loop {}
@@ -66,7 +66,9 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     sealed interface Result permits Branch, Match, Return {}
     record Match(Call call, Map<String, Block> arms, Property payload) implements Result {}
     record Branch(Expression condition, Block yes, Block no) implements Result {}
-    record Return(List<Field> fields, Token closingBrace, Token status) implements Result {}
+    record Return(List<Field> fields, Token closingBrace, Token status) implements Result {
+        boolean typedSuccess() { return status.text().equals("200") || status.text().equals("201"); }
+    }
     record Field(Token key, String name, Expression expression) {}
 
     sealed interface Expression permits JavaBinding, ArrayLiteral, ObjectLiteral, Literal, Variable, Shared, Call, Join, Comparison {

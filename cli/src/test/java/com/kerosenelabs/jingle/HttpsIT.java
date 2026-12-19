@@ -29,6 +29,78 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HttpsIT {
+    @Test
+    void dispatchesWritesAndRejectsInvalidBodiesOverTls(@TempDir Path directory) throws Exception {
+        String source = CliIT.EXAMPLES.resolve("writes.jgl").toString();
+        Path log = directory.resolve("server.log");
+        Path errors = directory.resolve("events.log");
+        var server = CliIT.command("run", source, "--port", "0")
+                .redirectOutput(log.toFile()).redirectError(errors.toFile()).start();
+        try {
+            awaitReady(server, log);
+            var lines = Files.readAllLines(log);
+            Path cert = Path.of(lines.getFirst().substring("Certificate: ".length()));
+            URI origin = URI.create(lines.get(1).substring("Listening on ".length()));
+            record Case(String method, String path, String body, int status) {}
+            try (var client = clientTrusting(cert)) {
+                for (var test : List.of(
+                        new Case("POST", "/items", "{\"title\":\"café\",\"quantity\":2}", 201),
+                        new Case("PUT", "/items/3", "{\"title\":\"Ada\",\"active\":true}", 200),
+                        new Case("PATCH", "/items/3", "{\"active\":false}", 200),
+                        new Case("DELETE", "/items/3", "", 204),
+                        new Case("GET", "/items/3", "", 405),
+                        new Case("PATCH", "/missing", "{}", 404),
+                        new Case("POST", "/items", "{\"title\":\"sentinel\",\"title\":\"bad\"}", 400))) {
+                    var request = HttpRequest.newBuilder(origin.resolve(test.path())).timeout(Duration.ofSeconds(5))
+                            .header("Content-Type", "application/json")
+                            .method(test.method(), HttpRequest.BodyPublishers.ofString(test.body())).build();
+                    var reply = client.send(request, HttpResponse.BodyHandlers.ofString());
+                    assertEquals(test.status(), reply.statusCode(), reply.body());
+                    var eval = CliIT.command("eval", source, test.path(), "--method", test.method());
+                    if (!test.body().isEmpty()) eval.command().addAll(List.of("--body", test.body()));
+                    var process = eval.redirectErrorStream(true).start();
+                    assertTrue(process.waitFor(5, TimeUnit.SECONDS));
+                    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                    assertEquals(0, process.exitValue(), output);
+                    var result = CliIT.JSON.readTree(output);
+                    assertEquals(test.status(), result.path("status").asInt());
+                    if (test.status() == 204) {
+                        assertEquals("", reply.body());
+                        assertTrue(reply.headers().firstValue("Content-Length").isEmpty());
+                    } else {
+                        var actual = (ObjectNode) CliIT.JSON.readTree(reply.body());
+                        if (test.status() >= 400) assertNotNull(actual.remove("requestId"));
+                        assertEquals(result.get("body"), actual);
+                    }
+                    if (test.status() == 405) assertEquals("PUT, PATCH, DELETE", reply.headers().firstValue("Allow").orElseThrow());
+                }
+            }
+            var context = contextTrusting(cert);
+            String head = "POST /items HTTP/1.1\r\nHost: localhost\r\n";
+            int port = origin.getPort();
+            assertTrue(exchange(context, port, head + "Content-Length: 2\r\n\r\n{}").startsWith("HTTP/1.1 415 "));
+            assertTrue(exchange(context, port, head + "\r\n").startsWith("HTTP/1.1 411 "));
+            assertTrue(exchange(context, port, head + "Content-Length: 1048577\r\n\r\n").startsWith("HTTP/1.1 413 "));
+            assertTrue(exchange(context, port, head + "Content-Length: 0\r\ncontent-length: 1\r\n\r\n").startsWith("HTTP/1.1 400 "));
+            try (var socket = context.getSocketFactory().createSocket("127.0.0.1", port)) {
+                socket.setSoTimeout(5000);
+                byte[] bytes = "{\"title\":\"🌍\",\"quantity\":2}".getBytes(StandardCharsets.UTF_8);
+                var out = socket.getOutputStream();
+                out.write((head + "content-type:application/json\r\ncontent-length:" + bytes.length
+                        + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                out.write(bytes, 0, 11);
+                out.flush();
+                out.write(bytes, 11, bytes.length - 11);
+                String reply = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                assertTrue(reply.startsWith("HTTP/1.1 201 ") && reply.contains("🌍"), reply);
+            }
+            assertFalse(Files.readString(errors).contains("sentinel"));
+        } finally {
+            server.destroy();
+            if (!server.waitFor(5, TimeUnit.SECONDS)) server.destroyForcibly().waitFor();
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"greeting.jgl", "catalog", "arrays.jgl", "java.jgl"})
     void servesTheSameProgramOverVerifiedLoopbackTls(String example, @TempDir Path directory) throws Exception {
@@ -102,7 +174,12 @@ class HttpsIT {
                 assertFalse(response.contains("sentinel"), response);
                 assertTrue(response.contains("requestId"), response);
             }
-            for (String request : List.of("sentinel /sentinel" + headers + "\r\n",
+            // An unsupported method is refused by Kindling with 501 and the same sentinel-free log entry.
+            String unsupported = exchange(context, port, "sentinel /sentinel" + headers + "\r\n");
+            assertTrue(unsupported.startsWith("HTTP/1.1 501 "), unsupported);
+            assertTrue(unsupported.contains("\"not_implemented\""), unsupported);
+            assertFalse(unsupported.contains("sentinel"), unsupported);
+            for (String request : List.of(
                     "GET /hello/Ada?visits=%zzsentinel" + headers + "\r\n",
                     "GET /health" + headers + "Content-Length: sentinel\r\n\r\n")) {
                 String response = exchange(context, port, request);
@@ -136,7 +213,7 @@ class HttpsIT {
         assertEquals(4, stopped.path("requests").asInt());
     }
 
-    private static void awaitReady(Process process, Path log) throws Exception {
+    static void awaitReady(Process process, Path log) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         while (!Files.readString(log).contains("Listening on https://127.0.0.1:")) {
             assertTrue(process.isAlive(), "server stopped before readiness");
@@ -167,7 +244,7 @@ class HttpsIT {
         }
     }
 
-    private static SSLContext contextTrusting(Path certificate) throws Exception {
+    static SSLContext contextTrusting(Path certificate) throws Exception {
         var keys = KeyStore.getInstance("PKCS12");
         keys.load(null, null);
         try (var stream = Files.newInputStream(certificate)) {

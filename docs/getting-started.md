@@ -114,6 +114,20 @@ fixtures/invalid/unknown-name.jgl:4:22 [JGL108] Unknown name 'nmae'. Did you mea
 
 Exit code 1 means the program failed checking. In a copy of [the fixture](../fixtures/invalid/unknown-name.jgl), change `nmae` to `name` on line 4. The same check now passes. See the [reference](reference.md#diagnostics) for structured output.
 
+## Send write requests
+
+The [write example](examples/writes.jgl) declares `POST`, `PUT`, `PATCH` and `DELETE` endpoints on `/items`. Check it, then evaluate each request in memory:
+
+```sh
+./jingle check docs/examples/writes.jgl
+./jingle eval docs/examples/writes.jgl /items --method POST --body '{"title":"Desk","quantity":3}'
+./jingle eval docs/examples/writes.jgl /items/7 --method PATCH --body '{"active":true}'
+./jingle eval docs/examples/writes.jgl /items/7 --method DELETE
+./jingle eval docs/examples/writes.jgl /items/7
+```
+
+The first request returns 201 with the object, the second returns 200, and the third returns 204 with an empty body. The last request uses GET, which the path does not declare, so it returns 405 with `method_not_allowed`. Quote the JSON so the shell passes it unchanged. Try a body with `"quantity":"3"` to see `invalid_input` for `quantity`. Over HTTPS, `run` serves the same routes; send `Content-Type: application/json` with each body.
+
 ## Serve the program locally
 
 ```sh

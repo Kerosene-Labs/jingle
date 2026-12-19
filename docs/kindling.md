@@ -1,6 +1,6 @@
 # Kindling integration
 
-The [CLI](../cli/pom.xml) depends on [`io.kerosenelabs:kindling:0.6.0`](https://github.com/Kerosene-Labs/kindling/packages/2224233?version=0.6.0). The server ships inside `cli/target/jingle.jar`. Only [LocalServer](../cli/src/main/java/com/kerosenelabs/jingle/LocalServer.java) imports `com.kerosenelabs.kindling`. The [interpreter module](../interpreter/pom.xml) can build independently with Maven Central.
+The [CLI](../cli/pom.xml) depends on [`io.kerosenelabs:kindling:0.7.0`](https://github.com/Kerosene-Labs/kindling/packages?version=0.7.0). The server ships inside `cli/target/jingle.jar`. Only [LocalServer](../cli/src/main/java/com/kerosenelabs/jingle/LocalServer.java) imports `com.kerosenelabs.kindling`. The [interpreter module](../interpreter/pom.xml) can build independently with Maven Central.
 
 ## Building Jingle
 
@@ -8,13 +8,15 @@ See [Maven dependencies](dependencies.md) to resolve both Kindling and Arg, incl
 
 ## Release provenance
 
-The [v0.6.0 tag](https://github.com/Kerosene-Labs/kindling/tree/v0.6.0) points to [664b753f85106fa607d762fded0f3ccaaf56c5f4](https://github.com/Kerosene-Labs/kindling/commit/664b753f85106fa607d762fded0f3ccaaf56c5f4). The [tag workflow](https://github.com/Kerosene-Labs/kindling/actions/runs/50433103480) completed verification and published the Maven package. A fresh checkout at that tag passed the four error handler tests, four query tests and two listener tests. The published JAR and POM matched the local Java 21 build byte for byte. Jingle requires no additional local patches.
+The [v0.7.0 tag](https://github.com/Kerosene-Labs/kindling/tree/v0.7.0) points to [83bc9fb4e3e0072a9ef25623f7ca5cbec80b60a4](https://github.com/Kerosene-Labs/kindling/commit/83bc9fb4e3e0072a9ef25623f7ca5cbec80b60a4). The [tag workflow](https://github.com/Kerosene-Labs/kindling/actions/runs/50491045351) completed verification and published the Maven package. Kindling's 23 tests pass, including TLS wire tests for PATCH, bodies split across writes and refused framing. The published JAR matches a local Java 21 build from the same commit byte for byte, so Jingle requires no local patches.
 
-The SHA-256 of `kindling-0.6.0.jar` is `95a255873ba42b99a282573288188f5981ff174dfc7a853a8a1ff17b861cec65`. To check a download in the default cache on macOS, run
+The SHA-256 of `kindling-0.7.0.jar` is `c1909adf82b48422bff745e7eebc52e0c3a2185d9a79befaa41400a83653931a`. To check a download in the default cache on macOS, run
 
 ```sh
-shasum -a 256 ~/.m2/repository/io/kerosenelabs/kindling/0.6.0/kindling-0.6.0.jar
+shasum -a 256 ~/.m2/repository/io/kerosenelabs/kindling/0.7.0/kindling-0.7.0.jar
 ```
+
+The [v0.6.0 release](https://github.com/Kerosene-Labs/kindling/tree/v0.6.0) remains available for reproducing the earlier GET-only server.
 
 ## Server contract
 
@@ -22,7 +24,7 @@ shasum -a 256 ~/.m2/repository/io/kerosenelabs/kindling/0.6.0/kindling-0.6.0.jar
 
 [PR #21](https://github.com/Kerosene-Labs/kindling/pull/21) fixed query handling in 0.5.1. Empty and bare parameters reach the handler, additional `=` and `?` characters remain in values and malformed percent escapes in the query produce a 400 before dispatch. Kindling’s convenience map keeps the last value for a key.
 
-[PR #22](https://github.com/Kerosene-Labs/kindling/pull/22) added `ErrorHandler` in 0.6.0. Applications choose the response and reporting for failures that no request handler dealt with. Jingle answers with its own JSON errors and writes the [server log](reference.md#server-log).
+[PR #22](https://github.com/Kerosene-Labs/kindling/pull/22) added `ErrorHandler` in 0.6.0. Its default answer for a malformed request is now the status carried by `HttpRequest.Rejected`. Applications choose the response and reporting for failures that no request handler dealt with. Jingle answers with its own JSON errors and writes the [server log](reference.md#server-log).
 
 Jingle uses the original target from `getResource()` so it can reject duplicates, distinguish `?visits` from `?visits=` and enforce [its own binding rules](reference.md#request-handling).
 
@@ -30,18 +32,20 @@ Jingle uses the original target from `getResource()` so it can reject duplicates
 
 | Source | Consequence for Jingle |
 | --- | --- |
-| [KindlingServer](https://github.com/Kerosene-Labs/kindling/blob/v0.6.0/src/java/com/kerosenelabs/kindling/KindlingServer.java) | Singleton, blocking serve, virtual thread per connection. Only the keystore overload sets JVM properties. Every matching handler runs. Install exactly one accepting dispatcher before serving. Use a fresh JVM per app and integration suite. |
-| [RequestHandler](https://github.com/Kerosene-Labs/kindling/blob/v0.6.0/src/java/com/kerosenelabs/kindling/handler/RequestHandler.java) | Implement accepts, handle and handleError. Map known failures in handle. Jingle handles every exception in handle and replies with a generic 500 and request ID. |
-| [ErrorHandler](https://github.com/Kerosene-Labs/kindling/blob/v0.6.0/src/java/com/kerosenelabs/kindling/handler/ErrorHandler.java) | Receives malformed requests, handler failures outside handle and broken connections with their phase. Messages can quote the client, so Jingle logs only the type and code location. Worker threads are named `req:UUID`, which Jingle uses as the [request ID](reference.md#server-log). |
-| [HttpRequest](https://github.com/Kerosene-Labs/kindling/blob/v0.6.0/src/java/com/kerosenelabs/kindling/HttpRequest.java) | getPath separates the query. getResource retains it. The query accessor is spelled getQueryParmeters. Header lookup for Content-Length is case sensitive. A single character read cannot reliably consume a byte-framed body. Fix before writes. |
-| [HttpMethod](https://github.com/Kerosene-Labs/kindling/blob/v0.6.0/src/java/com/kerosenelabs/kindling/constant/HttpMethod.java) and [HttpStatus](https://github.com/Kerosene-Labs/kindling/blob/v0.6.0/src/java/com/kerosenelabs/kindling/constant/HttpStatus.java) | Jingle accepts GET only. The adapter maps 200, 400, 404 and 500. Requests with another method parsed by Kindling receive 404. K1 covers unsupported methods and additional statuses. |
-| [HttpResponse](https://github.com/Kerosene-Labs/kindling/blob/v0.6.0/src/java/com/kerosenelabs/kindling/HttpResponse.java) | Use Builder.status, contentType and content. Do not also set Content-Type manually. Make the writer and length calculation explicitly agree on UTF-8. |
+| [KindlingServer](https://github.com/Kerosene-Labs/kindling/blob/v0.7.0/src/java/com/kerosenelabs/kindling/KindlingServer.java) | Singleton, blocking serve, virtual thread per connection. Only the keystore overload sets JVM properties. Every matching handler runs. Install exactly one accepting dispatcher before serving. Use a fresh JVM per app and integration suite. |
+| [RequestHandler](https://github.com/Kerosene-Labs/kindling/blob/v0.7.0/src/java/com/kerosenelabs/kindling/handler/RequestHandler.java) | Implement accepts, handle and handleError. Map known failures in handle. Jingle handles every exception in handle and replies with a generic 500 and request ID. |
+| [ErrorHandler](https://github.com/Kerosene-Labs/kindling/blob/v0.7.0/src/java/com/kerosenelabs/kindling/handler/ErrorHandler.java) | Receives malformed requests, handler failures outside handle and broken connections with their phase. Messages can quote the client, so Jingle logs only the type and code location. Worker threads are named `req:UUID`, which Jingle uses as the [request ID](reference.md#server-log). |
+| [HttpRequest](https://github.com/Kerosene-Labs/kindling/blob/v0.7.0/src/java/com/kerosenelabs/kindling/HttpRequest.java) | getPath separates the query and getResource retains it. The query accessor is spelled getQueryParmeters. getHeader ignores case. getContent returns the body read by byte count and decoded as strict UTF-8, or null. Refusals are `HttpRequest.Rejected` carrying the status to send. Transfer codings are refused. |
+| [HttpMethod](https://github.com/Kerosene-Labs/kindling/blob/v0.7.0/src/java/com/kerosenelabs/kindling/constant/HttpMethod.java) and [HttpStatus](https://github.com/Kerosene-Labs/kindling/blob/v0.7.0/src/java/com/kerosenelabs/kindling/constant/HttpStatus.java) | Jingle accepts GET, POST, PUT, PATCH and DELETE. Kindling answers any other method with 501. Jingle maps 200, 201, 204, 400, 404, 405, 409, 413, 415 and 500. Kindling sends 408, 411, 413, 431, 501 and 505 for refused framing. |
+| [HttpResponse](https://github.com/Kerosene-Labs/kindling/blob/v0.7.0/src/java/com/kerosenelabs/kindling/HttpResponse.java) | Use Builder.status, contentType and content. Do not also set Content-Type manually. The head is ASCII, the body is UTF-8 and Content-Length counts bytes. A 204 has no body or Content-Type. Header text with a line break is refused. Every response sends `Connection: close`. |
 
 ## Server work
 
-**K0 — baseline.** The package includes the [MIT license](https://github.com/Kerosene-Labs/kindling/blob/v0.6.0/LICENSE.md). Keep the loopback tests running against K1. Test failure of the original keystore overload in Kindling independently of Jingle’s caller-owned listener.
+**K0 — baseline.** The package includes the [MIT license](https://github.com/Kerosene-Labs/kindling/blob/v0.7.0/LICENSE.md). Keep the loopback tests running against K1. Test failure of the original keystore overload in Kindling independently of Jingle’s caller-owned listener.
 
 **K1 — transport prerequisites.** Maintain changes in Kindling with its own tests and release pin. Update the CLI POM, source links and recorded checksum together after each upstream release.
+
+Delivered in 0.7.0: byte-counted bodies with strict UTF-8, bounded heads and bodies, malformed framing refused before dispatch, PATCH, 201, 204, 405, 409, 411, 413, 415, 431, 501 and 505, and a 10-second read deadline that answers 408. Open: a concurrency limit, an explicit bind address overload, readiness, drain and a worker timeout, and the 401, 403, 502, 503 and 504 statuses, which no Jingle route uses yet.
 
 - Read bounded bytes through one buffered stream, parse the head, normalize header names, reject ambiguous framing, read the exact body length across short reads, then decode strict UTF-8 for JSON. Set finite handshake/read deadlines, a concurrency limit, 16 KiB head and 1 MiB body defaults. Explicitly close after one response. Reject unsupported transfer encodings and require a length for writes. Document the HTTP subset.
 - Handle malformed input before dispatch without logging payloads. Add 401, 403, 405, 408, 409, 411, 413, 415, 431, 501, 502, 503 and 504 with wire tests. Support Allow, WWW-Authenticate and Location. Verify the existing HTML content type. Reject line breaks in emitted headers. No body or Content-Length on 204. Report these failures through `ErrorHandler`.

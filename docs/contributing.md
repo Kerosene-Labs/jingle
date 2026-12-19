@@ -23,6 +23,18 @@ For semantic changes, compare `./jingle analyze docs/examples/catalog --at resou
 
 For [Zed](zed.md) changes, build the adapter separately and check a `.jgl` file with an unfinished string. For [Arg and Kindling](dependencies.md) upgrades, compare the registry and source-tag builds. Check CLI output and exit codes for Arg changes. Compare HTTPS with `eval` for Kindling changes.
 
+## Measure request capacity
+
+[CapacityIT](../cli/src/test/java/com/kerosenelabs/jingle/CapacityIT.java) starts the packaged CLI with the [catalog](examples/catalog/) on an ephemeral loopback port and ramps the request rate over HTTPS. It is skipped unless the property is set, so `./mvnw clean verify` stays fast. Run it from the root:
+
+```sh
+./mvnw -pl cli -am verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Dfailsafe.failIfNoSpecifiedTests=false -Dit.test=CapacityIT -Djingle.capacity=true
+```
+
+Each step holds a fixed arrival rate for 10 seconds after a 3-second warm-up. A step passes when at most 0.1% of requests fail, p99 latency measured from the scheduled arrival is 250 ms or less, and the generator sends each request within 50 ms of schedule. The search stops at the first failing step. The sustained rate is the last passing one, and the test fails if it is below 100 RPS. Tune the search with `-Djingle.capacity.start`, `.step`, `.max`, `.seconds`, `.warmup`, `.p99Millis`, `.minimum` and `.path`. The table is also written to `cli/target/capacity-report.txt`.
+
+The load generator shares the machine with the server, so a result is a lower bound for that machine. Connection failures are reported by cause: `connect failed` means the connection was reset while opening, and `header parser received no bytes` means the server closed a connection that the client was reusing. Treat either as a finding, not as noise.
+
 ## Upstream frameworks
 
 When a missing capability belongs in Arg or Kindling, tell the maintainer which project you plan to change, why, and how Jingle will use the result. Give this notice before starting upstream work and before pushing or publishing. Keep the change general enough for other users of the framework and follow its existing API style, tests and release process.

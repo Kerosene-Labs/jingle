@@ -19,7 +19,7 @@ final class ResponseChecker {
                 check(endpoint, branch.no(), failures);
             }
             case Return response -> {
-                if (response.status().text().equals("200")) checkFields(endpoint, response, failures);
+                if (response.typedSuccess()) checkFields(endpoint, response, failures);
             }
         }
     }
@@ -48,7 +48,7 @@ final class ResponseChecker {
             String name = declaration.name().text();
             String expected = declaration.type().spelling();
             failures.add(new SourceError(response.closingBrace(),
-                    "Missing " + type + "." + name + " (" + expected + ") in the 200 response from " + route + ".",
+                    "Missing " + type + "." + name + " (" + expected + ") in the " + response.status().text() + " response from " + route + ".",
                     new FieldMismatch(route, type, name, Mismatch.MISSING, expected, null,
                             SemanticModel.at(declaration.name()))));
         }

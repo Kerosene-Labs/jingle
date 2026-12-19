@@ -1,6 +1,6 @@
 # Jingle language reference
 
-A program comprises one or more UTF-8 source files with at least one GET endpoint. See [health.jgl](examples/health.jgl), [greeting.jgl](examples/greeting.jgl) and the [language grammar](../spec/v0.ebnf). Use the [feature backlog](features.md) to follow proposed additions.
+A program comprises one or more UTF-8 source files with at least one endpoint. See [health.jgl](examples/health.jgl), [greeting.jgl](examples/greeting.jgl) and the [language grammar](../spec/v0.ebnf). Use the [feature backlog](features.md) to follow proposed additions.
 
 ## Projects and shared declarations
 
@@ -14,7 +14,7 @@ See [labels.jgl](examples/catalog/resources/reports/lib/labels.jgl) and [its cal
 
 ## Resource projects
 
-Pass the project directory to `check`, `analyze`, `inspect`, `eval` or `run`. Each directory immediately below `resources/` requires one singular definition with a matching `resource Name … end` declaration and at least one GET endpoint. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` maps to `/customers/{id}`. All routes require `allow public`. There is no implicit database access or generated CRUD.
+Pass the project directory to `check`, `analyze`, `inspect`, `eval` or `run`. Each directory immediately below `resources/` requires one singular definition with a matching `resource Name … end` declaration and at least one endpoint. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` maps to `/customers/{id}`. All routes require `allow public`. There is no implicit database access or generated CRUD.
 
 - Use PascalCase for resource names, snake_case for the filename stem and pluralize its last word for the directory. For example, `OrderItem` becomes `resources/order_items/order_item.jgl`. The [naming rules](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) handle common suffixes and a small irregular vocabulary, including `people/person.jgl` and `health/health.jgl`. Use `jingle add resource NAME` to apply the same rules automatically.
 - Service, Validation, Policy, Event, Events, Error, Errors, Test and Tests are reserved, even when the corresponding files are absent. The scaffolder also rejects `Text`, `Integer`, `Boolean`, `List` and `GET` before creating any files. Resource roots allow only the definition, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/` and `lib/`. Only comments and blank lines are accepted in reserved supporting files other than `service.jgl`.
@@ -29,9 +29,9 @@ See the [catalog walkthrough](resources.md) for examples and MCP setup.
 
 - Each statement takes one line. Spaces and tabs separate tokens. Indentation is cosmetic. Blank lines are allowed. `#` starts a comment outside a string. LF, CRLF and CR are accepted. A trailing newline is optional.
 - Names match `[A-Za-z][A-Za-z0-9_]*` and are case sensitive. All keywords in the grammar, `GET`, scalar type names and boolean literals are reserved. The rule applies to path placeholders, field declarations and renames too. Every binding has a unique name within its visible scope.
-- `endpoint GET "/path"` opens an endpoint. `allow public` is its first required statement. Every route is public. Omitting this line is a source error. Each endpoint and conditional ends with `end`.
+- `endpoint METHOD "/path"` opens an endpoint. METHOD is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. `allow public` is its first required statement. Every route is public. Omitting this line is a source error. Each endpoint and conditional ends with `end`.
 - A route is `/` or a slash-separated list of literal segments and whole placeholders such as `/hello/{name}`. Literal segments match `[A-Za-z0-9_-]+`. A placeholder name can occur once. Any pair of routes that could match the same path is rejected, including `/users/current` and `/users/{id}`. Input types do not disambiguate them.
-- Declare all inputs before local values using `accepts name as Text from path` or `accepts visits as Integer from query`. Each placeholder requires one matching path input. Query names are exact. All inputs are required.
+- Declare all inputs before local values using `accepts name as Text from path`, `accepts visits as Integer from query` or `accepts title as Text from body`. Each placeholder requires one matching path input. Path and query inputs are scalars. Body inputs may use any type. Query names are exact. All inputs are required. A `GET` endpoint cannot declare a body input (JGL105; see [this fixture](../fixtures/invalid/get-body.jgl)).
 
 For example, [this rejected file](../fixtures/invalid/reserved-name.jgl) uses the reserved word `function` as a name. Change both uses to `greeting` to pass checking. Literal path segments and untyped JSON keys may contain reserved words.
 
@@ -53,7 +53,7 @@ Write local and shared declarations as `let name as Type be expression`, for exa
 
 Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each endpoint or conditional branch has zero or more `let` or `for each` statements followed by exactly one `return`, `match` or `if … else … end`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions, matches and loops combined are allowed.
 
-`return {"message": greeting, "visits": visits} with 200` returns a JSON object with a status of 200, 400 or 404. Keys must be unique decoded strings at each level. An empty object is allowed.
+`return {"message": greeting, "visits": visits} with 200` returns a JSON object with status 200. The statuses a program may return are listed under [write requests](#write-requests). Keys must be unique decoded strings at each level. An empty object is allowed.
 
 ## Arrays and loops
 
@@ -113,14 +113,25 @@ Request parsing happens before matching. A matched route converts inputs in decl
 
 | Status | Runtime code | Cause |
 | --- | --- | --- |
-| 400 | `malformed_request` | HTTPS only. The request line, query escape or `Content-Length` could not be parsed, or the method is not supported by the transport |
+| 400 | `malformed_request` | HTTPS only. The request line, a header, the query escape or `Content-Length` could not be parsed, or the body is not valid UTF-8 |
 | 400 | `invalid_target` | Missing leading slash, a fragment marker, raw ASCII space or control, or more than 8,192 UTF-16 units |
 | 400 | `invalid_path` | Empty segment, `.` or `..` segment, slash or backslash inside a decoded segment |
 | 400 | `invalid_encoding` | Invalid percent escape or malformed UTF-8 |
 | 400 | `invalid_query` | Expected nonempty key and `=` in each `&`-separated pair. A lone trailing `?` means no pairs. |
 | 400 | `duplicate_query`, `unknown_query` | Repeated decoded key or undeclared query key |
 | 400 | `missing_input`, `invalid_input` | Required input absent or conversion failed |
-| 404 | `not_found` | No matching GET endpoint |
+| 400 | `invalid_body` | The body is not one JSON object, contains a duplicate key or is not valid JSON |
+| 400 | `unknown_body_field` | The body has a key that no `from body` input declares, including a key inside an object input |
+| 400 | `unexpected_body` | A GET request has a body |
+| 404 | `not_found` | No endpoint matches the path |
+| 405 | `method_not_allowed` | The path matches endpoints for other methods only. Over HTTPS the response includes an `Allow` header listing them |
+| 408 | `request_timeout` | HTTPS only. The request did not arrive within 10 seconds |
+| 411 | `length_required` | HTTPS only. A POST, PUT or PATCH request sent no `Content-Length` |
+| 413 | `payload_too_large` | The body exceeds 1,048,576 bytes. HTTPS refuses a larger declared length before reading any body byte |
+| 415 | `unsupported_media_type` | A body was sent without `application/json`, optionally with `charset=utf-8` |
+| 431 | `request_header_fields_too_large` | HTTPS only. The request head exceeds 16 KiB |
+| 501 | `not_implemented` | HTTPS only. The method is not one of the five supported methods, or the request uses `Transfer-Encoding` |
+| 505 | `http_version_not_supported` | HTTPS only. The protocol is not HTTP/1.0 or HTTP/1.1 |
 | 500 | `call_limit` | More than 64 nested calls or 10,000 calls in one request |
 | 500 | `collection_limit` | Exceeded a construction, expansion or evaluation depth limit for collections |
 | 500 | `text_limit` | Exceeded 1,048,576 UTF-16 units in a concatenation, the combined text returned by Java and joins inside collections, the expanded response keys and text, or the combined operands of collection comparisons |
@@ -128,6 +139,16 @@ Request parsing happens before matching. A matched route converts inputs in decl
 | 500 | `internal_error` | Unexpected failure in the HTTP handler |
 
 The local [Kindling transport](kindling.md#server-contract) can reject malformed requests before Jingle runs. For example, a malformed query percent escape yields `malformed_request` at that boundary and `invalid_encoding` from `eval`. An empty value such as `?visits=` reaches Jingle and fails Integer conversion. A bare `?visits` reaches Jingle and fails query syntax.
+
+### Write requests
+
+An endpoint declares one method: `endpoint GET`, `POST`, `PUT`, `PATCH` or `DELETE`. A route is identified by its method and path, so `PUT /items/{id}` and `PATCH /items/{id}` can coexist. Two endpoints conflict only when they share a method and their routes could match the same path. A request whose path matches only other methods receives 405 with those methods listed.
+
+A `from body` input reads one field of a JSON object. The object must contain exactly the declared body inputs. Text needs a JSON string, Integer a JSON integer within 64 bits, and Boolean `true` or `false`. Nothing is coerced from one JSON kind to another. A list input is `List of Type` and takes a JSON array. An object input takes a JSON object whose keys are exactly its declared fields. Duplicate keys are rejected. The body is checked before any statement in the endpoint runs, so a rejected body has no effects. The error's `field` names the declared input.
+
+Send bodies with `Content-Type: application/json`. Over HTTPS, `POST`, `PUT` and `PATCH` requests must declare a `Content-Length`. The [write example](examples/writes.jgl) declares all four methods on `/items`.
+
+`return … with` accepts 200, 201, 204, 400, 404 and 409. `201` is allowed only in `POST` and `PUT` endpoints. `204` must be written `return {} with 204` and sends no body. Other statuses return the object as written.
 
 ## Command line
 
@@ -144,7 +165,7 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 | `jingle mcp [--project DIR]` | Start the [read-only MCP server](resources.md#connect-an-agent-over-mcp) with an absolute `project` argument required on every tool call. Supply `--project DIR` to restrict all calls to that directory and disallow overrides. [Check proposed file contents](resources.md#try-a-field-change-without-writing-files) without saving. Standard output is reserved for the protocol. |
 | `jingle analyze FILE [--at FILE:LINE:COLUMN]` | Print [symbol, reference, call and effect data](analysis.md#how-to-read-a-report) as JSON. Select a declaration or use with `--at` for direct references, outgoing calls and transitive impact. Unknown positions exit 2. |
 | `jingle check FILE [--json]` | Parse, check routes, names, types and control flow. No listener or generated files. |
-| `jingle eval FILE TARGET` | Evaluate one GET in memory and print a JSON object with `status` and `body`. |
+| `jingle eval FILE TARGET [--method METHOD] [--body JSON]` | Evaluate one request in memory and print a JSON object with `status` and `body`. The method defaults to GET. `--body` sends the JSON text as `application/json`. |
 | `jingle run FILE [--port N] [--log-format FORMAT]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. Write the [server log](#server-log) to stderr as `text` (default) or `json`. |
 | `jingle lsp` | Serve [editor tools](zed.md) on standard input and output. |
 | `jingle --version`, `jingle --help` | Show the packaged version or usage. No arguments also prints usage. |

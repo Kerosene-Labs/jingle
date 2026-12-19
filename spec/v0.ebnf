@@ -14,10 +14,11 @@ function    = "function", name, "returns", type, line,
 javaImport  = "import", "java", string, "as", name, line,
               { "accepts", name, "as", type, line }, "returns", type, line,
               { "fails", "with", name, "on", string, line }, "end", line ;
-endpoint    = "endpoint", "GET", string, line,
+endpoint    = "endpoint", method, string, line,
               "allow", "public", line,
               { input }, block, "end", line ;
-input       = "accepts", name, "as", scalar, "from", ("path" | "query"), line ;
+method      = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" ;
+input       = "accepts", name, "as", type, "from", ("path" | "query" | "body"), line ;
 type        = scalar | listType | objectType ;
 objectType  = "{", [ member, { ",", member } ], "}" ;
 member      = string, ":", type ;
@@ -32,7 +33,7 @@ branch      = "if", expression, line, block, "else", line, block, "end", line ;
 (* Exactly one success arm and one arm per declared failure, in any order. *)
 match       = "match", call, line, arm, { arm }, "end", line ;
 arm         = "on", ("success", name | name), line, block ;
-response    = "return", object, "with", ("200" | "400" | "404"), line ;
+response    = "return", object, "with", ("200" | "201" | "204" | "400" | "404" | "409"), line ;
 object      = "{", [ field, { ",", field } ], "}" ;
 array       = elements, "as", listType ;
 elements    = "[", [ expression, { ",", expression } ], "]" ;
@@ -60,7 +61,7 @@ literalChar = letter | digit | "-" | "_" ;
    only shared, function and Java import declarations. Type files define one response shape. *)
 resourceFile = "resource", name, line, { shared | function | javaImport | resourceGet },
                "end", line ;
-resourceGet  = "endpoint", "GET", string, [ "returns", name ], line,
+resourceGet  = "endpoint", method, string, [ "returns", name ], line,
                "allow", "public", line, { input }, block, "end", line ;
 typeFile     = "type", name, line, typeField, { typeField }, "end", line ;
 typeField    = "has", name, "as", type, line ;

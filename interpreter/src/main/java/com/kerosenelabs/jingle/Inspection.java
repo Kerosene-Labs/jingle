@@ -19,9 +19,9 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
 
     public static Inspection of(Program program) {
         var routes = program.tree.scopes().stream().flatMap(scope -> scope.endpoints().stream().map(endpoint -> new Operation(
-                scope.resource() == null ? null : scope.resource().text(), "GET",
+                scope.resource() == null ? null : scope.resource().text(), endpoint.path().method().name(),
                 endpoint.path().template(), "public", endpoint.inputs().stream()
-                        .map(b -> new Input(b.name().text(), b.type().name(), b.source().name())).toList(),
+                        .map(b -> new Input(b.name().text(), b.type() instanceof Ast.Scalar scalar ? scalar.name() : b.type().spelling(), b.source().name())).toList(),
                 endpoint.returns() == null ? null : endpoint.returns().text(), new Location(endpoint.origin())))).toList();
         var types = program.tree.shapes().values().stream().map(shape -> {
             var fields = new LinkedHashMap<String, String>();

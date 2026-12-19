@@ -20,7 +20,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
 
     public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL, ITERATOR, PAYLOAD }
     public enum Relation { READ, APPEND, CALL, RETURNS, FIELD, PLACEHOLDER }
-    public enum Effect { READ_PATH, READ_QUERY, RESPOND, JAVA }
+    public enum Effect { READ_PATH, READ_QUERY, READ_BODY, RESPOND, JAVA }
 
     /** Zero-based UTF-16 position. End positions are exclusive. */
     public record Position(int line, int character) implements Comparable<Position> {
@@ -85,7 +85,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         }
     }
 
-    /** A field in a typed 200 response, its value expression and the path through the endpoint. */
+    /** A field in a typed success response, its value expression and the path through the endpoint. */
     public record ResponseValue(Reference field, Span expression, List<Guard> guards) {
         public ResponseValue {
             guards = List.copyOf(guards);
@@ -96,7 +96,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         return linked(program.tree.scopes(), program.tree.shapes().values());
     }
 
-    /** All names resolved. A 200 response may still contain undeclared keys while a contract is edited. */
+    /** All names resolved. A success response may still contain undeclared keys while a contract is edited. */
     static SemanticModel linked(List<Scope> scopes, Iterable<Shape> shapes) {
         var index = new Index();
         for (var shape : shapes) index.shape(shape);
@@ -162,7 +162,11 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             var origin = at(endpoint.origin());
             var effects = new ArrayList<Effect>();
             for (var input : endpoint.inputs()) {
-                var effect = input.source() == Source.PATH ? Effect.READ_PATH : Effect.READ_QUERY;
+                var effect = switch (input.source()) {
+                    case PATH -> Effect.READ_PATH;
+                    case QUERY -> Effect.READ_QUERY;
+                    case BODY -> Effect.READ_BODY;
+                };
                 if (!effects.contains(effect)) effects.add(effect);
                 var inputAt = at(input.name());
                 symbols.add(new Symbol(input.name().text(), Kind.INPUT, input.type().spelling(), inputAt, inputAt,
@@ -234,7 +238,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                 case Return response -> {
                     for (var field : response.fields()) {
                         Property property = responseType == null ? null : responseType.fields().get(field.name());
-                        if (property != null && response.status().text().equals("200")) {
+                        if (property != null && response.typedSuccess()) {
                             Token target = property.name();
                             var key = field.key();
                             var site = new Span(owner.file(), new Position(key.line(), key.column() + 1),

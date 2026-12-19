@@ -66,7 +66,7 @@ public final class SemanticTools {
             case ENDPOINT -> name + " returns " + symbol.type();
             case PARAMETER -> "accepts " + name + " as " + symbol.type();
             case INPUT -> "accepts " + name + " as " + symbol.type() + " from "
-                    + (symbol.effects().contains(Effect.READ_PATH) ? "path" : "query");
+                    + (symbol.effects().contains(Effect.READ_PATH) ? "path" : symbol.effects().contains(Effect.READ_BODY) ? "body" : "query");
             case PAYLOAD -> "on success " + name + " (" + symbol.type() + ")";
             case ITERATOR -> "for each " + name + " (" + symbol.type() + ")";
             case LOCAL, CONSTANT -> "let " + name + " as " + symbol.type();

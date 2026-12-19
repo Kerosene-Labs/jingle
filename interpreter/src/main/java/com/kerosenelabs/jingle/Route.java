@@ -8,11 +8,11 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /** Templates use whole segments. Two intersecting templates would make dispatch order significant. */
-record Route(List<String> segments, Map<String, Lexer.Token> parameters) {
+record Route(Program.Method method, List<String> segments, Map<String, Lexer.Token> parameters) {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9_]*)}");
     private static final Pattern STATIC = Pattern.compile("[a-zA-Z0-9_-]+");
 
-    static Route parse(Lexer.Token token, String local, String prefix) {
+    static Route parse(Program.Method method, Lexer.Token token, String local, String prefix) {
         if (!local.startsWith("/")) {
             throw new SourceError(token, "JGL101", "Start the route with /.");
         }
@@ -48,7 +48,7 @@ record Route(List<String> segments, Map<String, Lexer.Token> parameters) {
             }
             parameters.put(name, parameter);
         }
-        return new Route(segments, Collections.unmodifiableMap(parameters));
+        return new Route(method, segments, Collections.unmodifiableMap(parameters));
     }
 
     private static int next(String source, int offset) {
@@ -61,7 +61,7 @@ record Route(List<String> segments, Map<String, Lexer.Token> parameters) {
     }
 
     boolean overlaps(Route other) {
-        if (segments.size() != other.segments.size()) {
+        if (method != other.method || segments.size() != other.segments.size()) {
             return false;
         }
         for (int i = 0; i < segments.size(); i++) {

@@ -5,7 +5,7 @@ The Java 21 [CLI](../cli/pom.xml) uses two Kerosene Labs frameworks. Maven packa
 | Dependency | Purpose | Pinned upstream source |
 | --- | --- | --- |
 | [`io.kerosenelabs:arg:0.2.0`](https://github.com/Kerosene-Labs/arg/packages/2230955?version=0.2.0) | CLI commands, positional arguments, flags, options and help syntax | [v0.2.0](https://github.com/Kerosene-Labs/arg/tree/v0.2.0) at [20d152d](https://github.com/Kerosene-Labs/arg/commit/20d152de0e0c941a458c65521419af01048a388b) |
-| [`io.kerosenelabs:kindling:0.6.0`](https://github.com/Kerosene-Labs/kindling/packages/2224233?version=0.6.0) | HTTPS transport | [v0.6.0](https://github.com/Kerosene-Labs/kindling/tree/v0.6.0) at [664b753](https://github.com/Kerosene-Labs/kindling/commit/664b753f85106fa607d762fded0f3ccaaf56c5f4) |
+| [`io.kerosenelabs:kindling:0.7.0`](https://github.com/Kerosene-Labs/kindling/packages?version=0.7.0) | HTTPS transport | [v0.7.0](https://github.com/Kerosene-Labs/kindling/tree/v0.7.0) at [83bc9fb](https://github.com/Kerosene-Labs/kindling/commit/83bc9fb4e3e0072a9ef25623f7ca5cbec80b60a4) |
 
 Use a full JDK 21 and run the following commands from the Jingle root. Choose **one** of these setup paths. Once both dependencies are cached, `./mvnw clean verify` is sufficient.
 
@@ -52,7 +52,7 @@ Use this path for a fresh checkout without package access. It builds both projec
 ```sh
 work=$(mktemp -d)
 git clone --depth 1 --branch v0.2.0 https://github.com/Kerosene-Labs/arg.git "$work/arg"
-git clone --depth 1 --branch v0.6.0 https://github.com/Kerosene-Labs/kindling.git "$work/kindling"
+git clone --depth 1 --branch v0.7.0 https://github.com/Kerosene-Labs/kindling.git "$work/kindling"
 ./mvnw -f "$work/arg/pom.xml" clean install
 ./mvnw -f "$work/kindling/pom.xml" clean install
 ./mvnw clean verify

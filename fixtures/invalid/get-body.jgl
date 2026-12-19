@@ -1,0 +1,5 @@
+endpoint GET "/items"
+    allow public
+    accepts title as Text from body
+    return {"title": title} with 200
+end

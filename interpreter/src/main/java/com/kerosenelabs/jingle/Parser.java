@@ -24,6 +24,7 @@ final class Parser {
     private int position;
     private String resource;
     private boolean usesJava;
+    private Program.Method method;
 
     Parser(String file, String source, Symbols symbols) {
         this(file, source, symbols, Parser.class.getClassLoader());
@@ -73,7 +74,7 @@ final class Parser {
         endLine();
         int start = endpoints.size();
         declarations(endpoints);
-        if (start == endpoints.size()) throw syntax("Declare a GET endpoint in the resource definition.");
+        if (start == endpoints.size()) throw syntax("Declare an endpoint in the resource definition.");
         expect("end");
         endLine();
         if (!at(Kind.EOF)) throw syntax("Expected one resource per definition.");
@@ -225,11 +226,16 @@ final class Parser {
     }
 
     private Endpoint readEndpoint(Map<Route, Token> routes, Map<String, Shape> shapes) {
-        expect("GET");
+        try {
+            method = Program.Method.valueOf(current().text());
+        } catch (IllegalArgumentException invalid) {
+            throw syntax("Expected GET, POST, PUT, PATCH or DELETE.");
+        }
+        position++;
         Token path = current();
         String relative = string();
         String prefix = resource == null ? "" : "/" + ResourceNames.directory(ResourceNames.stem(resource));
-        Route route = Route.parse(path, relative, prefix);
+        Route route = Route.parse(method, path, relative, prefix);
         Token returns = null;
         Shape responseType = null;
         if (take("returns")) {
@@ -242,7 +248,7 @@ final class Parser {
         }
         for (var earlier : routes.entrySet()) {
             if (route.overlaps(earlier.getKey())) {
-                throw new SourceError(path, "JGL103", "This route overlaps the GET endpoint at "
+                throw new SourceError(path, "JGL103", "This route overlaps the " + method + " endpoint at "
                         + earlier.getValue().location() + ".");
             }
         }
@@ -299,7 +305,7 @@ final class Parser {
         while (take("accepts")) {
             Token name = newName(scope);
             expect("as");
-            Scalar type = scalar();
+            Type type = type();
             expect("from");
             Source source;
             if (take("path")) {
@@ -307,9 +313,15 @@ final class Parser {
                 if (!missing.remove(name.text())) {
                     throw new SourceError(name, "JGL105", "There is no {" + name.text() + "} in this route.");
                 }
+            } else if (take("body")) {
+                if (method == Program.Method.GET) throw new SourceError(name, "JGL105", "GET cannot accept a body.");
+                source = Source.BODY;
             } else {
                 expect("query");
                 source = Source.QUERY;
+            }
+            if (source != Source.BODY && !(type instanceof Scalar)) {
+                throw new SourceError(name, "JGL105", "Path and query inputs require a scalar type.");
             }
             inputs.add(new Binding(name, type, source));
             scope.put(name.text(), new Property(name, type));
@@ -442,7 +454,15 @@ final class Parser {
         Token closingBrace = tokens.get(position - 1);
         expect("with");
         Token code = current();
-        if (!take("200") && !take("400") && !take("404")) throw syntax("Expected status 200, 400 or 404.");
+        if (take("204")) {
+            if (!fields.isEmpty()) throw syntax("Use return {} with 204 for a bodyless response.");
+        } else if (take("201")) {
+            if (method != Program.Method.POST && method != Program.Method.PUT) {
+                throw syntax("Use 201 only for POST or PUT.");
+            }
+        } else if (!take("200") && !take("400") && !take("404") && !take("409")) {
+            throw syntax("Expected status 200, 201, 204, 400, 404 or 409.");
+        }
         endLine();
         return new Return(fields, closingBrace, code);
     }
