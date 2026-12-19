@@ -96,7 +96,8 @@ public final class Program {
         }
         var failures = new ArrayList<SourceError>();
         var scope = symbols.link(null, false, null, pending, new LinkedHashMap<>(), Map.of(), failures);
-        SourceError.reject(failures);
+        failures.addAll(symbols.unusedImports(failures));
+        SourceError.reject(failures, List.of(scope), List.of());
         return new Program(List.of(scope), Map.of());
     }
 

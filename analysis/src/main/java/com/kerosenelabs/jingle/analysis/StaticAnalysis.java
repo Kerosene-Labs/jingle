@@ -60,6 +60,8 @@ public final class StaticAnalysis {
         }
         for (Reference ref : model.references()) {
             uses.computeIfAbsent(ref.target(), ignored -> new ArrayList<>()).add(ref);
+            // An import only makes a name visible. It is a site to show and rename, not a dependency.
+            if (ref.relation() == Relation.IMPORT) continue;
             dependsOn(ref.from(), ref.target());
             byFile.computeIfAbsent(ref.at().file(), ignored -> new TreeMap<>()).put(ref.at().start(), ref);
             Kind owner = declaration(ref.from()).kind();

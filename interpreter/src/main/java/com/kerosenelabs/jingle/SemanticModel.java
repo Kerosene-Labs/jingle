@@ -19,7 +19,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
     }
 
     public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL, ITERATOR, PAYLOAD }
-    public enum Relation { READ, APPEND, CALL, RETURNS, FIELD, PLACEHOLDER }
+    public enum Relation { READ, APPEND, CALL, RETURNS, FIELD, PLACEHOLDER, IMPORT }
     public enum Effect { READ_PATH, READ_QUERY, READ_BODY, RESPOND, JAVA }
 
     /** Zero-based UTF-16 position. End positions are exclusive. */
@@ -47,7 +47,10 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         }
     }
 
-    /** The enclosing definition, reference site, and resolved declaration, including cross-file links. */
+    /**
+     * The enclosing definition, reference site, and resolved declaration, including cross-file links.
+     * An import comes from its resource, or from null in sources without one, and isn't a use.
+     */
     public record Reference(Span from, Span at, Span target, Relation relation) {}
 
     public record Parameter(String name, String type) {}
@@ -145,6 +148,9 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             if (scope.resource() != null) {
                 owner = at(scope.resource());
                 declare(scope.resource(), Kind.RESOURCE, scope.resource().text(), scope.end(), null, null);
+            }
+            for (var linked : scope.imports()) {
+                references.add(new Reference(owner, at(linked.name()), at(linked.declaration()), Relation.IMPORT));
             }
             for (var definition : scope.definitions()) {
                 var name = definition.name();

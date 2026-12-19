@@ -103,7 +103,7 @@ class McpIT {
             assertEquals(summary, failure.at("/structuredContent/error/field/declaration/file").asText());
             assertEquals(report, failure.at("/structuredContent/file").asText());
             assertEquals("GET /reports/{name}", failure.at("/structuredContent/error/field/endpoint").asText());
-            files.put(report, endpoint.replace("label(name)", "label(name), \"greeting\": welcome"));
+            files.put(report, "import welcome from \"./lib/greeting\"\n" + endpoint.replace("label(name)", "label(name), \"greeting\": welcome"));
             files.put(helper, "let welcome as Text be \"hello\"");
             var result = call("check_changes", changes.toString()).path("result");
             assertFalse(result.path("isError").asBoolean(true));
@@ -181,7 +181,9 @@ class McpIT {
             var impact = call("analyze_impact", args.toString()).at("/result/structuredContent");
             assertEquals("GET /reports/{name}", impact.at("/affected/0/name").asText());
             assertEquals("ARGUMENTS_ONLY", impact.at("/symbol/execution").asText());
-            assertEquals("CALL", impact.at("/references/0/relation").asText());
+            assertEquals("IMPORT", impact.at("/references/0/relation").asText());
+            assertEquals("Report", impact.at("/references/0/from/name").asText());
+            assertEquals("CALL", impact.at("/references/1/relation").asText());
             assertEquals("FIELD", impact.at("/responses/0/field/kind").asText());
             assertEquals(symbol, impact.at("/responses/0/calls/0/target/id").asText());
             assertEquals("name", impact.at("/responses/0/reads/0/name").asText());
@@ -195,9 +197,11 @@ class McpIT {
             assertTrue(call("preview_rename", args.toString()).has("error"));
             assertTrue(call("preview_rename", args.put("newName", "if").toString()).at("/result/isError").asBoolean());
             var preview = call("preview_rename", args.put("newName", "heading").toString()).at("/result/structuredContent");
-            assertEquals(2, preview.path("edits").size());
+            assertEquals(3, preview.path("edits").size());
             assertEquals("heading", preview.at("/edits/0/newText").asText());
-            assertEquals("resources/reports/report.jgl", preview.at("/edits/1/source/file").asText());
+            for (int i = 1; i <= 2; i++) {
+                assertEquals("resources/reports/report.jgl", preview.at("/edits/" + i + "/source/file").asText());
+            }
             assertTrue(Files.readString(project.resolve("resources/reports/lib/labels.jgl")).contains("function label"));
             assertTrue(call("list_symbols", "{\"query\":2}").has("error"));
             assertTrue(call("list_symbols", "{\"path\":\"../\"}").has("error"));
@@ -227,7 +231,7 @@ class McpIT {
             Files.writeString(report, source);
             Path consumer = project.resolve("resources/health/health.jgl");
             String health = Files.readString(consumer);
-            Files.writeString(consumer, health.replace("Status", "Summary"));
+            Files.writeString(consumer, health.replace("Status", "Summary").replace("types/status", "resources/reports/types/summary"));
             Files.writeString(report, source.replace("label(name)", "42"));
             var failures = call("check_project", "{}").at("/result/structuredContent");
             assertEquals("JGL204", failures.at("/error/code").asText());
@@ -255,6 +259,36 @@ class McpIT {
             assertTrue(call("check_project", "{}").at("/result/structuredContent/ok").asBoolean());
             Files.move(project.resolve("resources"), project.resolve("src"));
             assertEquals("JGL202", call("check_project", "{}").at("/result/structuredContent/error/code").asText());
+            input.close();
+            assertTrue(server.waitFor(5, TimeUnit.SECONDS));
+            assertEquals(0, server.exitValue());
+        } finally {
+            server.destroyForcibly();
+        }
+    }
+
+    @Test
+    void returnsTheLineThatAddsAMissingImport(@TempDir Path temp) throws Exception {
+        Path project = temp.resolve("app");
+        assertEquals(0, CliIT.command("new", project.toString()).start().waitFor());
+        String report = "resources/reports/report.jgl";
+        String line = "import label from \"./lib/labels\"";
+        String source = Files.readString(project.resolve(report)).replace(line + "\n", "");
+        var server = CliIT.command("mcp", "--project", project.toString()).start();
+        try {
+            output = server.inputReader();
+            input = new PrintWriter(server.outputWriter(), true);
+            request("initialize", "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}");
+            input.println("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+            var changes = CliIT.JSON.createObjectNode();
+            changes.putObject("files").put(report, source);
+            var unsaved = call("check_changes", changes.toString()).at("/result/structuredContent");
+            assertEquals(report, unsaved.path("file").asText());
+            assertEquals("JGL108", unsaved.at("/error/code").asText());
+            assertEquals(line, unsaved.at("/error/import").asText());
+            assertTrue(call("check_project", "{}").at("/result/structuredContent/ok").asBoolean());
+            Files.writeString(project.resolve(report), source);
+            assertEquals(unsaved, call("check_project", "{}").at("/result/structuredContent"));
             input.close();
             assertTrue(server.waitFor(5, TimeUnit.SECONDS));
             assertEquals(0, server.exitValue());

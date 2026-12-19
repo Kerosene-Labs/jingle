@@ -22,6 +22,7 @@ public final class AnalysisReport {
             this(identifier(symbol), symbol.name(), symbol.kind(), symbol.type(), new Location(symbol.at()));
         }
     }
+    /** From is null for an import in sources without a resource. */
     public record Use(Relation relation, Location source, Declaration from, Declaration target) {}
     public record FieldMismatch(String endpoint, String type, String name, SourceError.Mismatch reason,
                                 String expected, String actual, Location declaration) {}
@@ -70,6 +71,7 @@ public final class AnalysisReport {
         }
         var suggestion = StaticAnalysis.suggestion(error);
         if (suggestion != null) detail.put("suggestion", suggestion);
+        if (error.importLine() != null) detail.put("import", error.importLine());
         failure.put("error", detail);
         if (error.failures().size() > 1) {
             failure.put("additional", error.failures().stream().skip(1).map(AnalysisReport::failure).toList());
@@ -157,7 +159,7 @@ public final class AnalysisReport {
     }
 
     private Use use(Reference ref) {
-        return new Use(ref.relation(), new Location(ref.at()), new Declaration(analysis.declaration(ref.from())),
-                new Declaration(analysis.declaration(ref.target())));
+        var from = ref.from() == null ? null : new Declaration(analysis.declaration(ref.from()));
+        return new Use(ref.relation(), new Location(ref.at()), from, new Declaration(analysis.declaration(ref.target())));
     }
 }

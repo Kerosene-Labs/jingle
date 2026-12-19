@@ -1,5 +1,6 @@
 package com.kerosenelabs.jingle;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -13,6 +14,8 @@ public final class SourceError extends IllegalArgumentException {
 
     /** Parameter information from the current parse survives an unfinished call. */
     public record IncompleteCall(SemanticModel.Signature signature, SemanticModel.ArgumentList positions) {}
+
+    static final String UNUSED_IMPORT = "JGL206";
 
     private final Diagnostic diagnostic;
     private final IncompleteCall call;
@@ -89,16 +92,18 @@ public final class SourceError extends IllegalArgumentException {
         candidates = primary.candidates;
     }
 
-    static void reject(List<SourceError> failures) {
-        reject(failures, null);
+    /** Keep navigation usable while changing a response or its imports. No executable Program escapes a failed check. */
+    static void reject(List<SourceError> failures, List<Ast.Scope> scopes, Collection<Ast.Shape> shapes) {
+        if (failures.isEmpty()) return;
+        boolean fullyLinked = failures.stream().allMatch(SourceError::keepsLinks);
+        if (failures.size() == 1 && !fullyLinked) throw failures.getFirst();
+        var first = failures.getFirst();
+        throw new SourceError(first, failures, first.call, fullyLinked ? SemanticModel.linked(scopes, shapes) : null);
     }
 
-    static void reject(List<SourceError> failures, SemanticModel linkedModel) {
-        if (failures.size() == 1 && linkedModel == null) throw failures.getFirst();
-        if (!failures.isEmpty()) {
-            var first = failures.getFirst();
-            throw new SourceError(first, failures, first.call, linkedModel);
-        }
+    /** Every name still resolves when only response fields or unused imports are wrong. */
+    private boolean keepsLinks() {
+        return field != null || diagnostic.code().equals(UNUSED_IMPORT);
     }
 
     SourceError inCall(Ast.Definition function, List<Lexer.Token> separators, Lexer.Token end) {
@@ -107,12 +112,12 @@ public final class SourceError extends IllegalArgumentException {
                 SemanticModel.ArgumentList.of(separators, end)), null);
     }
 
-    /** Independent endpoint and response failures, or one blocking parse or declaration error. */
+    /** Independent endpoint, response and unused import failures, or one blocking parse or declaration error. */
     public List<SourceError> failures() {
         return failures.isEmpty() ? List.of(this) : failures;
     }
 
-    /** Current bindings for navigation only when every endpoint resolved and only response shapes failed. */
+    /** Current bindings for navigation only when every endpoint resolved. Response shapes and unused imports may fail. */
     public SemanticModel linkedModel() { return linkedModel; }
 
     public String token() { return token; }

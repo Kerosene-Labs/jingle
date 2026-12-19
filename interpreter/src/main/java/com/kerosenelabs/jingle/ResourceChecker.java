@@ -93,9 +93,8 @@ public final class ResourceChecker {
         var failures = new ArrayList<SourceError>();
         var linked = scopes.stream()
                 .map(s -> s.symbols.link(s.resource, s.web, s.end, s.pending, routes, shapes, failures)).toList();
-        // Keep navigation usable while changing a response. No executable Program escapes a failed check.
-        boolean fullyLinked = !failures.isEmpty() && failures.stream().allMatch(error -> error.field() != null);
-        SourceError.reject(failures, fullyLinked ? SemanticModel.linked(linked, shapes.values()) : null);
+        failures.addAll(scopes.stream().flatMap(s -> s.symbols.unusedImports(failures).stream()).toList());
+        SourceError.reject(failures, linked, shapes.values());
         return new Program(linked, shapes);
     }
 }

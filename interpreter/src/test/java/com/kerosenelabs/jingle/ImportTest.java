@@ -311,8 +311,11 @@ final class ImportTest {
     @Test
     void letsLocalsShadowImports() {
         var program = check(LABELS, LABEL, REPORT, report(IMPORT_LABEL, "", "label")
-                .replace("        return", "        let label as Text be \"local\"\n        return"));
+                .replace("        return", "        let label as Text be \"local\"\n        return")
+                + "    endpoint GET \"/imported\"\n        allow public\n"
+                + "        return {\"label\": label(\"Ada\")} with 200\n");
         assertEquals(Map.of("label", "local"), program.get("/api/reports").body());
+        assertEquals(Map.of("label", "Report for Ada"), program.get("/api/reports/imported").body());
     }
 
     @Test
@@ -410,5 +413,113 @@ final class ImportTest {
         var wrong = rejects("JGL205", REPORT, 1, "\"./Service\"", SUMMARY, SUMMARY_TYPE, SERVICE, value,
                 REPORT, report("import Summary from \"./Service\"\n" + importType, " returns Summary", "\"a\""));
         assertNull(wrong.importLine());
+    }
+
+    private static void isUnused(String name, String file, int line, SourceError error) {
+        assertEquals("JGL206", error.diagnostic().code(), error::getMessage);
+        assertEquals("Unused import '" + name + "'.", error.getMessage());
+        assertEquals(file, error.file());
+        assertEquals(line, error.diagnostic().line());
+        assertEquals("import ".length() + 1, error.diagnostic().column());
+        assertEquals(name.length(), error.diagnostic().length());
+        assertNull(error.importLine());
+    }
+
+    @Test
+    void reportsUnusedImports() {
+        var one = rejects("JGL206", REPORT, 1, "label", LABELS, LABEL, REPORT, report(IMPORT_LABEL, "", "\"a\""));
+        assertEquals(1, one.failures().size());
+        isUnused("label", REPORT, 1, one);
+
+        // Source order within each file, types and helpers alike, including a file that only declares helpers.
+        var failures = assertThrows(SourceError.class, () -> check(LABELS, LABEL, SUMMARY, SUMMARY_TYPE,
+                SERVICE, IMPORT_LABEL + "let suffix as Text be \"!\"",
+                REPORT, report("import suffix from \"./service\"\nimport Summary from \"./types/summary\"\n" + IMPORT_LABEL,
+                        "", "label(\"a\")"))).failures();
+        assertEquals(3, failures.size());
+        isUnused("label", SERVICE, 1, failures.get(0));
+        isUnused("suffix", REPORT, 1, failures.get(1));
+        isUnused("Summary", REPORT, 2, failures.get(2));
+    }
+
+    @Test
+    void countsUsesInUnusedHelpersAndInMatches() {
+        // JGL301 reports the unused helper itself. Its import still has a use.
+        check(LABELS, LABEL, SERVICE, IMPORT_LABEL + "let greeting as Text be label(\"a\")", REPORT, report("", "", "\"a\""));
+        check("resources/reports/lib/java.jgl", """
+                import java "java.lang.Long.parseLong" as parse
+                    accepts value as Text
+                    returns Integer
+                    fails with Invalid on "java.lang.NumberFormatException"
+                """, REPORT, """
+                import parse from "./lib/java"
+                resource Report
+                    endpoint GET "/"
+                        allow public
+                        match parse("1")
+                            on success value
+                                return {"value": value} with 200
+                            on Invalid
+                                return {} with 400
+                """);
+    }
+
+    @Test
+    void reportsAnImportShadowedByAnInput() {
+        var error = rejects("JGL206", REPORT, 1, "label", LABELS, LABEL, REPORT, report(IMPORT_LABEL, "", "label")
+                .replace("allow public\n", "allow public\n        accepts label as Text from query\n"));
+        assertEquals(1, error.failures().size());
+        isUnused("label", REPORT, 1, error);
+    }
+
+    @Test
+    void keepsEndpointFailuresAheadOfUnusedImports() {
+        var failures = assertThrows(SourceError.class, () -> check(LABELS, LABEL, TOTAL, "type Total\n    has label as Text",
+                ORDER, "import Total from \"./types/total\"\n" + ORDERS,
+                REPORT, report(IMPORT_LABEL, "", "missing"))).failures();
+        assertEquals(2, failures.size());
+        assertEquals("JGL108", failures.getFirst().diagnostic().code());
+        assertEquals(REPORT, failures.getFirst().file());
+        isUnused("Total", ORDER, 1, failures.getLast());
+    }
+
+    @Test
+    void keepsNavigationForUnusedImports() {
+        String[] unused = {LABELS, LABEL, SUMMARY, SUMMARY_TYPE, REPORT,
+                report("import Summary from \"./types/summary\"\n" + IMPORT_LABEL, " returns Summary", "\"a\"")};
+        var alone = assertThrows(SourceError.class, () -> check(unused));
+        assertEquals(List.of("JGL206"), alone.failures().stream().map(f -> f.diagnostic().code()).toList());
+        assertNotNull(alone.linkedModel());
+
+        unused[5] = unused[5].replace("\"a\"", "42");
+        var mixed = assertThrows(SourceError.class, () -> check(unused));
+        assertEquals(List.of("JGL204", "JGL206"), mixed.failures().stream().map(f -> f.diagnostic().code()).toList());
+        assertNotNull(mixed.linkedModel());
+        var imported = mixed.linkedModel().references().stream()
+                .filter(r -> r.relation() == SemanticModel.Relation.IMPORT).toList();
+        assertEquals(2, imported.size(), "Navigation covers used and unused imports");
+
+        unused[5] = unused[5].replace("42", "missing");
+        assertNull(assertThrows(SourceError.class, () -> check(unused)).linkedModel());
+    }
+
+    @Test
+    void reportsUnusedImportsInNamedSources() {
+        String endpoint = "endpoint GET \"/\"\n    allow public\n    return {} with 200";
+        var error = rejectsSources(Map.of("a.jgl", "import suffix from \"./b\"\n" + endpoint,
+                "b.jgl", "let suffix as Text be \"!\""));
+        isUnused("suffix", "a.jgl", 1, error);
+        assertNotNull(error.linkedModel());
+    }
+
+    @Test
+    void remembersUsesWhenCheckingAgain() {
+        var checker = new ResourceChecker();
+        var scope = checker.newScope();
+        scope.helper(LABELS, LABEL);
+        scope.helper(SERVICE, IMPORT_LABEL + "let greeting as Text be label(\"Ada\")");
+        scope.definition(REPORT, report("import greeting from \"./service\"\n", "", "greeting"));
+        checker.check();
+        assertEquals(Map.of("label", "Report for Ada"), checker.check().get("/api/reports").body());
     }
 }

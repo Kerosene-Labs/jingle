@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -130,12 +129,16 @@ public final class SemanticTools {
         return text;
     }
 
+    /** Locals in scope and the top-level names that the file declares or imports. */
     public List<Completion> complete(String file, Position position, boolean responseTypes) {
         var visible = new LinkedHashMap<String, Completion>();
-        Span resource = resourceOf(file);
+        var imported = analysis.model().references().stream()
+                .filter(ref -> ref.relation() == Relation.IMPORT && ref.at().file().equals(file))
+                .map(Reference::target).collect(Collectors.toSet());
         for (var symbol : analysis.model().symbols()) {
-            boolean include = responseTypes ? symbol.kind() == Kind.TYPE : switch (symbol.kind()) {
-                case FUNCTION, CONSTANT -> Objects.equals(symbol.owner(), resource);
+            boolean topLevel = symbol.at().file().equals(file) || imported.contains(symbol.at());
+            boolean include = responseTypes ? symbol.kind() == Kind.TYPE && topLevel : switch (symbol.kind()) {
+                case FUNCTION, CONSTANT -> topLevel;
                 case PARAMETER, INPUT, ITERATOR, PAYLOAD, LOCAL -> symbol.visibility().contains(file, position);
                 default -> false;
             };
@@ -145,16 +148,6 @@ public final class SemanticTools {
             else visible.put(symbol.name(), completion);
         }
         return List.copyOf(visible.values());
-    }
-
-    private Span resourceOf(String file) {
-        for (var symbol : analysis.model().symbols()) {
-            if (!symbol.at().file().equals(file)) continue;
-            if (symbol.kind() == Kind.RESOURCE) return symbol.at();
-            if (symbol.kind() == Kind.FUNCTION || symbol.kind() == Kind.CONSTANT) return symbol.owner();
-            if (symbol.kind() == Kind.ENDPOINT) return symbol.owner();
-        }
-        return null;
     }
 
     public List<Span> references(Symbol symbol, boolean includeDeclaration) {

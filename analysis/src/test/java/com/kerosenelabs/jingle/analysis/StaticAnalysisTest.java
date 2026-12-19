@@ -228,6 +228,8 @@ class StaticAnalysisTest {
         Path catalog = EXAMPLES.resolve("catalog");
         String report = "resources/reports/report.jgl";
         var snapshot = Sources.loadProject(catalog, Map.of(report, """
+                import label from "./lib/labels"
+                import Summary from "./types/summary"
                 resource Report
                     endpoint GET "/" returns Summary
                         allow public
@@ -238,15 +240,15 @@ class StaticAnalysisTest {
                 """));
         var analysis = new StaticAnalysis(snapshot.program());
         var tools = new SemanticTools(analysis);
-        var field = tools.at(report, new Position(4, 21)).orElseThrow().declaration();
+        var field = tools.at(report, new Position(6, 21)).orElseThrow().declaration();
         assertEquals(Kind.FIELD, field.kind());
         assertEquals(1, analysis.references(field).size());
-        assertTrue(tools.at(report, new Position(6, 21)).isEmpty());
+        assertTrue(tools.at(report, new Position(8, 21)).isEmpty());
         assertEquals(2, Rename.preview(snapshot, tools, field, "message").size());
-        assertEquals(2, Rename.preview(snapshot, tools, symbol(analysis, "Summary"), "ReportSummary").size());
-        assertEquals(List.of("label"), tools.complete(report, new Position(4, 30), false).stream()
+        assertEquals(3, Rename.preview(snapshot, tools, symbol(analysis, "Summary"), "ReportSummary").size());
+        assertEquals(List.of("label"), tools.complete(report, new Position(6, 30), false).stream()
                 .map(SemanticTools.Completion::name).toList());
-        assertTrue(tools.complete("resources/health/health.jgl", new Position(3, 5), false).isEmpty());
+        assertTrue(tools.complete("resources/health/health.jgl", new Position(5, 5), false).isEmpty());
     }
 
     @Test
@@ -258,6 +260,8 @@ class StaticAnalysisTest {
                             has label as Text
                             has visible as Boolean
                         """, report, """
+                        import label from "./lib/labels"
+                        import Summary from "./types/summary"
                         resource Report
                             endpoint GET "/" returns Summary
                                 allow public
@@ -278,7 +282,7 @@ class StaticAnalysisTest {
         assertEquals("label", produced.field().name());
         assertEquals("title", produced.reads().getFirst().name());
         assertEquals("label", produced.calls().getFirst().target().name());
-        assertEquals(6, produced.calls().getFirst().source().line());
+        assertEquals(8, produced.calls().getFirst().source().line());
         var field = analysis.model().symbols().stream().filter(s -> s.kind() == Kind.FIELD && s.name().equals("label"))
                 .findFirst().orElseThrow();
         assertEquals(2, analysis.responsesFor(field).size());
@@ -298,6 +302,169 @@ class StaticAnalysisTest {
                         return {"v": %s} with 200
                     """.formatted(typo)));
             assertEquals(typo.equals("other") ? null : "name", StaticAnalysis.suggestion(problem));
+        }
+    }
+
+    private static final String REPORT = "resources/reports/report.jgl";
+    private static final String LABELS = "resources/reports/lib/labels.jgl";
+    private static final String UNUSED = "resources/reports/lib/unused.jgl";
+
+    private static Sources.Snapshot catalog(Map<String, String> changes) throws Exception {
+        return Sources.loadProject(EXAMPLES.resolve("catalog"), changes);
+    }
+
+    @Test
+    void tracksImportsWithoutCountingThemAsUses() throws Exception {
+        var analysis = new StaticAnalysis(catalog(Map.of()).program());
+        var tools = new SemanticTools(analysis);
+        var label = symbol(analysis, "label");
+        var resource = symbol(analysis, "Report");
+        var endpoint = symbol(analysis, "GET /reports/{name}");
+        var references = analysis.references(label);
+        assertEquals(List.of(Relation.IMPORT, Relation.CALL), references.stream().map(Reference::relation).toList());
+        var imported = references.getFirst();
+        assertEquals(new Span(REPORT, new Position(0, 7), new Position(0, 12)), imported.at());
+        assertEquals(resource.at(), imported.from());
+        assertEquals(label, tools.at(REPORT, new Position(0, 8)).orElseThrow().declaration());
+        assertEquals(List.of(references.getLast()),
+                analysis.incomingCalls(label).stream().map(CallSite::call).toList());
+        assertEquals(List.of(endpoint), analysis.affectedBy(label), "An import alone doesn't depend on its target");
+        assertTrue(analysis.prerequisites(imported.at()).reads().isEmpty());
+        assertTrue(analysis.prerequisites(imported.at()).requiredCalls().isEmpty());
+
+        // Every endpoint belongs to the importing resource, but only one uses the alias.
+        var effects = new StaticAnalysis(catalog(Map.of("resources/reports/lib/java.jgl", """
+                import java "java.lang.Long.toString" as digits
+                    accepts value as Integer
+                    returns Text
+                """, REPORT, """
+                import digits from "./lib/java"
+                resource Report
+                    endpoint GET "/digits"
+                        allow public
+                        return {"value": digits(1)} with 200
+                    endpoint GET "/plain"
+                        allow public
+                        return {"value": "1"} with 200
+                """)).program());
+        var digits = symbol(effects, "digits");
+        assertEquals(List.of("GET /reports/digits"), effects.affectedBy(digits).stream().map(Symbol::name).toList());
+        assertEquals(List.of(Effect.RESPOND, Effect.JAVA),
+                effects.summary(symbol(effects, "GET /reports/digits")).effects());
+        assertEquals(List.of(Effect.RESPOND), effects.summary(symbol(effects, "GET /reports/plain")).effects());
+
+        var dead = new StaticAnalysis(catalog(Map.of(
+                "resources/reports/lib/suffix.jgl", "let suffix as Text be \"!\"",
+                UNUSED, "import suffix from \"./suffix\"\nlet ending as Text be suffix")).program());
+        assertEquals(List.of("Unused declaration 'suffix'.", "Unused declaration 'ending'."),
+                dead.warnings().stream().map(StaticAnalysis.Warning::message).toList());
+        assertTrue(dead.warnings().stream().allMatch(w -> w.code().equals("JGL301")));
+    }
+
+    @Test
+    void reportsImportsWithoutAResourceInEmbeddedSources() {
+        var program = Program.parseFiles(Map.of("b.jgl", "let suffix as Text be \"!\"", "a.jgl", """
+                import suffix from "./b"
+                endpoint GET "/"
+                    allow public
+                    return {"value": suffix} with 200
+                """));
+        var report = new AnalysisReport(new StaticAnalysis(program));
+        var imported = report.inventory().references().getFirst();
+        assertEquals(Relation.IMPORT, imported.relation());
+        assertNull(imported.from());
+        assertEquals("suffix", imported.target().name());
+    }
+
+    private static String renamed(Sources.Snapshot snapshot, String file, List<Rename.Edit> edits) {
+        return Rename.apply(snapshot.texts().get(file), edits.stream().filter(e -> e.at().file().equals(file)).toList());
+    }
+
+    private static void refuses(Sources.Snapshot snapshot, String from, String to) {
+        var analysis = new StaticAnalysis(snapshot.program());
+        assertThrows(IllegalArgumentException.class,
+                () -> Rename.preview(snapshot, new SemanticTools(analysis), symbol(analysis, from), to), to);
+    }
+
+    @Test
+    void renamesImports() throws Exception {
+        var snapshot = catalog(Map.of());
+        var analysis = new StaticAnalysis(snapshot.program());
+        var edits = Rename.preview(snapshot, new SemanticTools(analysis), symbol(analysis, "label"), "labels");
+        assertEquals(3, edits.size());
+        assertTrue(renamed(snapshot, LABELS, edits).startsWith("function labels returns Text"));
+        var report = renamed(snapshot, REPORT, edits);
+        assertTrue(report.startsWith("import labels from \"./lib/labels\"\n"), report);
+        assertTrue(report.contains("{\"label\": labels(name)}"), report);
+    }
+
+    @Test
+    void refusesRenamesThatCollideInAnyAffectedFile() throws Exception {
+        String service = "resources/reports/service.jgl";
+        var snapshot = catalog(Map.of(
+                LABELS, """
+                        let prefix as Text be "Report for "
+                        function label returns Text
+                            accepts name as Text
+                            return prefix + name
+                        """,
+                service, "let ending as Text be \"!\"", REPORT, """
+                        import label from "./lib/labels"
+                        import ending from "./service"
+                        import Summary from "./types/summary"
+                        resource Report
+                            endpoint GET "/{name}" returns Summary
+                                allow public
+                                accepts name as Text from path
+                                let title as Text be label(name)
+                                return {"label": title + ending} with 200
+                            endpoint GET "/other/{unrelated}"
+                                allow public
+                                accepts unrelated as Text from path
+                                return {"value": unrelated} with 200
+                            endpoint GET "/plain/ending"
+                                allow public
+                                return {"value": ending} with 200
+                        """));
+        refuses(snapshot, "label", "prefix");   // Declared beside it.
+        refuses(snapshot, "label", "ending");   // Imported by the same file.
+        refuses(snapshot, "label", "Summary");  // An imported type, which is a separate table.
+        refuses(snapshot, "Summary", "ending"); // The same collision from the type.
+        refuses(snapshot, "label", "name");     // An input at the call.
+        refuses(snapshot, "ending", "title");   // A local at one of two reads, which would rebind silently.
+        refuses(snapshot, "ending", "name");    // An input at the read.
+        refuses(snapshot, "title", "ending");   // A local that would capture an import.
+        var analysis = new StaticAnalysis(snapshot.program());
+        // A local in another endpoint is not visible where the import is used.
+        assertEquals(4, Rename.preview(snapshot, new SemanticTools(analysis), symbol(analysis, "ending"), "unrelated").size());
+    }
+
+    @Test
+    void completesOnlyVisibleNames() throws Exception {
+        var tools = new SemanticTools(new StaticAnalysis(catalog(Map.of(
+                "resources/reports/lib/suffix.jgl", "let suffix as Text be \"!\"",
+                UNUSED, "import suffix from \"./suffix\"\nlet ending as Text be suffix")).program()));
+        assertEquals(List.of("label", "name"), names(tools, REPORT, new Position(7, 25), false));
+        assertEquals(List.of("ending", "suffix"), names(tools, UNUSED, new Position(1, 22), false));
+        assertEquals(List.of("label"), names(tools, LABELS, new Position(0, 0), false));
+        assertEquals(List.of("Summary"), names(tools, REPORT, new Position(4, 36), true));
+        assertEquals(List.of("Status"), names(tools, "resources/health/health.jgl", new Position(3, 30), true));
+        assertEquals(List.of(), names(tools, LABELS, new Position(0, 0), true));
+    }
+
+    private static List<String> names(SemanticTools tools, String file, Position position, boolean types) {
+        return tools.complete(file, position, types).stream().map(SemanticTools.Completion::name).sorted().toList();
+    }
+
+    @Test
+    void includesTheImportLineOnlyWhenThereIsOne() {
+        for (boolean importable : List.of(true, false)) {
+            var sources = Map.of("a.jgl", "endpoint GET \"/\"\n    allow public\n    return {\"v\": suffix} with 200",
+                    importable ? "b.jgl" : "b", "let suffix as Text be \"!\"");
+            var failure = AnalysisReport.failure(assertThrows(SourceError.class, () -> Program.parseFiles(sources)));
+            var detail = (Map<?, ?>) failure.get("error");
+            assertEquals(importable ? "import suffix from \"./b\"" : null, detail.get("import"));
+            assertEquals(importable, detail.containsKey("import"));
         }
     }
 }

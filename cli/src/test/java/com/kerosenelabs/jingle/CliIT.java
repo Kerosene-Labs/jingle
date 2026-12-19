@@ -150,7 +150,7 @@ class CliIT {
         assertEquals("JGL204", primary.path("code").asText());
         assertEquals("WRONG_TYPE", primary.at("/field/reason").asText());
         assertEquals("GET /reports", primary.at("/field/endpoint").asText());
-        assertEquals(6, primary.path("line").asInt());
+        assertEquals(8, primary.path("line").asInt());
         assertEquals(30, primary.path("column").asInt());
         assertEquals("Integer", primary.at("/field/actual").asText());
         assertEquals("Text", primary.at("/field/expected").asText());
@@ -166,7 +166,7 @@ class CliIT {
             assertTrue(missing.at("/field/actual").isNull());
             assertEquals("active", missing.at("/field/name").asText());
             assertEquals(3, missing.at("/field/declaration/line").asInt());
-            assertEquals(i == 1 ? 6 : 8, missing.path("line").asInt());
+            assertEquals(i == 1 ? 8 : 10, missing.path("line").asInt());
         }
         assertTrue(invoke(1, "check", project).contains("See types/summary.jgl:3:9."));
         assertTrue(invoke(1, "eval", project, "/api/reports?active=true").contains("JGL204"));
@@ -311,5 +311,31 @@ class CliIT {
             String message = invoke(2, "run", EXAMPLES.resolve("greeting").toString(), "--port", port);
             assertEquals("jingle: Cannot bind 127.0.0.1:" + port + ". Try --port 0.", message);
         }
+    }
+
+    @Test
+    void reportsTheLineThatAddsAMissingImport() throws Exception {
+        Path project = directory.resolve("imports");
+        invoke(0, "new", project.toString());
+        Path report = project.resolve("resources/reports/report.jgl");
+        String source = Files.readString(report);
+        String helper = "import label from \"./lib/labels\"";
+        Files.writeString(report, source.replace(helper + "\n", ""));
+        var error = JSON.readTree(invoke(1, "check", "--json", project.toString())).path("error");
+        assertEquals("JGL108", error.path("code").asText());
+        assertEquals(helper, error.path("import").asText());
+        assertTrue(invoke(1, "check", project.toString()).contains("Add '" + helper + "'."));
+        String type = "import Summary from \"./types/summary\"";
+        Files.writeString(report, source.replace(type + "\n", ""));
+        error = JSON.readTree(invoke(1, "check", "--json", project.toString())).path("error");
+        assertEquals("JGL203", error.path("code").asText());
+        assertEquals(type, error.path("import").asText());
+        // Nothing can be imported for a name that doesn't exist, or to repair an unused import.
+        Files.writeString(report, source.replace("label(name)", "absent"));
+        assertFalse(JSON.readTree(invoke(1, "check", "--json", project.toString())).path("error").has("import"));
+        Files.writeString(report, source.replace("label(name)", "name"));
+        error = JSON.readTree(invoke(1, "check", "--json", project.toString())).path("error");
+        assertEquals("JGL206", error.path("code").asText());
+        assertFalse(error.has("import"));
     }
 }

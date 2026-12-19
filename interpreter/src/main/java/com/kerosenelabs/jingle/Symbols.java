@@ -17,12 +17,12 @@ final class Symbols {
     private record Declaration(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {}
 
     private record RequestedImport(Import statement, String path) {}
-    /** The imported name at its import line and at its declaration. */
-    private record LinkedImport(Token name, Token declaration) {}
 
     private final List<RequestedImport> requests = new ArrayList<>();
     /** Linked imports by importing file, then by name. */
     private final Map<String, Map<String, LinkedImport>> imports = new LinkedHashMap<>();
+    /** Imported names with a use. Resolved helpers are cached, so linking the imports again must keep these. */
+    private final Set<Token> used = new HashSet<>();
     private final Map<String, Token> names = new LinkedHashMap<>();
     private final Map<String, Declaration> declarations = new LinkedHashMap<>();
     private final Map<String, Definition> resolved = new LinkedHashMap<>();
@@ -141,7 +141,18 @@ final class Symbols {
                 failures.add(problem);
             }
         }
-        return new Scope(resource, web, end, List.copyOf(resolved.values()), List.copyOf(endpoints));
+        var linked = imports.values().stream().flatMap(file -> file.values().stream()).toList();
+        return new Scope(resource, web, end, linked, List.copyOf(resolved.values()), List.copyOf(endpoints));
+    }
+
+    /** Unused imports in source order. Skip files with an unresolved endpoint, because it may hide a use. */
+    List<SourceError> unusedImports(List<SourceError> failures) {
+        var unresolved = new HashSet<String>();
+        for (var failure : failures) if (failure.field() == null) unresolved.add(failure.file());
+        return requests.stream().map(request -> request.statement().name())
+                .filter(name -> !used.contains(name) && !unresolved.contains(name.file()))
+                .map(name -> new SourceError(name, SourceError.UNUSED_IMPORT, "Unused import '" + name.text() + "'."))
+                .toList();
     }
 
     /** Locals, then the helpers this file declares or imports. */
@@ -163,10 +174,18 @@ final class Symbols {
         return linked != null && linked.declaration().equals(declaration);
     }
 
+    private void markUsed(Token reference) {
+        var linked = imports.getOrDefault(reference.file(), Map.of()).get(reference.text());
+        if (linked != null) used.add(linked.name());
+    }
+
     Shape responseType(Token reference, Map<String, Shape> shapes) {
         String file = reference.file();
         var shape = shapes.get(reference.text());
-        if (shape != null && isVisible(shape.name(), file)) return shape;
+        if (shape != null && isVisible(shape.name(), file)) {
+            markUsed(reference);
+            return shape;
+        }
         throw SourceError.unknownType(reference, visibleTypes(shapes, file),
                 shape == null ? null : importLine(shape.name(), file, null));
     }
@@ -178,6 +197,7 @@ final class Symbols {
         if (declared == null || !isVisible(declared, file)) {
             throw SourceError.unknown(reference, visible(locals, file), importLine(declared, file, null));
         }
+        markUsed(reference);
         var known = resolved.get(name);
         if (known != null) return known;
         var declaration = declarations.get(name);
