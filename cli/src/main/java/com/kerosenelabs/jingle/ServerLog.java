@@ -3,6 +3,7 @@ package com.kerosenelabs.jingle;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.time.Instant;
@@ -61,15 +62,32 @@ final class ServerLog {
         write(Level.ERROR, "request", fields);
     }
 
-    /** A worker ended without completing its response, before or after the request was handled. */
-    void connectionFailed(String id, Throwable error) {
-        Throwable cause = error.getCause() instanceof IOException io ? io : error;
+    /** Rejected before routing, so there is no method or route to report. */
+    void malformedRequest(String id, Throwable error) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("id", id);
-        describe(cause, fields);
-        if (cause instanceof IOException) write(Level.WARN, "connection_failed", fields);
-        else if (cause instanceof RuntimeException) write(Level.WARN, "unreadable_request", fields);
-        else write(Level.ERROR, "worker_failed", fields);
+        fields.put("status", 400);
+        describe(error, fields);
+        write(Level.WARN, "malformed_request", fields);
+    }
+
+    /** A JVM error ended the request outside normal handling. */
+    void workerFailed(String id, Throwable error) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("id", id);
+        fields.put("status", 500);
+        fields.put("code", "internal_error");
+        describe(error, fields);
+        write(Level.ERROR, "worker_failed", fields);
+    }
+
+    /** No response was delivered. Clients such as browsers routinely open and close unused connections. */
+    void connectionFailed(String id, String phase, IOException error) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("id", id);
+        fields.put("phase", phase);
+        describe(error, fields);
+        write(error instanceof EOFException ? Level.INFO : Level.WARN, "connection_failed", fields);
     }
 
     private static Map<String, Object> requestFields(String id, String method, String endpoint, int status, long nanos) {

@@ -109,7 +109,7 @@ The server logs each request to stderr.
 
 To investigate a failure, repeat the request with `curl -i` and search the log for the `X-Request-Id` value. Try `/hello/Ada?visits=` for a 400 with `code=invalid_input field=visits`. Add `--log-format json` for one JSON object per line. The [server log reference](reference.md#server-log) lists every event and what is left out.
 
-If `curl` reports an untrusted certificate, the log shows `connection_failed`. Pass the current certificate path with `--cacert`.
+If `curl` reports an untrusted certificate, the log shows `connection_failed` with `phase=handshake`. Pass the current certificate path with `--cacert`.
 
 If the address is in use, run `./jingle run docs/examples/greeting.jgl --port 0` for an available port. If the JAR is missing, rerun `./mvnw clean verify`. If TLS startup fails, check the selected JDK for `bin/keytool` and ensure loopback sockets are allowed.
 

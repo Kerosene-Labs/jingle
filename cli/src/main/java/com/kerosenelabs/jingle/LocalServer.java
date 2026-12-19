@@ -8,17 +8,18 @@ import com.kerosenelabs.kindling.constant.HttpMethod;
 import com.kerosenelabs.kindling.constant.HttpStatus;
 import com.kerosenelabs.kindling.constant.MimeType;
 import com.kerosenelabs.kindling.exception.KindlingException;
+import com.kerosenelabs.kindling.handler.ErrorHandler;
 import com.kerosenelabs.kindling.handler.RequestHandler;
 
 import javax.net.ssl.SSLServerSocket;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.PrintStream;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.security.GeneralSecurityException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
@@ -63,24 +64,33 @@ final class LocalServer extends RequestHandler {
         return true;
     }
 
-    /**
-     * Kindling 0.5.1 prints stack traces, which can quote request text, straight to stderr and has no hook to replace
-     * them. While serving, the log keeps the real stderr and everything else written to System.err is dropped.
-     * Failures that end a worker still arrive at the uncaught exception handler.
-     */
     private void serveLogged(KindlingServer server, SSLServerSocket listener) throws IOException {
         long started = System.nanoTime();
-        var stderr = System.err;
-        var uncaught = Thread.getDefaultUncaughtExceptionHandler();
+        server.setErrorHandler(new TransportErrors());
         Runtime.getRuntime().addShutdownHook(new Thread(() -> log.stopped(requests.get(), System.nanoTime() - started)));
-        System.setErr(new PrintStream(OutputStream.nullOutputStream()));
-        Thread.setDefaultUncaughtExceptionHandler((worker, error) -> log.connectionFailed(workerId(worker), error));
         log.started("127.0.0.1:" + listener.getLocalPort());
-        try {
-            server.serve(listener);
-        } finally {
-            Thread.setDefaultUncaughtExceptionHandler(uncaught);
-            System.setErr(stderr);
+        server.serve(listener);
+    }
+
+    /** Failures outside {@link #handle}. Their messages can quote the client, so only the log's safe fields are kept. */
+    private final class TransportErrors implements ErrorHandler {
+        @Override
+        public HttpResponse onMalformedRequest(Exception error) {
+            String id = workerId(Thread.currentThread());
+            log.malformedRequest(id, error);
+            return failure(id, HttpStatus.BAD_REQUEST, "malformed_request");
+        }
+
+        @Override
+        public HttpResponse onHandlerFailure(HttpRequest request, Throwable error) {
+            String id = workerId(Thread.currentThread());
+            log.workerFailed(id, error);
+            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
+        }
+
+        @Override
+        public void onConnectionFailure(ConnectionPhase phase, IOException error) {
+            log.connectionFailed(workerId(Thread.currentThread()), phase.name().toLowerCase(Locale.ROOT), error);
         }
     }
 
@@ -105,8 +115,7 @@ final class LocalServer extends RequestHandler {
         } catch (Exception e) {
             String endpoint = outcome == null ? null : outcome.endpoint();
             log.requestFailed(id, method, endpoint, e, System.nanoTime() - started);
-            return response(id, HttpStatus.INTERNAL_SERVER_ERROR,
-                    "{\"code\":\"internal_error\",\"requestId\":\"" + id + "\"}");
+            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
         }
     }
 
@@ -131,6 +140,10 @@ final class LocalServer extends RequestHandler {
             case 500 -> HttpStatus.INTERNAL_SERVER_ERROR;
             default -> throw new IllegalStateException("Unsupported response status");
         };
+    }
+
+    private static HttpResponse failure(String id, HttpStatus status, String code) {
+        return response(id, status, "{\"code\":\"" + code + "\",\"requestId\":\"" + id + "\"}");
     }
 
     private static HttpResponse response(String id, HttpStatus status, String content) {

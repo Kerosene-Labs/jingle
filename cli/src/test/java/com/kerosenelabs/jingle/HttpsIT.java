@@ -100,14 +100,20 @@ class HttpsIT {
                 assertFalse(response.contains("sentinel"), response);
                 assertTrue(response.contains("requestId"), response);
             }
-            exchange(context, port, "sentinel /sentinel" + headers + "\r\n");
-            exchange(context, port, "GET /health" + headers + "Content-Length: sentinel\r\n\r\n");
+            for (String request : List.of("sentinel /sentinel" + headers + "\r\n",
+                    "GET /hello/Ada?visits=%zzsentinel" + headers + "\r\n",
+                    "GET /health" + headers + "Content-Length: sentinel\r\n\r\n")) {
+                String response = exchange(context, port, request);
+                assertTrue(response.startsWith("HTTP/1.1 400 "), response);
+                assertTrue(response.contains("X-Request-Id: ") && response.contains("\"malformed_request\""), response);
+                assertFalse(response.contains("sentinel"), response);
+            }
             // The JVM's default trust store rejects the temporary certificate.
             assertThrows(IOException.class, () -> exchange(SSLContext.getDefault(), port, "unsent"));
 
-            var entries = entries(events, 8);
+            var entries = entries(events, 9);
             assertEquals(List.of("server_started", "request", "request", "request", "request",
-                    "unreadable_request", "unreadable_request", "connection_failed"),
+                    "malformed_request", "malformed_request", "malformed_request", "connection_failed"),
                     entries.stream().map(entry -> entry.path("event").asText()).toList());
             assertEquals("/hello/{name}", entries.get(1).path("route").asText());
             assertEquals("invalid_input", entries.get(1).path("code").asText());
@@ -115,6 +121,7 @@ class HttpsIT {
             assertEquals("unknown_query", entries.get(2).path("code").asText());
             assertFalse(entries.get(3).has("route"));
             assertEquals("POST", entries.get(4).path("method").asText());
+            assertEquals("handshake", entries.get(8).path("phase").asText());
             assertFalse(Files.readString(events).contains("sentinel"), Files.readString(events));
         } finally {
             process.destroy();
@@ -122,7 +129,7 @@ class HttpsIT {
                 process.destroyForcibly().waitFor();
             }
         }
-        var stopped = entries(events, 9).getLast();
+        var stopped = entries(events, 10).getLast();
         assertEquals("server_stopped", stopped.path("event").asText());
         assertEquals(4, stopped.path("requests").asInt());
     }

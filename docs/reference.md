@@ -63,6 +63,7 @@ Request parsing happens before matching. A matched route converts inputs in decl
 
 | Status | Runtime code | Cause |
 | --- | --- | --- |
+| 400 | `malformed_request` | HTTPS only. The request line, query escape or `Content-Length` could not be parsed, or the method is not supported by the transport |
 | 400 | `invalid_target` | Missing leading slash, a fragment marker, raw ASCII space or control, or more than 8,192 UTF-16 units |
 | 400 | `invalid_path` | Empty segment, `.` or `..` segment, slash or backslash inside a decoded segment |
 | 400 | `invalid_encoding` | Invalid percent escape or malformed UTF-8 |
@@ -74,7 +75,7 @@ Request parsing happens before matching. A matched route converts inputs in decl
 | 500 | `text_limit` | A concatenation, or the combined field names and text values in one response, exceeded 1,048,576 UTF-16 units |
 | 500 | `internal_error` | Unexpected failure in the HTTP handler |
 
-The local [Kindling transport](kindling.md#server-contract) can reject malformed requests before Jingle runs. For example, a malformed query percent escape yields plain HTTP 400 at that boundary. An empty value such as `?visits=` reaches Jingle and fails Integer conversion. A bare `?visits` reaches Jingle and fails query syntax.
+The local [Kindling transport](kindling.md#server-contract) can reject malformed requests before Jingle runs. For example, a malformed query percent escape yields `malformed_request` at that boundary and `invalid_encoding` from `eval`. An empty value such as `?visits=` reaches Jingle and fails Integer conversion. A bare `?visits` reaches Jingle and fails query syntax.
 
 ## Command line
 
@@ -112,14 +113,14 @@ With `--log-format json` each line is an object with `time`, `level`, `event` an
 | --- | --- | --- |
 | `server_started` | INFO | `address` |
 | `request` | INFO, WARN for 4xx, ERROR for 5xx | `id`, `method`, `status`, `duration_ms`. `route` is the declared template, absent when nothing matched. `code` and `field` appear for [runtime errors](#request-handling) only. An `internal_error` adds `error` and `at`, the exception type and code location. |
-| `connection_failed` | WARN | `id`, `error`, `at`. The connection broke before the response was written. A client that does not trust the certificate is the usual cause. When a `request` has the same ID, its response was not delivered. |
-| `unreadable_request` | WARN | `id`, `error`, `at`. Kindling could not parse the request, or the client closed the connection without sending one. The client gets no response. |
-| `worker_failed` | ERROR | `id`, `error`, `at`. A JVM error such as exhausted memory ended the request. |
+| `connection_failed` | WARN, INFO for a client that closes without sending a complete request | `id`, `phase`, `error`, `at`. No response was delivered. The phase is `handshake`, `read` or `write`. An untrusted certificate fails in `handshake`. A `write` failure shares its ID with the `request` that finished before it. |
+| `malformed_request` | WARN | `id`, `status`, `error`, `at`. Kindling could not parse the request, so there is no method or route. |
+| `worker_failed` | ERROR | `id`, `status`, `code`, `error`, `at`. A JVM error such as exhausted memory ended the request. |
 | `server_stopped` | INFO | `requests`, `uptime_ms`. Absent after a forced kill. |
 
 `duration_ms` covers evaluation and JSON encoding. It excludes the TLS handshake, reading the request and writing the response.
 
-The log omits raw targets, input values, headers, bodies, exception messages and stack traces. While serving, Jingle discards anything else written to the JVM's `System.err`, because Kindling prints stack traces there. One gap remains. Kindling answers a malformed query escape with a plain 400 that has no ID and no log entry.
+The log omits raw targets, input values, headers, bodies, exception messages and stack traces.
 
 ## Diagnostics
 

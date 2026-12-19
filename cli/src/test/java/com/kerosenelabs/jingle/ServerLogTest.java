@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.PrintStream;
 import java.io.StringReader;
 import java.net.SocketException;
@@ -41,15 +42,17 @@ class ServerLogTest {
     }
 
     @Test
-    void workerFailuresDistinguishConnectionsRequestsAndDefects() {
+    void transportFailuresOmitMessagesAndSeparateUnusedConnections() {
         var log = log(ServerLog.Format.TEXT);
-        log.connectionFailed("a", new RuntimeException(new SocketException("sentinel")));
-        log.connectionFailed("b", new IllegalArgumentException("sentinel"));
-        log.connectionFailed("c", new OutOfMemoryError("sentinel"));
+        log.connectionFailed("a", "write", new SocketException("sentinel"));
+        log.connectionFailed("b", "read", new EOFException("sentinel"));
+        log.malformedRequest("c", new IllegalArgumentException("sentinel"));
+        log.workerFailed("d", new OutOfMemoryError("sentinel"));
         var lines = output.toString().lines().toList();
-        assertTrue(lines.get(0).contains(" WARN  connection_failed id=a error=java.net.SocketException at="), lines.get(0));
-        assertTrue(lines.get(1).contains(" WARN  unreadable_request id=b error=java.lang.IllegalArgumentException"), lines.get(1));
-        assertTrue(lines.get(2).contains(" ERROR worker_failed id=c error=java.lang.OutOfMemoryError"), lines.get(2));
+        assertTrue(lines.get(0).contains(" WARN  connection_failed id=a phase=write error=java.net.SocketException at="), lines.get(0));
+        assertTrue(lines.get(1).contains(" INFO  connection_failed id=b phase=read error=java.io.EOFException"), lines.get(1));
+        assertTrue(lines.get(2).contains(" WARN  malformed_request id=c status=400 error=java.lang.IllegalArgumentException"), lines.get(2));
+        assertTrue(lines.get(3).contains(" ERROR worker_failed id=d status=500 code=internal_error error=java.lang.OutOfMemoryError"), lines.get(3));
         assertFalse(output.toString().contains("sentinel"));
     }
 }
