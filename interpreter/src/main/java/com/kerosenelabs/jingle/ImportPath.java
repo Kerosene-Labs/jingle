@@ -12,30 +12,41 @@ final class ImportPath {
 
     /** The source key an import names. Its text is the decoded path. This never looks for the file. */
     static String resolve(Token path, String text, String from) {
-        boolean relative = text.startsWith(BELOW);
-        String steps = relative ? text.substring(BELOW.length()) : text;
+        String steps = text.startsWith(BELOW) ? text.substring(BELOW.length()) : text;
         for (String step : steps.split("/", -1)) {
             if (step.isEmpty() || step.equals(".") || step.equals("..") || step.contains("\\")) {
                 throw invalid(path, "Start the path with './' or at the project root. Don't use '..', '\\' or empty segments.");
             }
         }
         if (steps.endsWith(EXTENSION)) throw invalid(path, "Leave " + EXTENSION + " out of the path.");
-        String target = (relative ? directory(from) : "") + steps + EXTENSION;
+        String target = requested(text, from);
         String spelling = spelling(from, target);
         if (!spelling.equals(text)) throw invalid(path, "Write this path as \"" + spelling + "\".");
         return target;
     }
 
+    /** The source key a path seems to mean, even when it breaks the rules. Use it only to choose a repair. */
+    static String requested(String text, String from) {
+        String key = text.startsWith(BELOW) ? directory(from) + text.substring(BELOW.length()) : text;
+        return key.endsWith(EXTENSION) ? key : key + EXTENSION;
+    }
+
     static String spelling(String from, String target) {
         String directory = directory(from);
-        String path = target.substring(0, target.length() - EXTENSION.length());
+        String path = target.endsWith(EXTENSION) ? target.substring(0, target.length() - EXTENSION.length()) : target;
         return path.startsWith(directory) ? BELOW + path.substring(directory.length()) : path;
     }
 
-    /** The complete line that imports a declaration into a file. */
+    /** The complete line that imports a declaration into a file, or null when no valid path reaches its source name. */
     static String line(String from, Token declaration) {
-        var path = JsonStringEncoder.getInstance().quoteAsString(spelling(from, declaration.file()));
-        return "import " + declaration.text() + " from \"" + new String(path) + "\"";
+        String path = spelling(from, declaration.file());
+        try {
+            if (!resolve(declaration, path, from).equals(declaration.file())) return null;
+        } catch (SourceError unreachable) {
+            return null;
+        }
+        return "import " + declaration.text() + " from \""
+                + new String(JsonStringEncoder.getInstance().quoteAsString(path)) + "\"";
     }
 
     /** Whether the target belongs to another resource and isn't one of its types. The target needn't exist. */

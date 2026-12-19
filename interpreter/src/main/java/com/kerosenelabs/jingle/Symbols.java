@@ -75,32 +75,51 @@ final class Symbols {
         }
         Token helper = names.get(name.text());
         Token type = shapes.containsKey(name.text()) ? shapes.get(name.text()).name() : null;
-        Token importable = importable(helper, name.file()) ? helper : importable(type, name.file()) ? type : null;
+        Token replacement = replacement(request, helper, type);
         String target;
         try {
             target = ImportPath.resolve(path, request.path(), name.file());
         } catch (SourceError invalid) {
-            throw wrongImport(path, invalid.getMessage(), importable);
+            throw wrongImport(path, invalid.getMessage(), request, replacement);
         }
         // Answer from the path alone, so the error never says whether a private file or name exists.
         if (ImportPath.isPrivate(name.file(), target)) {
             throw new SourceError(path, "JGL205", "Helpers are private to their resource.");
         }
-        if (!files.contains(target)) throw wrongImport(path, "There is no " + target + " in this project.", importable);
+        if (!files.contains(target)) throw wrongImport(path, "There is no " + target + " in this project.", request, replacement);
         if (helper != null && helper.file().equals(target)) return helper;
         if (type != null && type.file().equals(target)) return type;
-        throw wrongImport(name, "No type or helper named '" + name.text() + "' is declared in " + target + ".", importable);
+        throw wrongImport(name, "No type or helper named '" + name.text() + "' is declared in " + target + ".",
+                request, replacement);
     }
 
-    private static boolean importable(Token declaration, String file) {
-        return declaration != null && !declaration.file().equals(file) && !ImportPath.isPrivate(file, declaration.file());
+    /** The declaration to import instead. When a helper and a type share the name, the requested path decides. */
+    private Token replacement(RequestedImport request, Token helper, Token type) {
+        String file = request.statement().name().file();
+        if (type == null || importLine(type, file, request) == null) return helper;
+        boolean meansType = type.file().equalsIgnoreCase(ImportPath.requested(request.path(), file));
+        return meansType || importLine(helper, file, request) == null ? type : helper;
     }
 
-    private static SourceError wrongImport(Token token, String problem, Token importable) {
-        if (importable == null) return new SourceError(token, "JGL205", problem);
-        String line = ImportPath.line(token.file(), importable);
-        return SourceError.wrongImport(token, problem + " '" + importable.text() + "' is declared in "
-                + importable.file() + ". Use '" + line + "'.", line);
+    /** The line that makes a declaration visible in a file, or null when there is none to offer. */
+    private String importLine(Token declaration, String file, RequestedImport replaced) {
+        if (declaration == null || declaration.file().equals(file) || ImportPath.isPrivate(file, declaration.file())) return null;
+        return isTaken(declaration.text(), file, replaced) ? null : ImportPath.line(file, declaration);
+    }
+
+    /** Whether the file already declares or imports this name, apart from the import being replaced. */
+    private boolean isTaken(String name, String file, RequestedImport replaced) {
+        Token declared = names.get(name);
+        if (declared != null && declared.file().equals(file)) return true;
+        return requests.stream().anyMatch(other -> other != replaced
+                && other.statement().name().text().equals(name) && other.statement().name().file().equals(file));
+    }
+
+    private SourceError wrongImport(Token token, String problem, RequestedImport request, Token replacement) {
+        String line = importLine(replacement, token.file(), request);
+        if (line == null) return new SourceError(token, "JGL205", problem);
+        return SourceError.wrongImport(token, problem + " '" + replacement.text() + "' is declared in "
+                + replacement.file() + ". Use '" + line + "'.", line);
     }
 
     void checkAll() {
@@ -149,7 +168,7 @@ final class Symbols {
         var shape = shapes.get(reference.text());
         if (shape != null && isVisible(shape.name(), file)) return shape;
         throw SourceError.unknownType(reference, visibleTypes(shapes, file),
-                shape == null ? null : ImportPath.line(file, shape.name()));
+                shape == null ? null : importLine(shape.name(), file, null));
     }
 
     Definition resolve(Token reference, Set<String> locals) {
@@ -157,8 +176,7 @@ final class Symbols {
         String file = reference.file();
         var declared = names.get(name);
         if (declared == null || !isVisible(declared, file)) {
-            throw SourceError.unknown(reference, visible(locals, file),
-                    importable(declared, file) ? ImportPath.line(file, declared) : null);
+            throw SourceError.unknown(reference, visible(locals, file), importLine(declared, file, null));
         }
         var known = resolved.get(name);
         if (known != null) return known;

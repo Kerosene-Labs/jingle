@@ -344,4 +344,71 @@ final class ImportTest {
         sources.put("a.jgl", error.importLine() + "\n" + endpoint);
         assertEquals(Map.of("value", "!"), Program.parseFiles(sources).get("/api").body());
     }
+
+    private static SourceError rejectsSources(Map<String, String> sources) {
+        return assertThrows(SourceError.class, () -> Program.parseFiles(sources));
+    }
+
+    @Test
+    void offersNoLineForASourceNameThatNoPathCanReach() {
+        String endpoint = "endpoint GET \"/\"\n    allow public\n    return {\"value\": suffix} with 200";
+        String suffix = "let suffix as Text be \"!\"";
+        for (String name : List.of("b", "values", "/tmp/b.jgl", "file:///tmp/b.jgl", "lib/../b.jgl", "lib\\b.jgl")) {
+            var error = rejectsSources(Map.of("a", endpoint, name, suffix));
+            assertEquals("JGL108", error.diagnostic().code(), name);
+            assertEquals("Unknown name 'suffix'.", error.getMessage());
+            assertNull(error.importLine());
+
+            var wrong = rejectsSources(Map.of("a", "import suffix from \"./absent\"\n" + endpoint, name, suffix));
+            assertEquals("JGL205", wrong.diagnostic().code(), name);
+            assertEquals("There is no absent.jgl in this project.", wrong.getMessage());
+            assertNull(wrong.importLine());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"./types/Summary", "./Types/summary", "resources/reports/types/summary", "./types/summary.jgl"})
+    void suggestsTheDeclarationNearestToTheRequestedPath(String path) {
+        // A type and a helper may share a name, because they are never both visible in one file.
+        var type = rejects("JGL205", REPORT, 1, '"' + path + '"', SUMMARY, SUMMARY_TYPE,
+                SERVICE, "let Summary as Text be \"a\"",
+                REPORT, report("import Summary from \"" + path + "\"\n", " returns Summary", "\"a\""));
+        assertEquals("import Summary from \"./types/summary\"", type.importLine());
+        var helper = rejects("JGL205", REPORT, 1, "\"./Service\"", SUMMARY, SUMMARY_TYPE,
+                SERVICE, "let Summary as Text be \"a\"",
+                REPORT, report("import Summary from \"./Service\"\n", "", "Summary"));
+        assertEquals("import Summary from \"./service\"", helper.importLine());
+    }
+
+    @Test
+    void offersNoLineThatCollidesWithTheFilesOwnDeclaration() {
+        String shared = "    let Summary as Text be \"a\"\n";
+        var type = rejects("JGL203", REPORT, 2, "Summary", SUMMARY, SUMMARY_TYPE,
+                REPORT, report("", " returns Summary", "\"a\"") + shared);
+        assertEquals("Unknown response type 'Summary'.", type.getMessage());
+        assertNull(type.importLine());
+        var wrong = rejects("JGL205", REPORT, 1, "\"./types/Summary\"", SUMMARY, SUMMARY_TYPE,
+                REPORT, report("import Summary from \"./types/Summary\"\n", "", "\"a\"") + shared);
+        assertFalse(wrong.getMessage().contains("import Summary"), wrong::getMessage);
+        assertNull(wrong.importLine());
+    }
+
+    @Test
+    void offersNoLineThatCollidesWithAnotherImport() {
+        String value = "let Summary as Text be \"a\"";
+        String importValue = "import Summary from \"./service\"\n";
+        String importType = "import Summary from \"./types/summary\"\n";
+        var type = rejects("JGL203", REPORT, 3, "Summary", SUMMARY, SUMMARY_TYPE, SERVICE, value,
+                REPORT, report(importValue, " returns Summary", "Summary"));
+        assertEquals("Unknown response type 'Summary'.", type.getMessage());
+        assertNull(type.importLine());
+        var helper = rejects("JGL108", REPORT, 5, "Summary", SUMMARY, SUMMARY_TYPE, SERVICE, value,
+                REPORT, report(importType, "", "Summary"));
+        assertEquals("Unknown name 'Summary'.", helper.getMessage());
+        assertNull(helper.importLine());
+        // The second import is enough to collide, even though the first is the one reported.
+        var wrong = rejects("JGL205", REPORT, 1, "\"./Service\"", SUMMARY, SUMMARY_TYPE, SERVICE, value,
+                REPORT, report("import Summary from \"./Service\"\n" + importType, " returns Summary", "\"a\""));
+        assertNull(wrong.importLine());
+    }
 }
