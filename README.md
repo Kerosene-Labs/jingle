@@ -15,8 +15,6 @@ web resource Report
         allow public
         accepts name as Text from path
         return {"label": label(name)} with 200
-    end
-end
 ```
 
 The [private function](docs/examples/catalog/resources/reports/lib/labels.jgl) decides how to format the label. The [response type](docs/examples/catalog/resources/reports/types/summary.jgl) defines what callers receive.
@@ -24,7 +22,6 @@ The [private function](docs/examples/catalog/resources/reports/lib/labels.jgl) d
 ```jingle
 type Summary
     has label as Text
-end
 ```
 
 Add `has count as Integer` to `Summary` and run the checker. It catches the missing field at the return statement.

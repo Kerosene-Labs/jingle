@@ -72,10 +72,9 @@ let greetings as List of Text be []
 for each name in names
     let greeting as Text be "Hello, " + name
     add greeting to greetings
-end
 ```
 
-After `end`, the function returns `greetings`. The endpoint uses a second loop to put each greeting in a JSON object.
+After the loop, the function returns `greetings`. The endpoint uses a second loop to put each greeting in a JSON object.
 
 ```sh
 ./jingle eval docs/examples/people '/api/people?empty=false'

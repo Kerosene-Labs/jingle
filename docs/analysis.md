@@ -30,8 +30,8 @@ In an editor, use **Go to Definition** on each occurrence. **Find References** f
 In [the analysis example](examples/analysis/resources/greetings/greeting.jgl), `greet` calls `welcome`, which reads `prefix`. The endpoint stores the result of `greet` in `message`. Trace the indirect dependency and then execute one request.
 
 ```sh
-./jingle analyze docs/examples/analysis --at resources/greetings/greeting.jgl:7:9
-./jingle analyze docs/examples/analysis --at resources/greetings/greeting.jgl:17:32
+./jingle analyze docs/examples/analysis --at resources/greetings/greeting.jgl:6:9
+./jingle analyze docs/examples/analysis --at resources/greetings/greeting.jgl:15:32
 ./jingle eval docs/examples/analysis /api/greetings/Ada
 ```
 
@@ -42,16 +42,16 @@ The first query finds the direct read in `welcome` and the transitive impact on 
 [The tags endpoint](examples/tags/resources/tags/tag.jgl) checks one input, decorates two values and then joins them. Select its route.
 
 ```sh
-./jingle analyze docs/examples/tags --at resources/tags/tag.jgl:18:18
+./jingle analyze docs/examples/tags --at resources/tags/tag.jgl:15:18
 ./jingle eval docs/examples/tags '/api/tags?left=one&right=two'
 ./jingle eval docs/examples/tags '/api/tags?left=&right=two'
 ```
 
 | Call | What must happen first |
 | --- | --- |
-| `valid(left)` on line 22 | The endpoint accepts its inputs. |
-| `decorate(left)` on line 23 and `decorate(right)` on line 24 | The condition on line 22 must be true. Neither call needs the other's result. |
-| `combine(a, b)` on line 25 | Its first argument needs the call on line 23. Its second needs the call on line 24. |
+| `valid(left)` on line 19 | The endpoint accepts its inputs. |
+| `decorate(left)` on line 20 and `decorate(right)` on line 21 | The condition on line 19 must be true. Neither call needs the other's result. |
+| `combine(a, b)` on line 22 | Its first argument needs the call on line 20. Its second needs the call on line 21. |
 
 The first request returns `{"status":200,"body":{"tags":"[one] [two]"}}`. The second takes the other branch, skips both decorations and returns 400.
 

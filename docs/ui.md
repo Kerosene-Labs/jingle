@@ -22,8 +22,6 @@ web resource Report
         allow public
         accepts name as Text from path
         return {"label": label(name)} with 200
-    end
-end
 ```
 
 `web` does not control access. The `allow` line in each endpoint does. In the [catalog](examples/catalog/), `Report` appears in the console and `Health` does not, while `/api/reports/{name}` and `/api/health` both answer anyone.

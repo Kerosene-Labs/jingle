@@ -10,18 +10,18 @@ Pass a project directory to `run`, `eval`, `inspect` and `analyze`. It requires 
 
 Within one resource, references can point forward, including across files. Jingle checks all declarations before serving requests, including unused helpers. Duplicate names, circular dependencies, recursion and overlapping routes fail checking. The primary diagnostic names the offending file and uses positions local to that file.
 
-A top-level `let` is immutable. Checking bounds initializer expansion using text lengths, collection sizes and call counts. The interpreter materializes shared values once, on the first matched request with valid inputs. A function declares its result with `function name returns Type`, takes zero or more `accepts name as Type` lines, allows local `let` and `for each` statements and ends with a single `return expression` and `end`. Call it with parentheses and comma-separated expressions, for example `greet(name)`. Argument order and types must match. A function sees its own parameters and the shared declarations. It cannot read an endpoint's request or locals. Parameters and local bindings take precedence over project names.
+A top-level `let` is immutable. Checking bounds initializer expansion using text lengths, collection sizes and call counts. The interpreter materializes shared values once, on the first matched request with valid inputs. A function declares its result with `function name returns Type`, takes zero or more `accepts name as Type` lines, allows local `let` and `for each` statements and finishes with a single `return expression`. Call it with parentheses and comma-separated expressions, for example `greet(name)`. Argument order and types must match. A function sees its own parameters and the shared declarations. It cannot read an endpoint's request or locals. Parameters and local bindings take precedence over project names.
 
 See [labels.jgl](examples/catalog/resources/reports/lib/labels.jgl) and [its caller](examples/catalog/resources/reports/report.jgl). For Java embedding, `Program.parseFiles(Map<String, String>)` takes source names and their contents. `SourceError.file()` identifies the failing source, or returns null for anonymous `Program.parse(String)` input.
 
 ## Resource projects
 
-Each directory immediately below `resources/` requires one singular definition with a matching `resource Name … end` declaration and at least one endpoint. Put `web` before `resource` to show it in the [web console](ui.md#choose-what-people-see). The prefix does not change who may call its API routes. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` declares `/customers/{id}` and mounts at `/api/customers/{id}` at runtime. All routes require `allow public`. There is no implicit database access or generated CRUD.
+Each directory immediately below `resources/` requires one singular definition with a matching `resource Name` declaration and at least one endpoint. Put `web` before `resource` to show it in the [web console](ui.md#choose-what-people-see). The prefix does not change who may call its API routes. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` declares `/customers/{id}` and mounts at `/api/customers/{id}` at runtime. All routes require `allow public`. There is no implicit database access or generated CRUD.
 
 - Use PascalCase for resource names, snake_case for the filename stem and pluralize its last word for the directory. For example, `OrderItem` becomes `resources/order_items/order_item.jgl`. The [naming rules](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) handle common suffixes and a small irregular vocabulary, including `people/person.jgl` and `health/health.jgl`. Use `jingle add resource NAME` to apply the same rules automatically.
 - Service, Validation, Policy, Event, Events, Error, Errors, Test and Tests are reserved, even when the corresponding files are absent. The scaffolder also rejects `Text`, `Integer`, `Boolean`, `List` and `GET` before creating any files. Resource roots allow only the definition, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/` and `lib/`. Only comments and blank lines are accepted in reserved supporting files other than `service.jgl`.
 - Put Java imports, private functions and immutable values in the resource definition, `service.jgl` or recursively under its `lib/`. Each resource has its own helper scope. Resources cannot access each other’s helpers.
-- Put one `type Name … end` per file directly under `types/` or `resources/<plural>/types/`. A type has one or more `has field as Text` declarations using a scalar, list or inline object type. All types are exposed by name throughout the project. Duplicate type names fail even across directories.
+- Put one `type Name` per file directly under `types/` or `resources/<plural>/types/`. A type has one or more `has field as Text` declarations using a scalar, list or inline object type. All types are exposed by name throughout the project. Duplicate type names fail even across directories.
 - An optional `returns Name` after the endpoint path checks every 200 response against that type. Field names and types must match exactly, in any order. Explicit error responses keep their own shape.
 - Use ordinary files and directories without symlinks in resource and type trees. The loader rejects mixing `resources/` with `src/`, root-level Jingle files, `application/` or `endpoints/`. Jingle also rejects misplaced `.jgl` files in other directories, including nested ones. Unrelated files such as README.md are allowed outside the source trees. The search skips Git metadata and does not follow directory symlinks.
 
@@ -29,13 +29,38 @@ See the [catalog walkthrough](resources.md) for examples and MCP setup.
 
 ## Source rules
 
-- Each statement takes one line. Spaces and tabs separate tokens. Indentation is cosmetic. Blank lines are allowed. `#` starts a comment outside a string. LF, CRLF and CR are accepted. A trailing newline is optional.
+- Each statement takes one line. Spaces and tabs separate tokens. Blank lines are allowed. `#` starts a comment outside a string. LF, CRLF and CR are accepted. A trailing newline is optional.
 - Names match `[A-Za-z][A-Za-z0-9_]*` and are case sensitive. All keywords in the grammar, `GET`, scalar type names and boolean literals are reserved. The rule applies to path placeholders, field declarations and renames too. Every binding has a unique name within its visible scope.
-- `endpoint METHOD "/path"` opens an endpoint. METHOD is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. `allow public` is its first required statement. Every route is public. Omitting this line is a source error. Each endpoint and conditional ends with `end`.
+- `endpoint METHOD "/path"` opens an endpoint. METHOD is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. `allow public` is its first required statement. Every route is public. Omitting this line is a source error.
 - A route is `/` or a slash-separated list of literal segments and whole placeholders such as `/hello/{name}`. Literal segments match `[A-Za-z0-9_-]+`. A placeholder name can occur once. Any pair of routes that could match the same path is rejected, including `/users/current` and `/users/{id}`. Input types do not disambiguate them.
 - Declare all inputs before local values using `accepts name as Text from path`, `accepts visits as Integer from query` or `accepts title as Text from body`. Each placeholder requires one matching path input. Path and query inputs are scalars. Body inputs may use any type. Query names are exact. All inputs are required. A `GET` endpoint cannot declare a body input (JGL105; see [this fixture](../fixtures/invalid/get-body.jgl)).
 
 For example, [this rejected file](../fixtures/invalid/reserved-name.jgl) uses the reserved word `function` as a name. Change both uses to `greeting` to pass checking. Literal path segments and untyped JSON keys may contain reserved words.
+
+### Indentation
+
+Indentation defines blocks. Jingle has no closing word.
+
+1. Top-level declarations start in column 1.
+2. The body of `resource`, `type`, `function`, `import java`, `endpoint`, `for each`, `if`, `else`, `match` and `on` is exactly four spaces deeper than its header.
+3. `else` aligns with its `if`. Each `on` is one level inside its `match`.
+4. A block ends at the first following line with less indentation, or at end of file. That line must return to the level of an enclosing block.
+5. Blank lines and comment-only lines never open or close a block, whatever their indentation.
+6. A tab in leading whitespace is an error. Tabs between tokens are allowed.
+7. A statement takes one line. There are no continuation lines.
+8. `end` is an ordinary name.
+
+Indentation errors are JGL003 and block further checking. The message gives the repair and the span covers the leading whitespace, or has length zero when there is none.
+
+| Mistake | Message |
+| --- | --- |
+| A header with no indented body | `Add a body indented 4 spaces under this line.` |
+| A line at the wrong depth | `Expected 8 spaces before this statement, found 6.` |
+| A tab in leading whitespace | `Use spaces for indentation, not tabs.` |
+
+A line that is only `end` is JGL001: `Remove 'end'. Indentation already closes this block.` An unfinished block reports at its own last token.
+
+A misplaced line seldom changes the meaning silently. An endpoint or branch must finish with one `return`, `if` or `match`, a function with one `return` and a loop with one `add`. Moving one of these across a block boundary usually breaks that rule and fails checking.
 
 ## Values and control flow
 
@@ -53,16 +78,16 @@ Write local and shared declarations as `let name as Type be expression`, for exa
 | `a is b`, `a is not b` | Same type | Boolean equality or inequality |
 | `a is less than b`, `a is greater than b` | Two Integers | Boolean ordering |
 
-Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each endpoint or conditional branch has zero or more `let` or `for each` statements followed by exactly one `return`, `match` or `if … else … end`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions, matches and loops combined are allowed.
+Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each endpoint or conditional branch has zero or more `let` or `for each` statements followed by exactly one `return`, `match` or `if … else`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions, matches and loops combined are allowed.
 
 `return {"message": greeting, "visits": visits} with 200` returns a JSON object with status 200. The statuses a program may return are listed under [write requests](#write-requests). Keys must be unique decoded strings at each level. An empty object is allowed.
 
 ## Arrays and loops
 
 - Write `let names as List of Text be ["Ada", "Lin"]`. The declaration supplies the array type exactly once. Array literals in other expressions, including function arguments, return values and nested lists, keep their own annotation, as in `greet([] as List of Text)`. Order and duplicates are preserved. Each element must match the declared type. Path and query inputs remain scalar.
-- Declare a destination before the loop, for example `let greetings as List of Text be []`. Start the block with `for each name in names`. The source list declares the iterator's element type. Write any local `let` statements or nested loops, then exactly one `add expression to greetings` and close with `end`. The iterator and body locals stay inside the block.
+- Declare a destination before the loop, for example `let greetings as List of Text be []`. Start the block with `for each name in names`. The source list declares the iterator's element type. Write any local `let` statements or nested loops, then exactly one `add expression to greetings`. The iterator and body locals stay inside the block.
 - The destination must be a local list declared outside this loop at the same loop nesting level. A nested loop can append to a list declared in the enclosing loop body. Shared values and function parameters are read-only. A local list declared before an `if` is available to either branch.
-- Jingle evaluates the source once and appends one element per iteration in order. Reads inside the loop see the original list. At `end`, the destination contains its previous elements followed by the additions. Other bindings keep their original values. An empty source skips the body and leaves the destination unchanged. Jingle checks the body even for empty lists.
+- Jingle evaluates the source once and appends one element per iteration in order. Reads inside the loop see the original list. After the loop, the destination contains its previous elements followed by the additions. Other bindings keep their original values. An empty source skips the body and leaves the destination unchanged. Jingle checks the body even for empty lists.
 - Declare nested lists with `List of List of Integer` and object arrays with a type such as `List of {"id": Integer}`. Inline object types require exact keys and field types. Object key order is irrelevant to equality. Array equality compares elements in order. Named nested object fields, indexing and arbitrary reassignment are unsupported.
 - A field value can contain up to 16 levels of arrays and objects. A request or shared initializer may construct 10,000 array elements and nested object fields in total, including loop results. The same limit applies separately to expanded response values and to the operands of collection comparisons. Each repeated reference counts again during expansion. At most 64 collection expressions can be active at once. Shared initializer limit violations produce JGL112.
 
@@ -84,7 +109,7 @@ An optional `jingle.toml` beside `resources/` can name the app. `name = "Corner 
 
 ## Java imports and match
 
-[Try the JDK and external JAR examples](java.md). An `import java "package.Class.method" as alias` block declares ordered `accepts name as Type` parameters, a required `returns Type` and zero or more `fails with Variant on "package.Exception"` lines. Close the declaration with `end`. The alias shares the function namespace. Forward calls and resource-private helpers work across files. The words `import`, `java`, `fails`, `match`, `on` and `success` are reserved.
+[Try the JDK and external JAR examples](java.md). An `import java "package.Class.method" as alias` block declares ordered `accepts name as Type` parameters, a required `returns Type` and zero or more `fails with Variant on "package.Exception"` lines. The alias shares the function namespace. Forward calls and resource-private helpers work across files. The words `import`, `java`, `fails`, `match`, `on` and `success` are reserved.
 
 The declaration must match one method exactly. No approval or host setting is needed for classes on the classpath. [Running a project runs its Java calls](java.md#choose-what-to-trust) with the permissions of the process.
 
@@ -101,7 +126,7 @@ Lists may nest. Arguments are immutable. Jingle checks returned elements and cop
 
 Use a direct call for an import without failure mappings. Every declared checked exception needs an explicit mapping. Each variant maps to one distinct exception class. Matching uses the exact thrown class. An unmapped exception, including an unmapped subclass, produces `java_failure`. The runtime does not retry.
 
-Use `match alias(arguments)` for an import with failure mappings. This is a terminal endpoint statement. Supply exactly one `on success name` block and one `on Variant` block per failure, in any order. Only the success block can read the result binding. End the entire match with one `end`. Every arm must return a response, directly or through another conditional or match. The checker visits all arms and validates each 200 response. Execution invokes the matched operation once and runs only the selected arm.
+Use `match alias(arguments)` for an import with failure mappings. This is a terminal endpoint statement. Supply exactly one `on success name` block and one `on Variant` block per failure, in any order. Only the success block can read the result binding. Every arm must return a response, directly or through another conditional or match. The checker visits all arms and validates each 200 response. Execution invokes the matched operation once and runs only the selected arm.
 
 ## Request handling
 
@@ -218,8 +243,9 @@ For JGL204, `error.field` carries `endpoint` (the declared route template, witho
 
 | Code | Repair |
 | --- | --- |
-| JGL001 | Correct the expected syntax, statement boundary or nesting depth. |
+| JGL001 | Correct the expected syntax or statement boundary. Remove a leftover `end`. |
 | JGL002 | Close the string and check JSON escapes and Unicode pairs. |
+| JGL003 | Indent with exactly four spaces per level. |
 | JGL101 | Start the route with `/` and use supported segments. |
 | JGL102 | Give each placeholder a unique name. |
 | JGL103 | Make the route distinct from earlier routes. |
