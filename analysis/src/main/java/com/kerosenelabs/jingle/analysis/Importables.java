@@ -55,7 +55,7 @@ public final class Importables {
             if (first.line() == line) continue;
             line = first.line();
             if (first.kind() != Kind.KEYWORD) continue;
-            if (first.column() == 0) indent = first.text().equals("resource") || first.text().equals("web") ? 4 : 0;
+            if (first.column() == 0) indent = List.of("resource", "web", "persistent").contains(first.text()) ? 4 : 0;
             if (first.column() != indent) continue;
             // A name follows its keyword, or comes last in: import java "target" as name
             int name = switch (first.text()) {

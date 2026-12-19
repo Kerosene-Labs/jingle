@@ -19,7 +19,7 @@ public final class Lexer {
         }
     }
 
-    private static final Set<String> KEYWORDS = Set.of("resource", "type", "has", "function", "returns",
+    private static final Set<String> KEYWORDS = Set.of("persistent", "resource", "type", "has", "function", "returns",
             "import", "java", "fails", "on", "match", "success",
             "endpoint", "GET", "POST", "PUT", "PATCH", "DELETE", "allow", "public", "web",
             "accepts", "as", "from", "path", "query", "body", "let", "be", "if", "else", "is",

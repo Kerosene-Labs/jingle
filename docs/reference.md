@@ -177,6 +177,56 @@ Use a direct call for an import without failure mappings. Every declared checked
 
 Use `match alias(arguments)` for an import with failure mappings. This is a terminal endpoint statement. Supply exactly one `on success name` block and one `on Variant` block per failure, in any order. Only the success block can read the result binding. Every arm must return a response, directly or through another conditional or match. The checker visits all arms and validates each 200 response. Execution invokes the matched operation once and runs only the selected arm.
 
+## Persistent resources
+
+A declaration beginning with `persistent resource` or `persistent web resource` owns a SQLite table named after its resource directory. The `web` modifier shows its exposed operations in the console. An ordinary resource has no table of its own. Models and foreign keys are checked when Jingle loads source, before it opens a database.
+
+### Stored fields
+
+Put `has` declarations at the start of a persistent resource. Each record has an `id` generated as a UUID. You may declare it explicitly with `has id as UUID automatically generated`. Omit `id` from write bodies.
+
+- A field accepts `Text`, `Integer`, `Boolean`, or `UUID`. UUID inputs and outputs are strings with the canonical hyphenated form. Lookup and reference inputs may use uppercase hex digits. Jingle normalizes them to lowercase.
+- Fields are required by default. Required Text must contain a non-whitespace character. Text is limited to 4,096 UTF-16 units per field and one model can have up to 32 fields in addition to its ID.
+- `optional` permits omission. An absent field with no default is omitted from responses. `default` accepts a matching Text, Integer, or Boolean literal and applies on omission. Explicit JSON null is invalid.
+- `unique` enforces distinct present values in the database. `references Customer` on a UUID field links it to a persistent resource in the same project. SQLite rejects a reference to a missing record and rejects deletes that would leave a reference behind.
+- A stored field can combine modifiers in order, as in `has nickname as Text optional unique default "unknown"`. A reference field uses `references` after any `optional` or `unique` modifier. Jingle checks case-insensitive column-name collisions.
+
+### Expose operations
+
+After the fields, add one `allow public to OPERATION` line per operation that callers should reach. For example, `allow public to find` exposes a get-by-ID. A persistent resource without these lines has a table and exposes no generated routes. Handwritten endpoints and generated routes share the same route overlap checks. Generated operations are HTTP handlers and appear in inspection with their source access declaration. Custom Jingle expressions cannot call them directly.
+
+| Operation | Route relative to `/api/<resource>` | Success |
+| --- | --- | --- |
+| `create` | POST `/` | 201 with the new record |
+| `find` | GET `/{id}` | 200 with the record |
+| `list` | GET `/` | 200 with `items` and a `next` cursor when more records exist |
+| `replace` | PUT `/{id}` | 200 with the replacement record |
+| `delete` | DELETE `/{id}` | 204 with no HTTP body |
+
+List orders rows by UUID. Pass `?limit=25` to set a page size from 1 to 100. Omission uses 25. Pass the previous page's `next` value as `after` to continue. Jingle may cap a page sooner to limit returned text. Replace accepts all required fields and reapplies defaults for omitted fields. Each write commits independently before returning a success response.
+
+Invalid requests return 400 before executing the operation. Missing IDs return 404. Unique and foreign-key conflicts return 409 `storage_conflict`. A busy or otherwise unavailable SQLite database can return 503 `storage_unavailable`. Unexpected SQL errors return a sanitized 500 `storage_failure`.
+
+### Manage the database
+
+`jingle db-init PROJECT` creates the initial schema in one transaction and accepts a repeated invocation against the same schema. It refuses a different existing schema. Use `--database FILE` with `db-init`, `eval`, or `run` to override `PROJECT/jingle.sqlite`. Relative override paths are resolved from the working directory. `eval` and `run` validate the existing schema before executing. Projects with no persistent resources need no database setup.
+
+Schema validation compares stored definitions with the generated SQLite DDL. This initial version requires matching definitions and has no migration command. `check`, `inspect`, `analyze`, LSP, and MCP need no database file. Keep public development routes on loopback and use sample data.
+
+## SQLite storage
+
+For low-level text storage, the CLI also bundles `com.kerosenelabs.jingle.SQLite`. Use [Java imports](#java-imports-and-match) as in the [notes resource](examples/sqlite/resources/notes/note.jgl). All keys and values are Text. Keys are case-sensitive and shared across resources using the same file.
+
+| Method | Result |
+| --- | --- |
+| `put(key, value)` | Inserts or replaces one entry and returns the supplied Text. |
+| `get(key)` | Returns the saved Text. Map `java.util.NoSuchElementException` to handle a missing key. |
+| `delete(key)` | Returns Boolean, true if a row was deleted. |
+
+Set `JINGLE_SQLITE` to a file path, relative to the working directory or absolute. The parent directory must exist. Each operation opens a connection, creates the file and `jingle_entries` table if needed (even on a read), then closes the connection. Each write commits independently. Later endpoint failures do not roll it back. Missing configuration and SQL failures raise `java.lang.IllegalStateException`, which defaults to a sanitized 500 `java_failure`.
+
+Both `eval` and `run` execute these calls. Checking and inspection leave the database untouched. Analysis reports Java calls. The resource storage flag refers to model declarations and stays false for these imports.
+
 ## Request handling
 
 All JSON API endpoints mount under `/api` (`Program.API_PREFIX = "/api"`). Declarations stay unprefixed in source (for example, `endpoint GET "/{name}"` in the resource `Greeting` mounts at `/api/greetings/{name}`). Targets outside `/api` return 404 `not_found` on the API evaluator. Malformed targets are still rejected before matching. When running `jingle run`, the built-in [web console](ui.md) serves `/web` and `/web/...`, and `/` redirects to it.
@@ -238,8 +288,9 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 | `jingle mcp [--project DIR]` | Start the [read-only MCP server](resources.md#connect-an-agent-over-mcp) with an absolute `project` argument required on every tool call. Supply `--project DIR` to restrict all calls to that directory and disallow overrides. [Check proposed file contents](resources.md#try-a-field-change-without-writing-files) without saving. Standard output is reserved for the protocol. |
 | `jingle analyze PROJECT [--at FILE:LINE:COLUMN]` | Print [symbol, reference, call and effect data](analysis.md#how-to-read-a-report) as JSON. Select a declaration or use with `--at` for direct references, outgoing calls and transitive impact. Unknown positions exit 2. |
 | `jingle check PATH [--json]` | Check a project or [one file](#projects-and-shared-declarations). Parse, check routes, names, types and control flow. No listener or generated files. |
-| `jingle eval PROJECT TARGET [--method METHOD] [--body JSON]` | Evaluate one `/api` request in memory and print a JSON object with `status` and `body`. The method defaults to GET. `--body` sends the JSON text as `application/json`. |
-| `jingle run PROJECT [--port N] [--log-format FORMAT]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. JSON endpoints mount under `/api`, and the built-in [web console](ui.md) is served at `/web`. Write the [server log](#server-log) to stderr as `text` (default) or `json`. |
+| `jingle db-init PROJECT [--database FILE]` | Initialize the project SQLite schema. |
+| `jingle eval PROJECT TARGET [--method METHOD] [--body JSON] [--database FILE]` | Evaluate one `/api` request with all side effects and print a JSON object with `status` and `body`. The method defaults to GET. `--body` sends the JSON text as `application/json`. |
+| `jingle run PROJECT [--port N] [--log-format FORMAT] [--database FILE] [--host ADDRESS] [--tls-keystore FILE]` | Check once, then serve HTTPS until interrupted. Defaults to `127.0.0.1:8443`. Use port 0 for an available port. See [shared HTTPS](#shared-https) for network binding and credentials. |
 | `jingle lsp` | Serve [editor tools](zed.md) on standard input and output. |
 | `jingle --version`, `jingle --help` | Show the packaged version or usage. No arguments also prints usage. |
 
@@ -247,9 +298,17 @@ Arg binds options anywhere after the command. Both `jingle check --json PATH` an
 
 Exit 0 means the command succeeded, including `eval` when the request returned an error status. Exit 1 signals a source error. Exit 2 covers usage, file, encoding and startup failures. Normal output goes to stdout, errors and the `run` server log to stderr. `check --json` writes its structured source result to stdout. `lsp` reserves stdout for the protocol and exits 1 if closed before shutdown.
 
+## Shared HTTPS
+
+`--host ADDRESS` binds to the resolved address. An omitted host binds to IPv4 loopback. For non-loopback addresses, the server requires both `--tls-keystore FILE` and `JINGLE_SHARED_PASSWORD`. The TLS keystore contains one private key and its certificate chain in PKCS#12 format. `JINGLE_TLS_PASSWORD` unlocks it. Both listener modes allow TLS 1.2 and 1.3. Secrets are supplied by the environment.
+
+Setting `JINGLE_SHARED_PASSWORD` enables HTTP Basic authentication for the whole instance, including loopback instances. The username is `jingle`. A missing or invalid credential returns 401 with `WWW-Authenticate` before API evaluation or console dispatch. Authenticated responses and refusals use `Cache-Control: no-store`. Browser write requests from another origin return 403 before running application code. The fetch metadata and origin checks apply to the API as well as the console in shared mode. Console writes require an Origin header or same-origin Fetch Metadata. API writes require `Content-Type: application/json`, including DELETE with an empty body. `eval` is a local invocation and is outside this HTTP boundary.
+
+A local development certificate is printed only when Jingle generates one. For a configured identity, use the DNS name or IP in the certificate to reach the bound listener. The [deployment guide](deployment.md) covers configuration and verification.
+
 ## Server log
 
-`jingle run` writes one line per event to stderr. Stdout carries only the certificate path, the server URL and the web console URL. Every response Jingle produces has an `X-Request-Id` header with an ID generated by the server. Runtime errors repeat it as `requestId` in the body. A body returned by your program is never changed. Search the log for the ID to find the request.
+`jingle run` writes one line per event to stderr. Stdout carries the listener and web console URLs, plus the development certificate path when Jingle generates it. Every response Jingle produces has an `X-Request-Id` header with an ID generated by the server. Runtime errors repeat it as `requestId` in the body. A body returned by your program is never changed. Search the log for the ID to find the request.
 
 ```text
 2026-12-18T15:04:05.123Z WARN  request id=0f3c… method=GET route=/greetings/{name} status=400 duration_ms=0.214 code=invalid_input field=visits
@@ -317,5 +376,6 @@ For JGL204, `error.field` carries `endpoint` (the declared route template, witho
 | JGL203 | Declare one uniquely named response type per file and check references to it. Add the import line the error shows. |
 | JGL204 | Match every field and type in the declared successful response. [See the multi-branch example](analysis.md#what-did-a-new-field-break). |
 | JGL205 | Import a declared name using the path shown in the error. |
+| JGL210 | Use supported stored field types and access rules, and point UUID references to persistent resources. |
 | JGL206 | Remove the unused import. |
 | JGL301 | Review a local or parameter with no uses, or a private helper or shared value unreachable from any endpoint. This is a warning. |

@@ -11,6 +11,12 @@
 
 [Build an array with a loop](getting-started.md#build-an-array-with-a-loop) and check the [type and iteration rules](reference.md#arrays-and-loops) or [grammar](../spec/v0.ebnf).
 
+[Store resources in SQLite](getting-started.md#store-resources-in-sqlite) or [save text with Java imports](getting-started.md#save-notes-in-sqlite) and review the [storage contract](reference.md#sqlite-storage).
+
+[Run a shared app over authenticated HTTPS](deployment.md).
+
+[Try Fieldwork CRM](examples/crm/README.md) to seed companies, contacts, deals, and activities and review the sales pipeline.
+
 [Call Java from Jingle](java.md) with a JDK method, a local JAR or an [installed Maven Central library](java.md#install-a-maven-central-library). See [imports and match](reference.md#java-imports-and-match) for typing and failure handling.
 
 ## Review an agent’s change

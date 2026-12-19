@@ -9,9 +9,11 @@ The Java 21 [CLI](../cli/pom.xml) uses two Kerosene Labs frameworks. Maven packa
 
 Use a full JDK 21 and run the following commands from the Jingle root. Choose **one** of these setup paths. Once both dependencies are cached, `./mvnw clean verify` is sufficient.
 
+The [ORM module](../orm/) uses [jOOQ 3.21.10](https://www.jooq.org/download/versions) (Apache 2.0) on Java 21 for SQLite DDL, queries, and transactions. The CLI also bundles [Xerial SQLite JDBC 3.55.0.0](https://github.com/xerial/sqlite-jdbc/tree/3.55.0.0) (Apache 2.0) with native libraries for [SQLite storage](reference.md#sqlite-storage). The interpreter has no database dependency.
+
 ## Maven modules
 
-The [root build](../pom.xml) assembles nine modules. Only the CLI requires Arg and Kindling. The launcher still runs one executable JAR.
+The [root build](../pom.xml) assembles ten modules. Only the CLI requires Arg and Kindling. The launcher still runs one executable JAR.
 
 | Module | Responsibility | Direct Jingle dependencies |
 | --- | --- | --- |
@@ -23,7 +25,8 @@ The [root build](../pom.xml) assembles nine modules. Only the CLI requires Arg a
 | [jsonrpc](../jsonrpc/) | Shared [response envelopes](../jsonrpc/src/main/java/com/kerosenelabs/jingle/jsonrpc/JsonRpc.java) preserve request IDs, null results and errors | None |
 | [lsp](../lsp/) | [LanguageServer](../lsp/src/main/java/com/kerosenelabs/jingle/lsp/LanguageServer.java) merges open buffers with project sources and serves editor requests | analysis, project, interpreter, jsonrpc |
 | [mcp](../mcp/) | [McpServer](../mcp/src/main/java/com/kerosenelabs/jingle/mcp/McpServer.java) handles line-delimited tool requests for a project | analysis, project, interpreter, jsonrpc |
-| [cli](../cli/) | Arg commands, local HTTPS, protocol startup and executable packaging | dependencies, interpreter, ui, project, analysis, lsp, mcp |
+| [orm](../orm/) | SQLite schema initialization, schema validation, and relational operations | interpreter |
+| [cli](../cli/) | Arg commands, local HTTPS, protocol startup and executable packaging | dependencies, interpreter, ui, project, analysis, lsp, mcp, orm |
 
 To run both server suites with their dependencies, use the following command from the repository root with JDK 21. This build uses Maven Central and skips the CLI and its packaged integration tests.
 
@@ -35,7 +38,7 @@ Select just `mcp` or `lsp` after `-pl` to work on one server. Run the full build
 
 ## Test coverage
 
-Each module [pom](../lsp/pom.xml) pins [jacoco-maven-plugin](https://jacoco.org) 0.8.16, the newest release on Maven Central; 0.8.17 exists only as a snapshot build. Two executions per module: `prepare-agent` sets the `argLine` property that the test runners pass to the JVM, and `report` writes `target/site/jacoco/jacoco.xml` at a deterministic default path. The eight library modules report at the `test` phase; [cli](../cli/pom.xml) reports at the `integration-test` phase so its failsafe integration tests count as well. The [coverage script](../coverage) sums the nine reports and enforces the floor described in [the contributing guide](contributing.md#measure-line-coverage).
+Each module [pom](../lsp/pom.xml) pins [jacoco-maven-plugin](https://jacoco.org) 0.8.16, the newest release on Maven Central; 0.8.17 exists only as a snapshot build. Two executions per module: `prepare-agent` sets the `argLine` property that the test runners pass to the JVM, and `report` writes `target/site/jacoco/jacoco.xml` at a deterministic default path. The nine library modules report at the `test` phase; [cli](../cli/pom.xml) reports at the `integration-test` phase so its failsafe integration tests count as well. The [coverage script](../coverage) sums the ten reports and enforces the floor described in [the contributing guide](contributing.md#measure-line-coverage).
 
 ## GitHub Packages
 

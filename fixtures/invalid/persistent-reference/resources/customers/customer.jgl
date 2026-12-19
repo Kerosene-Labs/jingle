@@ -1,0 +1,4 @@
+resource Customer
+    endpoint GET "/"
+        allow public
+        return {} with 200

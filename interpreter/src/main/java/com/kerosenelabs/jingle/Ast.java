@@ -54,7 +54,12 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     record LinkedImport(Token name, Token declaration) {}
     /** The web console shows a scope marked web. Every scope keeps its API routes. */
     record Scope(Token resource, boolean web, Token end, List<LinkedImport> imports, List<Definition> definitions,
-                 List<Endpoint> endpoints) {}
+                 List<Endpoint> endpoints, Persistence.Declaration persistence) {
+        Scope(Token resource, boolean web, Token end, List<LinkedImport> imports, List<Definition> definitions,
+              List<Endpoint> endpoints) {
+            this(resource, web, end, imports, definitions, endpoints, null);
+        }
+    }
     record Definition(Token name, List<Property> parameters, boolean function, Type type,
                       List<Statement> statements, Expression value, Token end, boolean usesJava, Token boundary) {
         boolean fallible() {
@@ -62,10 +67,16 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
         }
     }
     record Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType, Token end,
-                    Token boundary) {
+                    Token boundary, Storage.Operation storage) {
+        Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType,
+                 Token end, Token boundary) {
+            this(path, inputs, block, origin, returns, responseType, end, boundary, null);
+        }
         String name() { return path.method() + " " + path.template(); }
     }
-    record Binding(Token name, Type type, Source source) {}
+    record Binding(Token name, Type type, Source source, boolean optional) {
+        Binding(Token name, Type type, Source source) { this(name, type, source, false); }
+    }
 
     record Block(List<Statement> statements, Result result, Token boundary) {}
     sealed interface Statement permits Local, Loop {}

@@ -88,7 +88,7 @@ The client starts a local process using [MCP standard I/O](https://modelcontextp
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `list_resources` | `{}` | Same inventory as `jingle inspect .` |
+| `list_resources` | `{}` | Same inventory as `jingle inspect .`, including persistent model fields |
 | `inspect_resource` | `{"name":"Report"}` | Resource routes, console visibility, storage flag and types owned by the resource |
 | `explain_route` | `{"path":"/api/reports/{name}"}` | Exact mounted path, access, inputs, declared response type and source location |
 | `check_project` | `{}` | Successful check with any warnings, or [source diagnostics](reference.md#diagnostics) |

@@ -33,7 +33,7 @@ OK store
 {"status":200,"body":{"ready":true}}
 ```
 
-`new` copies the [catalog](examples/catalog/) from the JAR and refuses to overwrite an existing directory. Each directory under `resources/` holds one resource. The report file starts with `import` lines for the helper and the type it uses from other files. At runtime Jingle mounts every endpoint under `/api`. `eval` runs one request in memory without opening a port.
+`new` copies the [catalog](examples/catalog/) from the JAR and refuses to overwrite an existing directory. Each directory under `resources/` holds one resource. The report file starts with `import` lines for the helper and the type it uses from other files. At runtime Jingle mounts every endpoint under `/api`. `eval` runs one request without opening a port.
 
 Change `"Report for "` in `store/resources/reports/lib/labels.jgl` and repeat the first `eval`. Run `jingle add resource Customer` inside the directory to [add a resource](resources.md).
 
@@ -127,6 +127,44 @@ The [write example](examples/store/resources/items/item.jgl) declares `POST`, `P
 
 The first request returns 201 with the object, the second returns 200, and the third returns 204 with an empty body. The last request uses GET, which the path does not declare, so it returns 405 with `method_not_allowed`. Quote the JSON so the shell passes it unchanged. Try a body with `"quantity":"3"` to see `invalid_input` for `quantity`. Over HTTPS, `run` serves the same routes; send `Content-Type: application/json` with each body.
 
+## Store resources in SQLite
+
+The [directory example](examples/directory/) declares a [customer](examples/directory/resources/customers/customer.jgl) with a unique email and an [order](examples/directory/resources/orders/order.jgl) that references the customer. Mark a resource `persistent resource` or `persistent web resource` to give it a table. The health resource in the same app declares its own endpoint.
+
+From the repository root, initialize a fresh database, create a customer, and read it in another process.
+
+```sh
+db="$(mktemp -d)/directory.sqlite"
+./jingle check docs/examples/directory
+./jingle db-init docs/examples/directory --database "$db"
+./jingle eval docs/examples/directory /api/customers --database "$db" --method POST --body '{"name":"Ada","email":"ada@example.test"}'
+./jingle eval docs/examples/directory /api/customers --database "$db"
+```
+
+The POST returns 201 with a generated `id` and `active: true`. The GET returns 200 with the customer in `items`. Repeat the POST to see a 409 `storage_conflict`. For an order, POST to `/api/orders` with `customerId` set to the returned ID and an integer `quantity`.
+
+Run `./jingle run docs/examples/directory --database "$db"` to use the same data over HTTPS or the web console. Without `--database`, all three commands use `jingle.sqlite` in the project directory. If startup reports a schema mismatch, keep the existing file and use a fresh file to try the new schema. The [persistence reference](reference.md#persistent-resources) lists field rules, routes, and failure statuses.
+
+[Build a sales pipeline with Fieldwork CRM](examples/crm/README.md) for a larger example with four related resources, sample accounts, and a follow-up report.
+
+## Save notes in SQLite
+
+The store example above only echoes data. The [notes project](examples/sqlite/resources/notes/note.jgl) uses three Java imports bundled with the CLI to save text across requests and restarts. From the repository root, choose a fresh file for this session and try a write, a read and a deletion.
+
+```sh
+export JINGLE_SQLITE="$(mktemp -d)/notes.sqlite"
+./jingle check docs/examples/sqlite
+./jingle eval docs/examples/sqlite /api/notes/desk --method PUT --body '{"content":"Order pens"}'
+./jingle eval docs/examples/sqlite /api/notes/desk
+./jingle eval docs/examples/sqlite /api/notes/desk --method DELETE
+./jingle eval docs/examples/sqlite /api/notes/desk
+unset JINGLE_SQLITE
+```
+
+Both the PUT and the next process's GET return 200 with `{"content":"Order pens"}`. DELETE returns 204. The last GET returns 404. Repeat PUT with the same key to replace a note.
+
+For HTTPS, set `JINGLE_SQLITE` to a writable file path and start `./jingle run docs/examples/sqlite` in the same shell. Use a separate file per app. If you see `java_failure`, check the variable and the parent directory's permissions. See [SQLite storage](reference.md#sqlite-storage) for the effects of each call.
+
 ## Serve the program locally
 
 ```sh
@@ -153,4 +191,4 @@ If `curl` reports an untrusted certificate, the log shows `connection_failed` wi
 
 If the address is in use, run `./jingle run docs/examples/greeting --port 0` for an available port. If the JAR is missing, rerun `./mvnw clean verify`. If TLS startup fails, check the selected JDK for `bin/keytool` and ensure loopback sockets are allowed.
 
-This is a public, local development service. Keep it on loopback and use sample data. [Trace a change](analysis.md) in the terminal or use [Zed](zed.md) for live diagnostics and navigation.
+The default listener is for local development and uses loopback. See the [shared deployment guide](deployment.md) for a team instance with a trusted TLS identity and a deployment credential. [Trace a change](analysis.md) in the terminal or use [Zed](zed.md) for live diagnostics and navigation.

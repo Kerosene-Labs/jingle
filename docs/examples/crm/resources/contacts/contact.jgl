@@ -1,0 +1,13 @@
+persistent web resource Contact
+    has companyId as UUID references Company
+    has name as Text
+    has email as Text unique
+    has jobTitle as Text optional
+    has phone as Text optional
+    has emailOptIn as Boolean default false
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to replace
+    allow public to delete

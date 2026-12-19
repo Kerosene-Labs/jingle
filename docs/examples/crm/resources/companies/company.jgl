@@ -1,0 +1,13 @@
+persistent web resource Company
+    has code as Text unique
+    has name as Text
+    has industry as Text optional
+    has website as Text optional
+    has accountOwner as Text
+    has active as Boolean default true
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to replace
+    allow public to delete

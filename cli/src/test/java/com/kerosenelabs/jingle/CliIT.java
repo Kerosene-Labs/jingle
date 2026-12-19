@@ -1,5 +1,6 @@
 package com.kerosenelabs.jingle;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,7 +25,10 @@ class CliIT {
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-jar", Path.of("target/jingle.jar").toAbsolutePath().toString()));
         command.addAll(List.of(args));
-        return new ProcessBuilder(command);
+        var process = new ProcessBuilder(command);
+        process.environment().remove("JINGLE_SHARED_PASSWORD");
+        process.environment().remove("JINGLE_TLS_PASSWORD");
+        return process;
     }
 
     private String invoke(int status, String... args) throws IOException, InterruptedException {
@@ -48,6 +52,134 @@ class CliIT {
         } finally {
             process.destroyForcibly();
         }
+    }
+
+    @Test
+    void refusesNetworkBindWithoutCredentialsAndConfiguredTls() throws Exception {
+        String project = EXAMPLES.resolve("greeting").toString();
+        var unsafe = command("run", project, "--host", "0.0.0.0", "--port", "0");
+        unsafe.environment().remove("JINGLE_SHARED_PASSWORD");
+        assertTrue(invoke(2, unsafe).contains("requires --tls-keystore and JINGLE_SHARED_PASSWORD"));
+
+        var missingPassword = command("run", project, "--tls-keystore", "missing.p12", "--port", "0");
+        missingPassword.environment().remove("JINGLE_TLS_PASSWORD");
+        assertTrue(invoke(2, missingPassword).contains("Set JINGLE_TLS_PASSWORD"));
+
+        var badKeystore = command("run", project, "--tls-keystore", "missing.p12", "--port", "0");
+        badKeystore.environment().put("JINGLE_TLS_PASSWORD", "local-test-only");
+        String error = invoke(2, badKeystore);
+        assertTrue(error.contains("Cannot load the PKCS#12 TLS keystore"));
+        assertFalse(error.contains("local-test-only"));
+    }
+
+    @Test
+    void initializesRelationalModelsAndOpensThemAcrossProcesses() throws Exception {
+        String project = EXAMPLES.resolve("directory").toString();
+        String database = directory.resolve("directory data.sqlite").toString();
+        assertTrue(invoke(0, "check", project).startsWith("OK"));
+        assertTrue(invoke(1, "check", "../fixtures/invalid/persistent-reference").contains("JGL210"));
+        var inspection = JSON.readTree(invoke(0, "inspect", project));
+        assertEquals("Customer", inspection.at("/models/0/name").asText());
+        assertEquals("Customer", inspection.at("/models/1/columns/0/references").asText());
+        assertTrue(invoke(2, "eval", project, "/api/customers", "--database", database).contains("db-init"));
+        assertFalse(Files.exists(Path.of(database)));
+        invoke(0, "db-init", project, "--database", database);
+        invoke(0, "db-init", project, "--database", database);
+
+        var created = JSON.readTree(invoke(0, "eval", project, "/api/customers", "--database", database,
+                "--method", "POST", "--body", "{\"name\":\"Ada\",\"email\":\"ada@example.test\"}"));
+        assertEquals(201, created.path("status").asInt());
+        String id = created.at("/body/id").asText();
+        var loaded = JSON.readTree(invoke(0, "eval", project, "/api/customers/" + id, "--database", database));
+        assertEquals(200, loaded.path("status").asInt());
+        assertEquals(created.path("body"), loaded.path("body"));
+        assertTrue(loaded.at("/body/active").asBoolean());
+        assertFalse(loaded.path("body").has("nickname"));
+    }
+
+    @Test
+    void crmTracksADealFromAccountToFollowUp() throws Exception {
+        String project = EXAMPLES.resolve("crm").toString();
+        assertTrue(invoke(0, "check", project).startsWith("OK"));
+        String database = directory.resolve("crm.sqlite").toString();
+        invoke(0, "db-init", project, "--database", database);
+
+        var company = crmRequest(database, 201, "POST", "/api/companies", """
+                {"code":"northline","name":"Northline Parts","accountOwner":"Maya"}
+                """);
+        String companyId = company.path("id").asText();
+        var contact = crmRequest(database, 201, "POST", "/api/contacts", """
+                {"companyId":"%s","name":"Nadia Ellis","email":"nadia@northline.example"}
+                """.formatted(companyId));
+        assertFalse(contact.path("emailOptIn").asBoolean(true));
+
+        var deal = crmRequest(database, 201, "POST", "/api/deals", """
+                {"companyId":"%s","name":"Warehouse rollout","amountCents":1250000}
+                """.formatted(companyId));
+        String dealId = deal.path("id").asText();
+        assertEquals("qualified", deal.path("stage").asText());
+
+        String exampleFollowUp = """
+                {"dealId":"%s","kind":"task","summary":"Send the rollout plan","recordedOn":"2026-12-18","followUpOn":"2027-01-04"}
+                """.formatted(dealId);
+        var activity = crmRequest(database, 201, "POST", "/api/activities", exampleFollowUp);
+        assertFalse(activity.path("complete").asBoolean(true));
+        assertEquals(activity, crmRequest(database, 200, "GET", "/api/activities/" + activity.path("id").asText(), null));
+
+        var proposal = crmRequest(database, 200, "PUT", "/api/deals/" + dealId, """
+                {"companyId":"%s","name":"Warehouse rollout","amountCents":1250000,"stage":"proposal"}
+                """.formatted(companyId));
+        assertEquals("proposal", proposal.path("stage").asText());
+        assertEquals("storage_conflict", crmRequest(database, 409, "DELETE", "/api/companies/" + companyId, null)
+                .path("code").asText());
+        assertEquals("storage_conflict", crmRequest(database, 409, "DELETE", "/api/deals/" + dealId, null)
+                .path("code").asText());
+    }
+
+    private JsonNode crmRequest(String database, int status, String method, String target, String body)
+            throws IOException, InterruptedException {
+        var args = new ArrayList<>(List.of("eval", EXAMPLES.resolve("crm").toString(), target,
+                "--database", database, "--method", method));
+        if (body != null) args.addAll(List.of("--body", body));
+        var response = JSON.readTree(invoke(0, args.toArray(String[]::new)));
+        assertEquals(status, response.path("status").asInt(), response.toString());
+        return response.path("body");
+    }
+
+    @Test
+    void sqlitePersistsAcrossProcessesAndOnlyOpensDuringExecution() throws Exception {
+        String project = EXAMPLES.resolve("sqlite").toString();
+        Path file = directory.resolve("my notes.sqlite");
+        var check = command("check", project);
+        check.environment().put("JINGLE_SQLITE", file.toString());
+        invoke(0, check);
+        assertFalse(Files.exists(file));
+
+        var disabled = command("eval", project, "/api/notes/a");
+        disabled.environment().remove("JINGLE_SQLITE");
+        assertTrue(invoke(0, disabled).contains("java_failure"));
+
+        assertEquals(400, note(file, "PUT", "{}").path("status").asInt());
+        assertFalse(Files.exists(file));
+        String body = "{\"content\":\"Ada's café ?; --\"}";
+        var saved = note(file, "PUT", body);
+        assertEquals(200, saved.path("status").asInt());
+        assertEquals(JSON.readTree(body), saved.get("body"));
+        assertTrue(Files.isRegularFile(file));
+        assertEquals(saved, note(file, "GET", null));
+        assertEquals(404, note(directory.resolve("other.sqlite"), "GET", null).path("status").asInt());
+        note(file, "PUT", "{\"content\":\"updated\"}");
+        assertEquals("updated", note(file, "GET", null).at("/body/content").asText());
+        assertEquals(204, note(file, "DELETE", null).path("status").asInt());
+        assertEquals(404, note(file, "GET", null).path("status").asInt());
+        assertEquals(404, note(file, "DELETE", null).path("status").asInt());
+    }
+
+    private JsonNode note(Path file, String method, String body) throws Exception {
+        var request = command("eval", EXAMPLES.resolve("sqlite").toString(), "/api/notes/a", "--method", method);
+        request.environment().put("JINGLE_SQLITE", file.toString());
+        if (body != null) request.command().addAll(List.of("--body", body));
+        return JSON.readTree(invoke(0, request));
     }
 
     @Test

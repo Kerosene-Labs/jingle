@@ -6,3 +6,7 @@ target/
 .env
 
 editors/zed/extension.wasm
+
+# Default local Jingle database and SQLite sidecars
+jingle.sqlite
+jingle.sqlite-*

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Summarise JaCoCo line coverage across the nine Jingle modules and enforce a floor.
+# Summarise JaCoCo line coverage across the ten Jingle modules and enforce a floor.
 # Run ./mvnw clean verify first; it writes each module's target/site/jacoco/jacoco.xml.
 # Usage: ./coverage [threshold]   default threshold: 80 percent
 
@@ -7,7 +7,7 @@ threshold=${1:-80}
 total_covered=0
 total_lines=0
 
-for module in analysis cli dependencies interpreter jsonrpc lsp mcp project ui; do
+for module in analysis cli dependencies interpreter jsonrpc lsp mcp orm project ui; do
     report=$module/target/site/jacoco/jacoco.xml
     if [ ! -f "$report" ]; then
         echo "Missing report: $report"

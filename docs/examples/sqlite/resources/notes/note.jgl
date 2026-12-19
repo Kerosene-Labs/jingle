@@ -1,0 +1,37 @@
+web resource Note
+    import java "com.kerosenelabs.jingle.SQLite.put" as saveNote
+        accepts key as Text
+        accepts value as Text
+        returns Text
+
+    import java "com.kerosenelabs.jingle.SQLite.get" as readNote
+        accepts key as Text
+        returns Text
+        fails with Missing on "java.util.NoSuchElementException"
+
+    import java "com.kerosenelabs.jingle.SQLite.delete" as deleteNote
+        accepts key as Text
+        returns Boolean
+
+    endpoint PUT "/{id}"
+        allow public
+        accepts id as Text from path
+        accepts content as Text from body
+        return {"content": saveNote(id, content)} with 200
+
+    endpoint GET "/{id}"
+        allow public
+        accepts id as Text from path
+        match readNote(id)
+            on success content
+                return {"content": content} with 200
+            on Missing
+                return {"error": "Note not found"} with 404
+
+    endpoint DELETE "/{id}"
+        allow public
+        accepts id as Text from path
+        if deleteNote(id)
+            return {} with 204
+        else
+            return {"error": "Note not found"} with 404

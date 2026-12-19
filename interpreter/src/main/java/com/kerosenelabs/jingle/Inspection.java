@@ -6,14 +6,16 @@ import java.util.List;
 import java.util.Map;
 
 /** Public facts only. Never serialize evaluation instructions, source text or request values. */
-public record Inspection(List<String> resources, List<Shape> types, List<Operation> routes) {
+public record Inspection(List<String> resources, List<Shape> types, List<Operation> routes, List<Storage.Model> models) {
     public record Location(String file, int line, int column) {
         Location(Lexer.Token token) {
             this(token.file(), token.line() + 1, token.column() + 1);
         }
     }
     public record Shape(String name, Map<String, String> fields, Location source) {}
-    public record Input(String name, String type, String source) {}
+    public record Input(String name, String type, String source, boolean optional) {
+        public Input(String name, String type, String source) { this(name, type, source, false); }
+    }
     public record Operation(String resource, String method, String path, String access, boolean web,
                             List<Input> inputs, String responseType, Location source) {}
 
@@ -24,7 +26,7 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
             return new Operation(
                     scope.resource() == null ? null : scope.resource().text(), endpoint.path().method().name(),
                     path, "public", scope.web(), endpoint.inputs().stream()
-                            .map(b -> new Input(b.name().text(), b.type() instanceof Ast.Scalar scalar ? scalar.name() : b.type().spelling(), b.source().name())).toList(),
+                            .map(b -> new Input(b.name().text(), b.type() instanceof Ast.Scalar scalar ? scalar.name() : b.type().spelling(), b.source().name(), b.optional())).toList(),
                     endpoint.returns() == null ? null : endpoint.returns().text(), new Location(endpoint.origin()));
         })).toList();
         var types = program.tree.shapes().values().stream().map(shape -> {
@@ -33,8 +35,9 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
                     ? scalar.name() : type.type().spelling()));
             return new Shape(shape.name().text(), Collections.unmodifiableMap(fields), new Location(shape.name()));
         }).toList();
-        return new Inspection(routes.stream().map(Operation::resource).filter(java.util.Objects::nonNull)
-                .distinct().toList(), types, routes);
+        return new Inspection(program.tree.scopes().stream().map(Ast.Scope::resource)
+                .filter(java.util.Objects::nonNull).map(Lexer.Token::text).distinct().toList(),
+                types, routes, program.models());
     }
 
     /** web says whether the web console shows the resource. It does not change who may call its API routes. */
@@ -44,7 +47,9 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
         if (!resources.contains(name)) return null;
         var operations = routes.stream().filter(r -> name.equals(r.resource())).toList();
         String folder = "resources/" + ResourceNames.directory(ResourceNames.stem(name)) + "/types/";
-        return new Resource(name, operations.getFirst().web(), false, operations, types.stream()
+        var model = models.stream().filter(m -> m.name().equals(name)).findFirst();
+        return new Resource(name, model.map(Storage.Model::web).orElseGet(() -> operations.getFirst().web()),
+                model.isPresent(), operations, types.stream()
                 .filter(t -> t.source().file().startsWith(folder)).toList());
     }
 }

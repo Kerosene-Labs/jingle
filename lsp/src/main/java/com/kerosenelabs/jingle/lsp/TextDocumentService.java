@@ -254,6 +254,12 @@ final class TextDocumentService {
         String spaced = typed.replace('\t', ' ');
         if (spaced.startsWith("import ") && !spaced.startsWith("import java ")) return completeImport(line, typed, point);
         String prefix = typed.stripLeading();
+        if (prefix.matches("persistent\\s+\\w*")) return labels(List.of("resource", "web"), 14);
+        if (prefix.matches("persistent\\s+web\\s+\\w*")) return labels(List.of("resource"), 14);
+        if (prefix.matches("has\\s+\\w+\\s+as\\s+\\w*")
+                && document.text().lines().anyMatch(header -> header.startsWith("persistent "))) {
+            return labels(List.of("Text", "Integer", "Boolean", "UUID"), 7);
+        }
         if (prefix.matches(".*\\b(as|returns|List\\s+of)\\s+\\w*") && !prefix.startsWith("endpoint ")) {
             return labels(List.of("Text", "Integer", "Boolean", "List of "), 7);
         }
@@ -267,7 +273,7 @@ final class TextDocumentService {
         if (prefix.matches(".*\\bfrom\\s+\\w*")) return labels(List.of("path", "query"), 14);
         if (prefix.matches(".*\\ballow\\s+\\w*")) return labels(List.of("public"), 14);
         if (prefix.matches("\\s*web\\s+\\w*")) return labels(List.of("resource"), 14);
-        if (snapshot.tools == null) return labels(List.of("resource", "web", "endpoint", "function", "accepts",
+        if (snapshot.tools == null) return labels(List.of("resource", "web", "persistent", "endpoint", "function", "accepts",
                 "allow", "let", "import", "java", "match", "on", "success", "fails", "for", "each", "in", "add", "to", "if", "else", "return"), 14);
         return snapshot.tools.complete(document.file(), point, response).stream()
                 .map(c -> Map.of("label", c.name(), "detail", c.detail(), "kind", switch (c.kind()) {

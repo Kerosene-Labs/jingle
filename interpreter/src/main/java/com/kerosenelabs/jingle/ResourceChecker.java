@@ -50,6 +50,7 @@ public final class ResourceChecker {
         private Token resource;
         private boolean web;
         private Token end;
+        private Persistence.Declaration persistence;
 
         private Scope() {}
 
@@ -67,6 +68,7 @@ public final class ResourceChecker {
             var parser = new Parser(file, source, symbols, libraries);
             resource = parser.resource(pending);
             web = parser.web();
+            persistence = parser.persistence();
             end = parser.previousLineEnd();
             String expected = ResourceNames.stem(resource.text()) + ".jgl";
             if (named && !file.endsWith("/" + expected) && !file.equals(expected)) {
@@ -91,8 +93,40 @@ public final class ResourceChecker {
         }
         var routes = new LinkedHashMap<Route, Token>();
         var failures = new ArrayList<SourceError>();
-        var linked = scopes.stream()
-                .map(s -> s.symbols.link(s.resource, s.web, s.end, s.pending, routes, shapes, failures)).toList();
+        var declarations = new LinkedHashMap<String, Persistence.Declaration>();
+        for (var scope : scopes) {
+            if (scope.persistence == null) continue;
+            var declared = scope.persistence;
+            if (declarations.putIfAbsent(declared.name().text(), declared) != null) {
+                throw new SourceError(declared.name(), "JGL210", "Persistent resource already declared.");
+            }
+        }
+        var tables = new HashSet<String>();
+        for (var declared : declarations.values()) {
+            if (declared.model().table().startsWith("sqlite_")) {
+                throw new SourceError(declared.name(), "JGL210", "SQLite reserves table names starting with sqlite_.");
+            }
+            if (!tables.add(declared.model().table())) {
+                throw new SourceError(declared.name(), "JGL210", "Persistent resources must have distinct table names.");
+            }
+            for (var field : declared.fields()) {
+                if (field.reference() != null && !declarations.containsKey(field.reference().text())) {
+                    throw new SourceError(field.reference(), "JGL210", "Reference a persistent resource in this project.");
+                }
+            }
+        }
+        var linked = scopes.stream().map(s -> {
+            var scope = s.symbols.link(s.resource, s.web, s.end, s.pending, routes, shapes, failures);
+            if (s.persistence == null) return scope;
+            var endpoints = new ArrayList<>(scope.endpoints());
+            try {
+                endpoints.addAll(s.persistence.endpoints(routes));
+            } catch (SourceError collision) {
+                failures.add(collision);
+            }
+            return new Ast.Scope(scope.resource(), scope.web(), scope.end(), scope.imports(), scope.definitions(),
+                    List.copyOf(endpoints), s.persistence);
+        }).toList();
         failures.addAll(scopes.stream().flatMap(s -> s.symbols.unusedImports(failures).stream()).toList());
         SourceError.reject(failures, linked, shapes.values());
         return new Program(linked, shapes);

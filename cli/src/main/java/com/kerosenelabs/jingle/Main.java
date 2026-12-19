@@ -7,6 +7,7 @@ import com.kerosenelabs.jingle.dependencies.Dependencies;
 import com.kerosenelabs.jingle.lsp.LanguageServer;
 import com.kerosenelabs.jingle.mcp.McpServer;
 import com.kerosenelabs.jingle.project.Sources;
+import com.kerosenelabs.jingle.orm.SqliteStorage;
 import com.kerosenelabs.jingle.ui.WebUi;
 import io.kerosenelabs.arg.ArgumentParser;
 import io.kerosenelabs.arg.Arguments;
@@ -16,6 +17,7 @@ import io.kerosenelabs.arg.exception.UsageException;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.net.InetAddress;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -57,13 +59,19 @@ public final class Main {
                 .argument("PATH").flag("json", "Write structured diagnostics");
         register("analyze", "List symbols, references and effects, or trace a change", this::analyze)
                 .argument("PROJECT").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
+        register("db-init", "Create the initial SQLite schema", this::initializeDatabase)
+                .argument("PROJECT").option("database", "FILE", "SQLite file (default PROJECT/jingle.sqlite)");
         register("eval", "Evaluate one request (default GET)", this::evaluate)
                 .argument("PROJECT").argument("TARGET")
                 .option("method", "METHOD", "GET, POST, PUT, PATCH or DELETE")
-                .option("body", "JSON", "JSON request object");
-        register("run", "Serve local HTTPS (8443 by default, 0 for any free port)", this::serve)
-                .argument("PROJECT").option("port", "N", "Local HTTPS port")
-                .option("log-format", "FORMAT", "Request log on stderr: text (default) or json");
+                .option("body", "JSON", "JSON request object")
+                .option("database", "FILE", "SQLite file (default PROJECT/jingle.sqlite)");
+        register("run", "Serve HTTPS (8443 by default, 0 for any free port)", this::serve)
+                .argument("PROJECT").option("port", "N", "HTTPS port")
+                .option("log-format", "FORMAT", "Request log on stderr: text (default) or json")
+                .option("database", "FILE", "SQLite file (default PROJECT/jingle.sqlite)")
+                .option("host", "ADDRESS", "Bind address (default 127.0.0.1)")
+                .option("tls-keystore", "FILE", "PKCS#12 TLS identity using JINGLE_TLS_PASSWORD");
         register("lsp", "Serve diagnostics and semantic tools over stdio",
                 input -> exitCode = new LanguageServer(JSON).listen(System.in, System.out));
         register("--version", "Print the installed version",
@@ -212,6 +220,25 @@ public final class Main {
         throw new UsageException("Use positive line and column numbers.");
     }
 
+    private SqliteStorage sqlite(Arguments input, Program program) {
+        Path project = Path.of(input.argument("PROJECT"));
+        Path file = input.value("database").map(Path::of).orElseGet(() -> project.resolve("jingle.sqlite"));
+        return new SqliteStorage(file, program.models());
+    }
+
+    private void initializeDatabase(Arguments input) throws IOException {
+        sqlite(input, load(input)).initialize();
+        System.out.println("SQLite schema ready.");
+    }
+
+    private Program loadForExecution(Arguments input) throws IOException {
+        var program = load(input);
+        if (program.models().isEmpty()) return program;
+        var storage = sqlite(input, program);
+        storage.validateSchema();
+        return program.withStorage(storage);
+    }
+
     private void evaluate(Arguments input) throws IOException {
         Program.Method method;
         try {
@@ -220,7 +247,7 @@ public final class Main {
             throw new UsageException("Expected GET, POST, PUT, PATCH or DELETE.");
         }
         var request = new Program.Input(method, input.argument("TARGET"), input.value("body").orElse(null), "application/json");
-        var response = load(input).evaluate(request).response();
+        var response = loadForExecution(input).evaluate(request).response();
         System.out.println(JSON.writeValueAsString(response));
     }
 
@@ -234,13 +261,37 @@ public final class Main {
             case "json" -> ServerLog.Format.JSON;
             default -> throw new UsageException("Log format must be text or json.");
         };
-        var program = load(input);
+        String host = input.value("host").orElse("127.0.0.1");
+        if (!host.matches("[A-Za-z0-9.:_%\\[\\]-]{1,255}")) {
+            throw new IOException("Use an IP address or hostname for --host.");
+        }
+        InetAddress address;
+        try {
+            address = InetAddress.getByName(host);
+        } catch (java.net.UnknownHostException invalid) {
+            throw new IOException("Cannot resolve --host.", invalid);
+        }
+        var keystore = input.value("tls-keystore");
+        String sharedPassword = System.getenv("JINGLE_SHARED_PASSWORD");
+        if (!address.isLoopbackAddress() && (keystore.isEmpty() || sharedPassword == null)) {
+            throw new IOException("A non-loopback host requires --tls-keystore and JINGLE_SHARED_PASSWORD.");
+        }
+        var access = sharedPassword == null ? null : new SharedAccess(sharedPassword);
+        LocalTls tls = null;
+        if (keystore.isPresent()) {
+            String tlsPassword = System.getenv("JINGLE_TLS_PASSWORD");
+            if (tlsPassword == null || tlsPassword.isBlank()) {
+                throw new IOException("Set JINGLE_TLS_PASSWORD when using --tls-keystore.");
+            }
+            tls = LocalTls.fromPkcs12(Path.of(keystore.get()), tlsPassword);
+        }
+        var program = loadForExecution(input);
         Path project = Path.of(input.argument("PROJECT"));
         // Without a name in jingle.toml, use the directory name, also when the argument is a dot.
         String name = new Dependencies(project).projectName()
                 .orElseGet(() -> WebUi.nameOf(project.toAbsolutePath().normalize()));
         var console = new WebUi(program, name);
-        new LocalServer(program::evaluate, console, JSON, new ServerLog(System.err, format, JSON))
-                .serve(Integer.parseInt(port), System.out);
+        new LocalServer(program::evaluate, console, JSON, new ServerLog(System.err, format, JSON), access)
+                .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out);
     }
 }

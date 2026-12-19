@@ -1,0 +1,9 @@
+persistent resource Order
+    has customerId as UUID references Customer
+    has quantity as Integer
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to replace
+    allow public to delete

@@ -45,6 +45,7 @@ final class RequestBuilder {
         ObjectNode body = JSON.createObjectNode();
         for (var input : operation.inputs()) {
             String raw = values.getOrDefault(input.name(), "");
+            if (input.optional() && raw.isEmpty()) continue;
             try {
                 JsonNode value = value(input, raw);
                 String encoded = FormDecoder.encodeComponent(value.asText());

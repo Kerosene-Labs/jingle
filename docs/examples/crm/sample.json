@@ -1,0 +1,128 @@
+{
+  "companies": {
+    "northline": {
+      "name": "Northline Parts",
+      "industry": "Manufacturing",
+      "website": "https://northline.example",
+      "accountOwner": "Maya"
+    },
+    "harborwood": {
+      "name": "Harborwood Supply",
+      "industry": "Distribution",
+      "accountOwner": "Jordan"
+    },
+    "copperleaf": {
+      "name": "Copperleaf Studio",
+      "industry": "Design",
+      "accountOwner": "Maya"
+    }
+  },
+  "contacts": [
+    {
+      "company": "northline",
+      "name": "Nadia Ellis",
+      "email": "nadia@northline.example",
+      "jobTitle": "Operations Director",
+      "emailOptIn": true
+    },
+    {
+      "company": "northline",
+      "name": "Sam Okafor",
+      "email": "sam@northline.example",
+      "jobTitle": "Warehouse Manager"
+    },
+    {
+      "company": "harborwood",
+      "name": "Luis Moreno",
+      "email": "luis@harborwood.example",
+      "jobTitle": "Purchasing Lead"
+    },
+    {
+      "company": "copperleaf",
+      "name": "Avery Chen",
+      "email": "avery@copperleaf.example",
+      "jobTitle": "Studio Manager"
+    }
+  ],
+  "deals": {
+    "warehouse": {
+      "company": "northline",
+      "name": "Warehouse rollout",
+      "stage": "proposal",
+      "amountCents": 1250000,
+      "expectedCloseOn": "2027-01-29",
+      "nextStep": "Send a rollout plan for the second site."
+    },
+    "inventory": {
+      "company": "harborwood",
+      "name": "Inventory pilot",
+      "amountCents": 750000,
+      "expectedCloseOn": "2027-02-12",
+      "nextStep": "Confirm which warehouse will run the pilot."
+    },
+    "renewal": {
+      "company": "copperleaf",
+      "name": "Studio renewal",
+      "stage": "won",
+      "amountCents": 420000
+    },
+    "expansion": {
+      "company": "copperleaf",
+      "name": "Second studio expansion",
+      "stage": "negotiation",
+      "amountCents": 900000,
+      "expectedCloseOn": "2027-02-19",
+      "nextStep": "Review the revised scope with Avery."
+    },
+    "legacy": {
+      "company": "harborwood",
+      "name": "Legacy import",
+      "stage": "lost",
+      "amountCents": 280000
+    }
+  },
+  "activities": [
+    {
+      "deal": "warehouse",
+      "kind": "meeting",
+      "summary": "Mapped receiving and returns with Nadia and Sam.",
+      "recordedOn": "2026-12-02",
+      "complete": true
+    },
+    {
+      "deal": "warehouse",
+      "kind": "task",
+      "summary": "Send the second-site rollout plan.",
+      "recordedOn": "2026-12-18",
+      "followUpOn": "2027-01-04"
+    },
+    {
+      "deal": "inventory",
+      "kind": "call",
+      "summary": "Confirm the pilot warehouse with Luis.",
+      "recordedOn": "2026-12-18",
+      "followUpOn": "2027-01-06"
+    },
+    {
+      "deal": "renewal",
+      "kind": "email",
+      "summary": "Logged signed renewal and confirmed the start date.",
+      "recordedOn": "2026-12-04",
+      "complete": true
+    },
+    {
+      "deal": "expansion",
+      "kind": "meeting",
+      "summary": "Review revised scope with Avery.",
+      "recordedOn": "2026-12-18",
+      "followUpOn": "2027-01-08"
+    },
+    {
+      "deal": "legacy",
+      "kind": "note",
+      "summary": "Closed after the customer decided to keep the legacy workflow.",
+      "recordedOn": "2026-12-03",
+      "complete": true
+    }
+  ]
+}

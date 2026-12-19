@@ -6,6 +6,7 @@ import com.kerosenelabs.jingle.Lexer.Token;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Immutable source facts projected from the checked tree, without request data or literal values. */
@@ -19,8 +20,8 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
     }
 
     public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL, ITERATOR, PAYLOAD }
-    public enum Relation { READ, APPEND, CALL, RETURNS, FIELD, PLACEHOLDER, IMPORT }
-    public enum Effect { READ_PATH, READ_QUERY, READ_BODY, RESPOND, JAVA }
+    public enum Relation { READ, APPEND, CALL, RETURNS, FIELD, PLACEHOLDER, IMPORT, REFERENCES }
+    public enum Effect { READ_PATH, READ_QUERY, READ_BODY, RESPOND, JAVA, READ_STORAGE, WRITE_STORAGE }
 
     /** Zero-based UTF-16 position. End positions are exclusive. */
     public record Position(int line, int character) implements Comparable<Position> {
@@ -103,7 +104,11 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
     static SemanticModel linked(List<Scope> scopes, Iterable<Shape> shapes) {
         var index = new Index();
         for (var shape : shapes) index.shape(shape);
-        for (var scope : scopes) index.scope(scope);
+        var resources = new java.util.HashMap<String, Token>();
+        for (var scope : scopes) {
+            if (scope.persistence() != null) resources.put(scope.resource().text(), scope.resource());
+        }
+        for (var scope : scopes) index.scope(scope, resources);
         var order = Comparator.comparing(Span::file).thenComparing(Span::start);
         index.symbols.sort(Comparator.comparing(Symbol::at, order));
         index.references.sort(Comparator.comparing(Reference::at, order));
@@ -143,11 +148,21 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
         }
 
-        void scope(Scope scope) {
+        void scope(Scope scope, Map<String, Token> resources) {
             Span owner = null;
             if (scope.resource() != null) {
                 owner = at(scope.resource());
                 declare(scope.resource(), Kind.RESOURCE, scope.resource().text(), scope.end(), null, null);
+            }
+            if (scope.persistence() != null) {
+                for (var field : scope.persistence().fields()) {
+                    declare(field.name(), Kind.FIELD, field.type().text(), field.type(), owner, null);
+                    if (field.reference() != null) {
+                        Token target = resources.get(field.reference().text());
+                        if (target != null) references.add(new Reference(at(field.name()), at(field.reference()),
+                                at(target), Relation.REFERENCES));
+                    }
+                }
             }
             for (var linked : scope.imports()) {
                 references.add(new Reference(owner, at(linked.name()), at(linked.declaration()), Relation.IMPORT));
@@ -171,6 +186,10 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         private void endpoint(Endpoint endpoint, Span owner) {
             var origin = at(endpoint.origin());
             var effects = new ArrayList<Effect>();
+            if (endpoint.storage() != null) effects.add(switch (endpoint.storage()) {
+                case FIND, LIST -> Effect.READ_STORAGE;
+                case CREATE, REPLACE, DELETE -> Effect.WRITE_STORAGE;
+            });
             for (var input : endpoint.inputs()) {
                 var effect = switch (input.source()) {
                     case PATH -> Effect.READ_PATH;
@@ -178,6 +197,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                     case BODY -> Effect.READ_BODY;
                 };
                 if (!effects.contains(effect)) effects.add(effect);
+                if (endpoint.storage() != null) continue;
                 var inputAt = at(input.name());
                 symbols.add(new Symbol(input.name().text(), Kind.INPUT, input.type().spelling(), inputAt, inputAt,
                         origin, until(input.name(), endpoint.boundary()), List.of(effect)));
@@ -194,7 +214,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             if (result != null) {
                 references.add(new Reference(origin, at(result), at(endpoint.responseType().name()), Relation.RETURNS));
             }
-            block(origin, endpoint.block(), endpoint.responseType());
+            if (endpoint.block() != null) block(origin, endpoint.block(), endpoint.responseType());
         }
 
         private void statements(Span owner, List<Statement> statements, Token boundary) {

@@ -20,7 +20,7 @@ The [v0.7.0 release](https://github.com/Kerosene-Labs/kindling/tree/v0.7.0) at `
 
 ## Server contract
 
-[PR #20](https://github.com/Kerosene-Labs/kindling/pull/20) introduced `serve(SSLServerSocket)` in [0.5.0](https://github.com/Kerosene-Labs/kindling/tree/v0.5.0). Jingle creates the listener with an isolated TLS context on IPv4 loopback. Closing the listener stops acceptance without waiting for active workers. The CLI starts one Kindling singleton in its own JVM.
+[PR #20](https://github.com/Kerosene-Labs/kindling/pull/20) introduced `serve(SSLServerSocket)` in [0.5.0](https://github.com/Kerosene-Labs/kindling/tree/v0.5.0). Jingle creates the listener with an isolated TLS context. The default is IPv4 loopback. [Shared deployment](deployment.md) configures a different bind address on the caller-owned socket. Closing the listener stops acceptance without waiting for active workers. The CLI starts one Kindling singleton in its own JVM.
 
 [PR #21](https://github.com/Kerosene-Labs/kindling/pull/21) fixed query handling in 0.5.1. Empty and bare parameters reach the handler, additional `=` and `?` characters remain in values and malformed percent escapes in the query produce a 400 before dispatch. Kindling’s convenience map keeps the last value for a key.
 
@@ -28,7 +28,7 @@ The [v0.7.0 release](https://github.com/Kerosene-Labs/kindling/tree/v0.7.0) at `
 
 Jingle uses the original target from `getResource()` so it can reject duplicates, distinguish `?visits` from `?visits=` and enforce [its own binding rules](reference.md#request-handling).
 
-[HttpsIT](../cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java) starts the packaged application on an ephemeral port, trusts only the printed certificate, compares HTTP results with in-memory evaluation and checks cleanup. [CliIT](../cli/src/test/java/com/kerosenelabs/jingle/CliIT.java) exercises startup failure on an occupied port. The local server binds to loopback. Keep it there and use sample data. It lacks user authentication, request deadlines, a bounded worker pool and graceful drain.
+[HttpsIT](../cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java) starts the packaged application on an ephemeral port, trusts only the printed certificate, compares HTTP results with in-memory evaluation and checks cleanup. [CliIT](../cli/src/test/java/com/kerosenelabs/jingle/CliIT.java) exercises startup failure on an occupied port. The default local server binds to loopback. Shared mode checks a deployment credential before dispatch. Role policies, bounded workers, and graceful drain remain open.
 
 | Source | Consequence for Jingle |
 | --- | --- |
@@ -45,7 +45,7 @@ Jingle uses the original target from `getResource()` so it can reject duplicates
 
 **K1 — transport prerequisites.** Maintain changes in Kindling with its own tests and release pin. Update the CLI POM, source links and recorded checksum together after each upstream release.
 
-Delivered in 0.7.0: byte-counted bodies with strict UTF-8, bounded heads and bodies, malformed framing refused before dispatch, PATCH, 201, 204, 405, 409, 411, 413, 415, 431, 501 and 505, and a 10-second read deadline that answers 408. Delivered in 0.8.0: 301, 302, 303, 307 and 308, the CSS and JavaScript types and the declared encoding of text. Open: a concurrency limit, an explicit bind address overload, readiness, drain and a worker timeout, and the 401, 502, 503 and 504 statuses, which no Jingle route uses yet.
+Delivered in 0.7.0: byte-counted bodies with strict UTF-8, bounded heads and bodies, malformed framing refused before dispatch, PATCH, 201, 204, 405, 409, 411, 413, 415, 431, 501 and 505, and a 10-second read deadline that answers 408. Delivered in 0.8.0: 301, 302, 303, 307 and 308, the CSS and JavaScript types and the declared encoding of text. Open: a concurrency limit, an explicit bind address overload, readiness, drain and a worker timeout, and the upstream error mapping for 502 and 504 when outbound clients land.
 
 - Read bounded bytes through one buffered stream, parse the head, normalize header names, reject ambiguous framing, read the exact body length across short reads, then decode strict UTF-8 for JSON. Set finite handshake/read deadlines, a concurrency limit, 16 KiB head and 1 MiB body defaults. Explicitly close after one response. Reject unsupported transfer encodings and require a length for writes. Document the HTTP subset.
 - Handle malformed input before dispatch without logging payloads. Add 401, 403, 405, 408, 409, 411, 413, 415, 431, 501, 502, 503 and 504 with wire tests. Support Allow, WWW-Authenticate and Location. Verify the existing HTML content type. Reject line breaks in emitted headers. No body or Content-Length on 204. Report these failures through `ErrorHandler`.

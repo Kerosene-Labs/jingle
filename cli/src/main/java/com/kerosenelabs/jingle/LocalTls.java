@@ -3,17 +3,48 @@ package com.kerosenelabs.jingle;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.cert.X509Certificate;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-/** Ephemeral development identity. No system trust store or JVM properties are modified. */
+/** TLS identity for a caller-owned listener. The PEM path is present for the development certificate. */
 record LocalTls(SSLContext context, Path certificate) {
-    static LocalTls create() throws IOException, GeneralSecurityException, InterruptedException {
+    static LocalTls fromPkcs12(Path keys, String secret) throws IOException {
+        char[] password = secret.toCharArray();
+        try {
+            var store = KeyStore.getInstance("PKCS12");
+            try (var bytes = Files.newInputStream(keys)) {
+                store.load(bytes, password);
+            }
+            String identity = null;
+            for (var aliases = store.aliases(); aliases.hasMoreElements();) {
+                String alias = aliases.nextElement();
+                if (!store.entryInstanceOf(alias, KeyStore.PrivateKeyEntry.class)) continue;
+                if (identity != null) throw new IOException("Expected one private key in the TLS keystore.");
+                identity = alias;
+            }
+            if (identity == null) throw new IOException("Expected one private key in the TLS keystore.");
+            for (var certificate : store.getCertificateChain(identity)) {
+                if (certificate instanceof X509Certificate x509) x509.checkValidity();
+            }
+            return new LocalTls(context(store, password), null);
+        } catch (IOException | GeneralSecurityException failure) {
+            throw new IOException("Cannot load the PKCS#12 TLS keystore. Check its password, private key and certificate chain.",
+                    failure);
+        } finally {
+            Arrays.fill(password, '\0');
+        }
+    }
+
+    static LocalTls create(InetAddress loopback) throws IOException, GeneralSecurityException, InterruptedException {
+        if (!loopback.isLoopbackAddress()) throw new IOException("The development certificate requires loopback.");
         Path directory = Files.createTempDirectory("jingle-");
         Path keys = directory.resolve("local.p12");
         Path certificate = directory.resolve("localhost.pem");
@@ -24,7 +55,7 @@ record LocalTls(SSLContext context, Path certificate) {
         var tool = Path.of(System.getProperty("java.home"), "bin", "keytool");
         var generate = new ProcessBuilder(tool.toString(), "-genkeypair", "-alias", "jingle",
                 "-storetype", "PKCS12", "-keystore", keys.toString(), "-storepass:env", "JINGLE_TLS_PASSWORD",
-                "-keyalg", "EC", "-dname", "CN=localhost", "-ext", "SAN=ip:127.0.0.1,dns:localhost",
+                "-keyalg", "EC", "-dname", "CN=localhost", "-ext", "SAN=ip:" + loopback.getHostAddress() + ",dns:localhost",
                 "-validity", "1", "-noprompt");
         generate.environment().put("JINGLE_TLS_PASSWORD", password);
         var process = generate.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
@@ -39,12 +70,16 @@ record LocalTls(SSLContext context, Path certificate) {
         }
         var store = KeyStore.getInstance(keys.toFile(), password.toCharArray());
         Files.delete(keys);
-        var managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        managers.init(store, password.toCharArray());
-        SSLContext context = SSLContext.getInstance("TLS");
-        context.init(managers.getKeyManagers(), null, null);
+        SSLContext context = context(store, password.toCharArray());
         var encoded = Base64.getMimeEncoder(64, new byte[]{'\n'}).encodeToString(store.getCertificate("jingle").getEncoded());
         Files.writeString(certificate, "-----BEGIN CERTIFICATE-----\n" + encoded + "\n-----END CERTIFICATE-----\n");
         return new LocalTls(context, certificate);
+    }
+    private static SSLContext context(KeyStore store, char[] password) throws GeneralSecurityException {
+        var managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        managers.init(store, password);
+        var context = SSLContext.getInstance("TLS");
+        context.init(managers.getKeyManagers(), null, null);
+        return context;
     }
 }

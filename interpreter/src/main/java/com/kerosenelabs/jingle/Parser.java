@@ -25,6 +25,7 @@ final class Parser {
     private int position;
     private String resource;
     private boolean web;
+    private Persistence.Declaration persistence;
     private boolean usesJava;
     private Program.Method method;
 
@@ -74,7 +75,7 @@ final class Parser {
         ahead.blankLines();
         while (ahead.atImport()) ahead.skipLine();
         String first = ahead.current().text();
-        return first.equals("resource") || first.equals("web");
+        return first.equals("resource") || first.equals("web") || first.equals("persistent");
     }
 
     /** An import from another Jingle file. A Java import is a declaration. */
@@ -103,6 +104,7 @@ final class Parser {
 
     Token resource(List<Parser> endpoints) {
         imports();
+        boolean stored = take("persistent");
         web = take("web");
         expect("resource");
         Token name = current();
@@ -111,13 +113,110 @@ final class Parser {
         resource = name.text();
         endLine();
         open();
+        if (stored) persistence = persistentModel(name);
         int start = endpoints.size();
         declarations(endpoints);
-        if (start == endpoints.size()) throw syntax("Declare an endpoint in the resource definition.");
+        if (!stored && start == endpoints.size()) throw syntax("Declare an endpoint in the resource definition.");
         close();
         rejectImport(LATE_IMPORT);
         if (!at(Kind.EOF)) throw syntax("Expected one resource per definition.");
         return name;
+    }
+
+    Persistence.Declaration persistence() { return persistence; }
+
+    private Persistence.Declaration persistentModel(Token resourceName) {
+        var columns = new LinkedHashMap<String, Persistence.Field>();
+        var sqlNames = new HashSet<String>();
+        while (take("has")) {
+            Token name = newName(Map.of());
+            if (!sqlNames.add(name.text().toLowerCase(java.util.Locale.ROOT))) {
+                throw new SourceError(name, "JGL210", "SQLite column names must be unique ignoring case.");
+            }
+            expect("as");
+            Token typeAt = current();
+            Storage.Type type = switch (typeAt.text()) {
+                case "Text" -> Storage.Type.TEXT;
+                case "Integer" -> Storage.Type.INTEGER;
+                case "Boolean" -> Storage.Type.BOOLEAN;
+                case "UUID" -> Storage.Type.UUID;
+                default -> throw new SourceError(typeAt, "JGL210", "Use Text, Integer, Boolean or UUID for a stored field.");
+            };
+            position++;
+            if (name.text().equals("id")) {
+                if (type != Storage.Type.UUID) throw new SourceError(typeAt, "JGL210", "The generated id is a UUID.");
+                expect("automatically");
+                expect("generated");
+                endLine();
+                continue;
+            }
+            if (name.text().equalsIgnoreCase("id")) {
+                throw new SourceError(name, "JGL210", "Use lowercase id for the generated primary key.");
+            }
+            boolean optional = take("optional");
+            if (!optional) take("required");
+            boolean unique = take("unique");
+            Token reference = null;
+            if (take("references")) {
+                if (type != Storage.Type.UUID) throw new SourceError(typeAt, "JGL210", "A reference field must be a UUID.");
+                reference = newName(Map.of());
+            }
+            Object defaultValue = null;
+            if (take("default")) {
+                Token value = current();
+                defaultValue = switch (type) {
+                    case TEXT -> string();
+                    case INTEGER -> {
+                        try {
+                            if (!at(Kind.INTEGER)) throw new NumberFormatException();
+                            position++;
+                            yield Long.parseLong(value.text());
+                        } catch (NumberFormatException invalid) {
+                            throw new SourceError(value, "JGL210", "Use a signed 64-bit integer default.");
+                        }
+                    }
+                    case BOOLEAN -> {
+                        if (!take("true") && !take("false")) throw syntax("Use true or false for a Boolean default.");
+                        yield Boolean.valueOf(value.text());
+                    }
+                    case UUID -> throw new SourceError(value, "JGL210", "UUID fields cannot have defaults.");
+                };
+            }
+            if (columns.size() == 32) {
+                throw new SourceError(name, "JGL210", "A persistent resource can have up to 32 stored fields plus id.");
+            }
+            if (defaultValue instanceof String text && (text.length() > Persistence.MAX_TEXT_FIELD
+                    || (!optional && text.isBlank()))) {
+                throw new SourceError(name, "JGL210", "Use a valid Text value as the default.");
+            }
+            columns.put(name.text(), new Persistence.Field(name, typeAt, reference,
+                    new Storage.Column(name.text(), type, optional, unique, defaultValue,
+                            reference == null ? null : reference.text())));
+            endLine();
+        }
+
+        var operations = new LinkedHashMap<Storage.Operation, Token>();
+        while (take("allow")) {
+            expect("public");
+            expect("to");
+            Token action = current();
+            Storage.Operation operation;
+            try {
+                operation = Storage.Operation.valueOf(action.text().toUpperCase(java.util.Locale.ROOT));
+                if (!action.text().equals(operation.name().toLowerCase(java.util.Locale.ROOT))) {
+                    throw new IllegalArgumentException();
+                }
+            } catch (IllegalArgumentException invalid) {
+                throw new SourceError(action, "JGL210", "Expected create, find, list, replace or delete.");
+            }
+            position++;
+            if (operations.putIfAbsent(operation, action) != null) {
+                throw new SourceError(action, "JGL210", "This operation already has an access rule.");
+            }
+            endLine();
+        }
+        return new Persistence.Declaration(resourceName, web, List.copyOf(columns.values()),
+                java.util.Collections.unmodifiableMap(operations));
     }
 
     boolean web() {

@@ -1,0 +1,13 @@
+persistent web resource Activity
+    has dealId as UUID references Deal
+    has kind as Text
+    has summary as Text
+    has recordedOn as Text
+    has followUpOn as Text optional
+    has complete as Boolean default false
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to replace
+    allow public to delete

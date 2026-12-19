@@ -70,8 +70,17 @@ literalChar = letter | digit | "-" | "_" ;
 
 (* A resource project has a separate scope per resource. Helper files contain
    only shared, function and Java import declarations. Type files define one response shape. *)
-resourceFile = { jingleImport }, [ "web" ], "resource", name, line, indent,
-               { shared | function | javaImport | resourceGet }, dedent ;
+resourceFile = { jingleImport }, (resource | persistentResource) ;
+resource = [ "web" ], "resource", name, line, indent, { resourceMember }, dedent ;
+persistentResource = "persistent", [ "web" ], "resource", name, line, indent,
+                     { storedField }, { storageAccess }, { resourceMember }, dedent ;
+resourceMember = shared | function | javaImport | resourceGet ;
+storedField = "has", name, "as", storedType, [ "required" | "optional" ], [ "unique" ],
+              [ "references", name ], [ "default", storedLiteral ], line
+            | "has", "id", "as", "UUID", "automatically", "generated", line ;
+storedType = scalar | "UUID" ;
+storedLiteral = string | integer | "true" | "false" ;
+storageAccess = "allow", "public", "to", ("create" | "find" | "list" | "replace" | "delete"), line ;
 resourceGet  = "endpoint", method, string, [ "returns", name ], line, indent,
                "allow", "public", line, { input }, block, dedent ;
 typeFile     = "type", name, line, indent, typeField, { typeField }, dedent ;

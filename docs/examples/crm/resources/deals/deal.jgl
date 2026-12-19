@@ -1,0 +1,13 @@
+persistent web resource Deal
+    has companyId as UUID references Company
+    has name as Text
+    has stage as Text default "qualified"
+    has amountCents as Integer
+    has expectedCloseOn as Text optional
+    has nextStep as Text optional
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to replace
+    allow public to delete

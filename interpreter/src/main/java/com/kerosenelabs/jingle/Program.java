@@ -53,13 +53,39 @@ public final class Program {
 
     final Ast tree;
     private final List<Endpoint> endpoints;
+    private final Map<Endpoint, Storage.Model> storedEndpoints;
+    private final List<Storage.Model> models;
+    private final Storage storage;
     private volatile Map<Token, Object> constants;
 
     Program(List<Scope> scopes, Map<String, Shape> shapes) {
-        tree = new Ast(List.copyOf(scopes), Collections.unmodifiableMap(new LinkedHashMap<>(shapes)));
-        endpoints = scopes.stream().flatMap(s -> s.endpoints().stream()).toList();
+        this(new Ast(List.copyOf(scopes), Collections.unmodifiableMap(new LinkedHashMap<>(shapes))), null);
+    }
+
+    private Program(Ast tree, Storage storage) {
+        this.tree = tree;
+        this.storage = storage;
+        endpoints = tree.scopes().stream().flatMap(s -> s.endpoints().stream()).toList();
+        var models = new ArrayList<Storage.Model>();
+        var mappings = new java.util.IdentityHashMap<Endpoint, Storage.Model>();
+        for (var scope : tree.scopes()) {
+            if (scope.persistence() == null) continue;
+            var model = scope.persistence().model();
+            models.add(model);
+            for (var endpoint : scope.endpoints()) {
+                if (endpoint.storage() != null) mappings.put(endpoint, model);
+            }
+        }
+        this.models = List.copyOf(models);
+        storedEndpoints = Collections.unmodifiableMap(mappings);
         // Check shared expansion with text lengths in place of generated strings.
         constants(true);
+    }
+
+    public List<Storage.Model> models() { return models; }
+
+    public Program withStorage(Storage storage) {
+        return new Program(tree, java.util.Objects.requireNonNull(storage));
     }
 
     public static Program parse(String source) {
@@ -137,7 +163,7 @@ public final class Program {
                     }
                     if (input.method() == Method.GET) throw new Request.BadInput("unexpected_body");
                 }
-                return new Outcome(matched, null, execute(endpoint, captures, request.query(), input.body()));
+                return execute(endpoint, captures, request.query(), input.body());
             }
             if (!allowed.isEmpty()) {
                 var error = failed(null, 405, new Failure("method_not_allowed", null));
@@ -164,19 +190,41 @@ public final class Program {
         return new Outcome(endpoint, failure, new Response(status, body));
     }
 
-    private Response execute(Endpoint endpoint, Map<String, String> captures, Map<String, String> query, String body) {
+    private Outcome execute(Endpoint endpoint, Map<String, String> captures, Map<String, String> query, String body) {
         var locals = JsonBody.bind(endpoint.inputs(), body);
         int queryCount = 0;
         for (Binding binding : endpoint.inputs()) {
             String name = binding.name().text();
             if (binding.source() == Source.BODY) continue;
             boolean fromQuery = binding.source() == Source.QUERY;
+            String value = (fromQuery ? query : captures).get(name);
+            if (binding.optional() && value == null) continue;
             if (fromQuery) queryCount++;
-            locals.put(name, Request.convert((Scalar) binding.type(), name, (fromQuery ? query : captures).get(name)));
+            locals.put(name, Request.convert((Scalar) binding.type(), name, value));
         }
         if (queryCount != query.size()) throw new Request.BadInput("unknown_query");
+        if (endpoint.storage() != null) return stored(endpoint, locals);
         if (constants == null) initializeConstants();
-        return new Evaluation(constants, false).execute(endpoint.block(), locals);
+        return new Outcome(endpoint.name(), null, new Evaluation(constants, false).execute(endpoint.block(), locals));
+    }
+
+    private Outcome stored(Endpoint endpoint, Map<String, Object> locals) {
+        var call = Persistence.bind(storedEndpoints.get(endpoint), endpoint.storage(), locals);
+        if (storage == null) return failed(endpoint.name(), 503, new Failure("storage_unavailable", null));
+        return switch (storage.execute(call)) {
+            case Storage.Result.Row row -> new Outcome(endpoint.name(), null,
+                    new Response(call.operation() == Storage.Operation.CREATE ? 201 : 200, row.fields()));
+            case Storage.Result.Page page -> new Outcome(endpoint.name(), null,
+                    new Response(200, page.next() == null ? Map.of("items", page.items())
+                            : Map.of("items", page.items(), "next", page.next())));
+            case Storage.Result.Status status -> switch (status) {
+                case DELETED -> new Outcome(endpoint.name(), null, new Response(204, Map.of()));
+                case MISSING -> failed(endpoint.name(), 404, new Failure("not_found", null));
+                case CONFLICT -> failed(endpoint.name(), 409, new Failure("storage_conflict", null));
+                case UNAVAILABLE -> failed(endpoint.name(), 503, new Failure("storage_unavailable", null));
+                case FAILED -> failed(endpoint.name(), 500, new Failure("storage_failure", null));
+            };
+        };
     }
 
     private synchronized void initializeConstants() {

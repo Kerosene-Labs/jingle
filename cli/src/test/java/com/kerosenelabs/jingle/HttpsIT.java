@@ -31,6 +31,129 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class HttpsIT {
     @Test
+    void gatesSharedCrmApiAndConsoleBeforeWriting(@TempDir Path directory) throws Exception {
+        Path store = directory.resolve("server.p12");
+        Path certificate = directory.resolve("server.pem");
+        String tlsPassword = java.util.UUID.randomUUID().toString();
+        String sharedPassword = java.util.UUID.randomUUID().toString();
+        keytool(tlsPassword, "-genkeypair", "-alias", "shared", "-keyalg", "EC",
+                "-dname", "CN=localhost", "-ext", "SAN=ip:127.0.0.1,dns:localhost",
+                "-validity", "1", "-keystore", store.toString(), "-storetype", "PKCS12");
+        keytool(tlsPassword, "-exportcert", "-rfc", "-alias", "shared", "-keystore", store.toString(),
+                "-file", certificate.toString());
+
+        String project = CliIT.EXAMPLES.resolve("crm").toString();
+        String database = directory.resolve("crm.sqlite").toString();
+        var initialization = CliIT.command("db-init", project, "--database", database)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        try {
+            assertTrue(initialization.waitFor(10, TimeUnit.SECONDS));
+            assertEquals(0, initialization.exitValue());
+        } finally {
+            initialization.destroyForcibly();
+        }
+
+        var log = directory.resolve("startup");
+        var events = directory.resolve("events");
+        var command = CliIT.command("run", project, "--host", "0.0.0.0", "--port", "0",
+                "--database", database, "--tls-keystore", store.toString(), "--log-format", "json")
+                .redirectOutput(log.toFile()).redirectError(events.toFile());
+        command.environment().put("JINGLE_TLS_PASSWORD", tlsPassword);
+        command.environment().put("JINGLE_SHARED_PASSWORD", sharedPassword);
+        var server = command.start();
+        String authorization = "Basic " + java.util.Base64.getEncoder()
+                .encodeToString(("jingle:" + sharedPassword).getBytes(StandardCharsets.US_ASCII));
+
+        try {
+            awaitReady(server, log);
+            String startup = Files.readAllLines(log).getFirst();
+            assertTrue(startup.startsWith("Listening on https://0.0.0.0:"), startup);
+            int port = URI.create(startup.substring("Listening on ".length())).getPort();
+            String origin = "https://127.0.0.1:" + port;
+            try (var client = clientTrusting(certificate)) {
+                for (String path : List.of("/", "/web", "/web/_assets/styles.css", "/api/companies")) {
+                    var denied = client.send(HttpRequest.newBuilder(URI.create(origin + path)).GET().build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertEquals(401, denied.statusCode(), path);
+                    assertEquals(SharedAccess.CHALLENGE, denied.headers().firstValue("WWW-Authenticate").orElseThrow());
+                    assertEquals("no-store", denied.headers().firstValue("Cache-Control").orElseThrow());
+                    assertEquals("authentication_required", CliIT.JSON.readTree(denied.body()).path("code").asText());
+                }
+
+                var api = URI.create(origin + "/api/companies");
+                String body = """
+                        {"code":"test","name":"Test Company","accountOwner":"Maya"}
+                        """;
+                var missingAuth = client.send(HttpRequest.newBuilder(api).header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(401, missingAuth.statusCode());
+                var wrongAuth = client.send(HttpRequest.newBuilder(api).header("Authorization", "Basic invalid!")
+                        .GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(401, wrongAuth.statusCode());
+
+                var crossSite = client.send(HttpRequest.newBuilder(api).header("Authorization", authorization)
+                        .header("Content-Type", "application/json").header("Sec-Fetch-Site", "cross-site")
+                        .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(403, crossSite.statusCode());
+
+                var noMediaType = client.send(HttpRequest.newBuilder(api).header("Authorization", authorization)
+                        .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(415, noMediaType.statusCode());
+
+                var list = HttpRequest.newBuilder(api).header("Authorization", authorization).GET().build();
+                assertEquals(0, CliIT.JSON.readTree(client.send(list, HttpResponse.BodyHandlers.ofString()).body())
+                        .path("items").size());
+
+                var form = URI.create(origin + "/web/companies/add-company");
+                String formData = "in.code=test&in.name=Test+Company&in.accountOwner=Maya";
+                var refused = client.send(HttpRequest.newBuilder(form).header("Authorization", authorization)
+                        .header("Origin", "https://other.example")
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(formData)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(403, refused.statusCode());
+                var noOrigin = client.send(HttpRequest.newBuilder(form).header("Authorization", authorization)
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(formData)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(403, noOrigin.statusCode());
+
+                var created = client.send(HttpRequest.newBuilder(form).header("Authorization", authorization)
+                        .header("Origin", origin).header("Sec-Fetch-Site", "same-origin")
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(formData)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(201, created.statusCode(), created.body());
+                assertEquals("no-store", created.headers().firstValue("Cache-Control").orElseThrow());
+                var result = client.send(list, HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, result.statusCode());
+                var rows = CliIT.JSON.readTree(result.body()).path("items");
+                assertEquals(1, rows.size());
+                assertEquals("Test Company", rows.get(0).path("name").asText());
+            }
+        } finally {
+            server.destroy();
+            if (!server.waitFor(5, TimeUnit.SECONDS)) server.destroyForcibly().waitFor();
+        }
+        String logs = Files.readString(log) + Files.readString(events);
+        for (String secret : List.of(sharedPassword, tlsPassword, authorization)) {
+            assertFalse(logs.contains(secret), "credentials reached the server log");
+        }
+    }
+
+    private static void keytool(String password, String... arguments) throws Exception {
+        var args = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+                "-storepass:env", "JINGLE_TEST_KEYSTORE_PASSWORD", "-noprompt"));
+        args.addAll(List.of(arguments));
+        var builder = new ProcessBuilder(args).redirectErrorStream(true);
+        builder.environment().put("JINGLE_TEST_KEYSTORE_PASSWORD", password);
+        var process = builder.start();
+        try {
+            assertTrue(process.waitFor(10, TimeUnit.SECONDS), "keytool timed out");
+            assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    @Test
     void dispatchesWritesAndRejectsInvalidBodiesOverTls(@TempDir Path directory) throws Exception {
         String source = CliIT.EXAMPLES.resolve("store").toString();
         Path log = directory.resolve("server.log");
@@ -336,7 +459,7 @@ class HttpsIT {
 
     static void awaitReady(Process process, Path log) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (!Files.readString(log).contains("Listening on https://127.0.0.1:")) {
+        while (!Files.readString(log).contains("Listening on https://")) {
             assertTrue(process.isAlive(), "server stopped before readiness");
             assertTrue(System.nanoTime() < deadline, "server readiness timed out");
             Thread.sleep(25);

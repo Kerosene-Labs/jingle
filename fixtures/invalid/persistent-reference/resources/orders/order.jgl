@@ -1,0 +1,3 @@
+persistent resource Order
+    has customerId as UUID references Customer
+    allow public to create

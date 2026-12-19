@@ -9,9 +9,11 @@ import com.kerosenelabs.jingle.Ast.*;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Decode only declared fields. The checked type bounds recursion and no input is coerced. */
@@ -27,19 +29,22 @@ final class JsonBody {
     }
 
     static Map<String, Object> bind(List<Binding> inputs, String body) {
+        var fields = new LinkedHashMap<String, Type>();
+        var optional = new java.util.HashSet<String>();
+        for (var input : inputs) {
+            if (input.source() != Source.BODY) continue;
+            fields.put(input.name().text(), input.type());
+            if (input.optional()) optional.add(input.name().text());
+        }
         if (body == null || body.isEmpty()) {
-            for (var input : inputs) {
-                if (input.source() == Source.BODY) throw new Request.BadInput("missing_input", input.name().text());
+            for (String name : fields.keySet()) {
+                if (!optional.contains(name)) throw new Request.BadInput("missing_input", name);
             }
             return new HashMap<>();
         }
-        var fields = new LinkedHashMap<String, Type>();
-        for (var input : inputs) {
-            if (input.source() == Source.BODY) fields.put(input.name().text(), input.type());
-        }
         try (var parser = FACTORY.createParser(body)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) throw new Request.BadInput("invalid_body");
-            var locals = new JsonBody().object(parser, fields, null);
+            var locals = new JsonBody().object(parser, fields, null, optional);
             if (parser.nextToken() != null) throw new Request.BadInput("invalid_body");
             return locals;
         } catch (IOException invalid) {
@@ -47,7 +52,7 @@ final class JsonBody {
         }
     }
 
-    private Map<String, Object> object(JsonParser parser, Map<String, Type> fields, String owner) throws IOException {
+    private Map<String, Object> object(JsonParser parser, Map<String, Type> fields, String owner, Set<String> optional) throws IOException {
         var result = new LinkedHashMap<String, Object>();
         while (parser.nextToken() != JsonToken.END_OBJECT) {
             if (!parser.hasToken(JsonToken.FIELD_NAME)) throw new Request.BadInput("invalid_body");
@@ -58,7 +63,7 @@ final class JsonBody {
             result.put(key, value(parser, type, owner == null ? key : owner));
         }
         for (String key : fields.keySet()) {
-            if (!result.containsKey(key)) throw new Request.BadInput("missing_input", owner == null ? key : owner);
+            if (!result.containsKey(key) && !optional.contains(key)) throw new Request.BadInput("missing_input", owner == null ? key : owner);
         }
         return result;
     }
@@ -73,7 +78,7 @@ final class JsonBody {
         } else if (type == Scalar.BOOLEAN && parser.currentToken() != null && parser.currentToken().isBoolean()) {
             return parser.getBooleanValue();
         } else if (type instanceof ObjectType object && parser.hasToken(JsonToken.START_OBJECT)) {
-            return object(parser, object.fields(), field);
+            return object(parser, object.fields(), field, Set.of());
         } else if (type instanceof ListType list && parser.hasToken(JsonToken.START_ARRAY)) {
             var items = new ArrayList<>();
             while (parser.nextToken() != JsonToken.END_ARRAY) items.add(value(parser, list.element(), field));

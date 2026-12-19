@@ -17,7 +17,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.net.BindException;
 import java.net.InetAddress;
-import java.security.GeneralSecurityException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -25,13 +24,14 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
-/** One Kindling dispatcher for the whole program, restricted to IPv4 loopback. */
+/** One Kindling dispatcher for the whole program. */
 final class LocalServer extends RequestHandler {
     static final String REQUEST_ID = "X-Request-Id";
     private final Function<Program.Input, Program.Outcome> service;
     private final WebUi webUi;
     private final ObjectMapper json;
     private final ServerLog log;
+    private final SharedAccess access;
     private final AtomicLong requests = new AtomicLong();
 
     LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
@@ -39,32 +39,44 @@ final class LocalServer extends RequestHandler {
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log) {
+        this(service, webUi, json, log, null);
+    }
+
+    LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log,
+                SharedAccess access) {
         this.service = service;
         this.webUi = webUi;
         this.json = json;
         this.log = log;
+        this.access = access;
     }
 
-    void serve(int port, PrintStream out) throws IOException, GeneralSecurityException, InterruptedException {
+    void serve(InetAddress address, int port, LocalTls tls, PrintStream out) throws IOException {
+        if (!address.isLoopbackAddress() && (tls.certificate() != null || access == null)) {
+            throw new IOException("A non-loopback listener requires a configured TLS identity and shared access.");
+        }
         var server = KindlingServer.getInstance();
         try {
             server.installRequestHandler(this);
         } catch (KindlingException e) {
             throw new IOException("Cannot install Kindling handler", e);
         }
-        var tls = LocalTls.create();
+        String host = address.getHostAddress();
+        if (host.contains(":")) host = "[" + host + "]";
         try (var listener = (SSLServerSocket) tls.context().getServerSocketFactory()
-                .createServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))) {
-            out.println("Certificate: " + tls.certificate());
-            out.println("Listening on https://127.0.0.1:" + listener.getLocalPort());
+                .createServerSocket(port, 32, address)) {
+            listener.setEnabledProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
+            if (tls.certificate() != null) out.println("Certificate: " + tls.certificate());
+            String bound = host + ":" + listener.getLocalPort();
+            out.println("Listening on https://" + bound);
             if (webUi != null) {
-                out.println("Web UI: https://127.0.0.1:" + listener.getLocalPort() + Program.WEB_PREFIX);
+                out.println("Web UI: https://" + bound + Program.WEB_PREFIX);
             }
             out.flush();
-            serveLogged(server, listener);
+            serveLogged(server, listener, bound);
         } catch (BindException e) {
-            String message = port == 0 ? "Cannot bind an available port on 127.0.0.1."
-                    : "Cannot bind 127.0.0.1:" + port + ". Try --port 0.";
+            String message = port == 0 ? "Cannot bind an available port on " + host + "."
+                    : "Cannot bind " + host + ":" + port + ". Try --port 0.";
             throw new IOException(message, e);
         }
     }
@@ -74,11 +86,11 @@ final class LocalServer extends RequestHandler {
         return true;
     }
 
-    private void serveLogged(KindlingServer server, SSLServerSocket listener) throws IOException {
+    private void serveLogged(KindlingServer server, SSLServerSocket listener, String bound) throws IOException {
         long started = System.nanoTime();
         server.setErrorHandler(new TransportErrors());
         Runtime.getRuntime().addShutdownHook(new Thread(() -> log.stopped(requests.get(), System.nanoTime() - started)));
-        log.started("127.0.0.1:" + listener.getLocalPort());
+        log.started(bound);
         server.serve(listener);
     }
 
@@ -118,15 +130,30 @@ final class LocalServer extends RequestHandler {
         requests.incrementAndGet();
         String id = workerId(Thread.currentThread());
         String method = request.getHttpMethod().name();
+        if (access != null && !access.accepts(request.getHeader("Authorization"))) {
+            log.webRequest(id, method, null, 401, System.nanoTime() - started);
+            return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
+        }
         String target = request.getResource();
         if (webUi != null && webUi.handles(target)) {
             return handleWeb(id, method, target, request, started);
+        }
+        if (access != null && !method.equals("GET")) {
+            if (!allowsSharedWrite(request)) {
+                log.webRequest(id, method, null, 403, System.nanoTime() - started);
+                return failure(id, HttpStatus.FORBIDDEN, "cross_origin_request");
+            }
+            // An ordinary cross-origin HTML form cannot send an application/json request.
+            if (!JsonBody.supports(request.getHeader("Content-Type"))) {
+                log.webRequest(id, method, null, 415, System.nanoTime() - started);
+                return failure(id, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type");
+            }
         }
         Program.Outcome outcome = null;
         try {
             outcome = service.apply(new Program.Input(Program.Method.valueOf(method), target,
                     request.getContent(), request.getHeader("Content-Type")));
-            var headers = new HashMap<>(Map.of(REQUEST_ID, id));
+            var headers = responseHeaders(id);
             if (!outcome.allowed().isEmpty()) {
                 headers.put("Allow", String.join(", ", outcome.allowed().stream().map(Enum::name).toList()));
             }
@@ -149,7 +176,9 @@ final class LocalServer extends RequestHandler {
         boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
         try {
             // HTML forms can post across sites without a CORS preflight, which the JSON-only API routes require.
-            boolean refused = !method.equals("GET") && crossSite(request.getHeader("Sec-Fetch-Site"));
+            boolean refused = !method.equals("GET") && (access == null
+                    ? crossSite(request.getHeader("Sec-Fetch-Site"))
+                    : !allowsSharedWrite(request) || !hasBrowserOrigin(request));
             var response = webResponse(id, refused ? webUi.failure(403, hxRequest)
                     : webUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest));
             log.webRequest(id, method, route, response.status(), System.nanoTime() - started);
@@ -162,9 +191,9 @@ final class LocalServer extends RequestHandler {
 
     private record Sent(int status, HttpResponse http) {}
 
-    private static Sent webResponse(String id, WebResponse web) {
+    private Sent webResponse(String id, WebResponse web) {
         var headers = new HashMap<>(web.headers());
-        headers.put(REQUEST_ID, id);
+        headers.putAll(responseHeaders(id));
         var builder = new HttpResponse.Builder().headers(headers).status(status(web.status()));
         if (web.body() != null) {
             builder.contentType(mimeType(web.content())).content(web.body());
@@ -172,7 +201,16 @@ final class LocalServer extends RequestHandler {
         return new Sent(web.status(), builder.build());
     }
 
-    /** Browsers always send this header to HTTPS origins. Other clients omit it and are not subject to CSRF. */
+    private static boolean allowsSharedWrite(HttpRequest request) {
+        return SharedAccess.allowsWrite(request.getHeader("Sec-Fetch-Site"), request.getHeader("Origin"),
+                request.getHeader("Host"));
+    }
+
+    private static boolean hasBrowserOrigin(HttpRequest request) {
+        return request.getHeader("Origin") != null || "same-origin".equals(request.getHeader("Sec-Fetch-Site"));
+    }
+
+    /** Reject cross-site forms when the browser supplies Fetch Metadata. */
     private static boolean crossSite(String fetchSite) {
         return fetchSite != null && !fetchSite.equals("same-origin") && !fetchSite.equals("none");
     }
@@ -223,16 +261,21 @@ final class LocalServer extends RequestHandler {
             case 400 -> HttpStatus.BAD_REQUEST;
             case 404 -> HttpStatus.NOT_FOUND;
             case 500 -> HttpStatus.INTERNAL_SERVER_ERROR;
+            case 503 -> HttpStatus.SERVICE_UNAVAILABLE;
             default -> throw new IllegalStateException("Unsupported response status");
         };
     }
 
-    private static HttpResponse failure(String id, HttpStatus status, String code) {
-        return response(id, status, "{\"code\":\"" + code + "\",\"requestId\":\"" + id + "\"}");
+    private HashMap<String, String> responseHeaders(String id) {
+        var headers = new HashMap<>(Map.of(REQUEST_ID, id));
+        if (access != null) headers.put("Cache-Control", "no-store");
+        return headers;
     }
 
-    private static HttpResponse response(String id, HttpStatus status, String content) {
-        return new HttpResponse.Builder().headers(new HashMap<>(Map.of(REQUEST_ID, id))).status(status)
-                .contentType(MimeType.APPLICATION_JSON).content(content).build();
+    private HttpResponse failure(String id, HttpStatus status, String code) {
+        var headers = responseHeaders(id);
+        if (status == HttpStatus.UNAUTHORIZED) headers.put("WWW-Authenticate", SharedAccess.CHALLENGE);
+        return new HttpResponse.Builder().headers(headers).status(status).contentType(MimeType.APPLICATION_JSON)
+                .content("{\"code\":\"" + code + "\",\"requestId\":\"" + id + "\"}").build();
     }
 }
