@@ -64,6 +64,10 @@ final class LayoutTest {
             'if a\\n\\treturn b' | 2 | 1 | 1 | Use spaces for indentation, not tabs.
             'if a\n    if b\n        let c\n      let d' | 4 | 1 | 6 | Expected 8 spaces before this statement, found 6.
             'if a' | 1 | 5 | 0 | Add a body indented 4 spaces under this line.
+            'if a\\n' | 1 | 5 | 0 | Add a body indented 4 spaces under this line.
+            'if a\\n\\n  # note\\n' | 1 | 5 | 0 | Add a body indented 4 spaces under this line.
+            'if a # note' | 1 | 5 | 0 | Add a body indented 4 spaces under this line.
+            'web resource Thing\\n    endpoint GET "/"\\n' | 2 | 21 | 0 | Add a body indented 4 spaces under this line.
             """)
     void rejects(String source, int line, int column, int length, String message) {
         var error = assertThrows(SourceError.class, () -> Layout.of(source.replace("\\n", "\n").replace("\\t", "\t"),

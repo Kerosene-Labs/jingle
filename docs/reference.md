@@ -58,7 +58,7 @@ Indentation errors are JGL003 and block further checking. The message gives the 
 | A line at the wrong depth | `Expected 8 spaces before this statement, found 6.` |
 | A tab in leading whitespace | `Use spaces for indentation, not tabs.` |
 
-A line that is only `end` is JGL001: `Remove 'end'. Indentation already closes this block.` An unfinished block reports at its own last token.
+A line that starts with `end` is JGL001: `Remove 'end'. Indentation already closes this block.` Elsewhere `end` still works as a name. A header with no body at end of file reports at the end of the header line. A block that is missing its final `return`, `else` or `add` reports at the block's last token.
 
 A misplaced line seldom changes the meaning silently. An endpoint or branch must finish with one `return`, `if` or `match`, a function with one `return` and a loop with one `add`. Moving one of these across a block boundary usually breaks that rule and fails checking.
 

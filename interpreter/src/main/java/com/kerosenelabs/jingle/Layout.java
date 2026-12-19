@@ -21,6 +21,8 @@ final class Layout {
         var raw = Lexer.scan(source, file);
         int level = 0;
         boolean opens = false;
+        int headerLine = 0;
+        int headerEnd = 0;
         int i = 0;
         while (i < raw.size()) {
             var first = raw.get(i);
@@ -54,16 +56,22 @@ final class Layout {
             level = found;
             var second = raw.get(i + 1);
             opens = OPENERS.contains(first.text()) || first.text().equals("import") && second.text().equals("java");
+            headerLine = first.line();
+            headerEnd = lines[headerLine].length();
             while (raw.get(i).kind() != Kind.NEWLINE && raw.get(i).kind() != Kind.EOF) {
                 if (raw.get(i).kind() != Kind.COMMENT) {
                     out.add(raw.get(i));
+                } else {
+                    headerEnd = raw.get(i).column();
                 }
                 i++;
             }
         }
         var eof = raw.getLast();
         if (opens) {
-            throw new SourceError(eof, "JGL003", "Add a body indented 4 spaces under this line.");
+            // Point just past the header's last real token, whatever blank or comment lines follow it.
+            int end = lines[headerLine].substring(0, headerEnd).stripTrailing().length();
+            throw new SourceError(new Token(Kind.INVALID, "", headerLine, end, file), "JGL003", "Add a body indented 4 spaces under this line.");
         }
         if (eof.column() > 0) {
             out.add(new Token(Kind.NEWLINE, "", eof.line(), eof.column(), file));
