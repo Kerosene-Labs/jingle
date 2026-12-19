@@ -41,12 +41,8 @@ final class Layout {
                 throw fail(first, space, "Use spaces for indentation, not tabs.");
             }
             int expected = level + (opens ? WIDTH : 0);
-            if (opens ? found != expected : found > level) {
+            if (opens ? found != expected : found > level || found % WIDTH != 0) {
                 throw fail(first, space, "Expected " + expected + " spaces before this statement, found " + found + ".");
-            }
-            if (found % WIDTH != 0) {
-                throw fail(first, space, "Expected " + found / WIDTH * WIDTH + " spaces before this statement, found "
-                        + found + ".");
             }
             if (opens) {
                 out.add(marker(Kind.INDENT, first));
