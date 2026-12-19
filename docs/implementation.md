@@ -2,9 +2,9 @@
 
 Jingle stays interpreted. Java 21 hosts the runtime, CLI and language server. Every proposal must work when the runtime loads Jingle source directly. See the [design](v1.md), [supported language](reference.md) and [Kindling baseline](kindling.md). The named lead owns each change and the other lead reviews. Dependencies are merge prerequisites. Split larger rows into independently testable changes under the same ID.
 
-## v0.1.0 handoff
+## Implemented capabilities
 
-The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for integration. The v0 interpreter runs on Java 21. Claude owns transport and server work for v1.
+The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for integration. The [feature backlog](features.md) maps the work below to GitHub issues. Claude owns transport and server work.
 
 | ID | Lead | Delivered and how to verify |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for
 
 **Review path.** Run `./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'` for a 200 response. Run `./jingle check fixtures/invalid/unknown-name.jgl` for JGL108 at 4:22 with exit 1. Try `/hello/Ada?visits=` over HTTPS and expect 400 with `invalid_input`. Keep the server on loopback. Full instructions are in the [guide](getting-started.md).
 
-## Next sessions
+## Development priorities
 
 Codex continues L3 with a formatter for the current grammar. Verify formatting preserves cross-file references and original source locations in diagnostics. Claude starts K1 with bounded byte reads and TLS fixtures. Agree on the typed model and operation examples before integrating L4, D1 or C1. The first integration milestone is an interpreted model exposed through a single authorized read against a real database. Verify a denied request makes zero calls to storage.
 
@@ -46,7 +46,7 @@ Codex continues L3 with a formatter for the current grammar. Verify formatting p
 
 Follow the [documentation workflow](contributing.md). Keep grammar and shared contracts in `spec/`, runnable examples in `docs/examples/`, rejected cases in `fixtures/invalid/` and evaluation in `interpreter/`. Keep entry points, adapters and their packaged tests in `cli/` until a separate consumer justifies another module. Codex owns the root build, CLI, language, editor support and client adapter. Claude owns Kindling, persistence, server and management adapters. Assign one editor per shared file. Start a contract change with a fixture, expected output and agreement from both consumers. Update the design and tests together.
 
-Use separate branches or worktrees. Claim the ID in the shared task tracker before editing. If there is no tracker, coordinate via the user’s shared session notes and the default leads above. A handoff names the ID, revision, changed contract, exact commands and results, untested cases and next unblocked ID. Review the diff against the accepted fixture and rerun at least one failure through the normal entry point. Keep release approval with the maintainer.
+Use separate branches or worktrees. Claim the corresponding [GitHub issue](features.md) before editing. Coordinate ownership of shared files in the issue. A handoff names the ID, revision, changed contract, exact commands and results, untested cases and next unblocked ID. Review the diff against the accepted fixture and rerun at least one failure through the normal entry point. Keep release approval with the maintainer.
 
 ## Verification and release
 
@@ -55,4 +55,4 @@ Use separate branches or worktrees. Claim the ID in the shared task tracker befo
 - **Research exercise** freezes three prompts. Have Claude and Codex independently add a field, restrict an action and handle a new upstream error using the guide. Record first-pass success, corrections, diagnostic usefulness and source diff size. Have a human predict exposed fields, roles and failures, then compare to tests. Any silent authorization or data exposure discrepancy blocks release. Report the small sample and limitations.
 - **Release evidence** includes clean checkout commands, dependency and license inventory, checksums, signed distribution where available, syntax and diagnostic reference, gateway and TLS setup, migrations, backup/restore procedure, known limits and changelog. Compare behavior across independent builds. Measure startup, load time, memory and request latency under a documented workload.
 - **Stop conditions** include unresolved distribution rights, flaky TLS or data consistency tests, secret leakage, unchecked failures, data loss or unsafe defaults. Retain the previous runtime and compatible source. Rehearse database restore before incompatible migrations.
-- **Compatibility** starts at 1.0 for documented syntax, CLI exits, diagnostic IDs and wire contracts. Record breaking proposals and migration paths. Keep internal interpreter types private.
+- **Compatibility** commitments for documented syntax, CLI exits, diagnostic IDs and wire contracts begin with the first stable release. Record breaking proposals and migration paths. Keep internal interpreter types private.

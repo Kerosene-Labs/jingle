@@ -11,7 +11,7 @@ Start in the repository root. On macOS, select Java 21 with `export JAVA_HOME=$(
 ./jingle --version
 ```
 
-Expect `jingle 0.1.0`. Maven builds and tests the Java runtime. When you change a `.jgl` file, rerun the command that reads it. There is no build step for your file.
+The version command prints `jingle` and the version of the installed runtime. Maven builds and tests the Java runtime. When you change a `.jgl` file, rerun the command that reads it. There is no build step for your file.
 
 Run `./jingle` or `./jingle --help`. Both print **Jingle — Write less. Get some REST.** followed by the commands registered with Arg.
 

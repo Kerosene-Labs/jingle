@@ -2,6 +2,12 @@
 
 Claude and Codex share one documentation set. The owner of a behavior change updates the relevant guide, reference, example and tests in the same change. The reviewer runs the documented command from the root and verifies both the result and a failure. Record results and remaining limitations in the handoff. For internal changes review the architecture notes and document any changed development steps.
 
+## Planning a change
+
+Choose a [feature issue](features.md) and check its prerequisites. Start the discussion with a request, the response a caller should receive and one case that must fail. Link the issue in the handoff so a reviewer can compare the implementation with the original example.
+
+Describe supported behavior in the present tense. Keep proposals in the [design](v1.md) and on GitHub until their examples pass. Keep exact versions in dependency instructions and release records where readers need them to reproduce a build.
+
 ## Adding a language feature
 
 1. Start with a small program and a rejected variant. Put runnable examples in docs/examples and use them as test inputs. Keep speculative examples in the design until they pass. Do not copy a runnable program into multiple pages.

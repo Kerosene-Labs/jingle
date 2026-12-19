@@ -1,4 +1,4 @@
-(* Jingle 0.1.0. Commas mean sequence. Brackets mark an optional part.
+(* Jingle grammar. Commas mean sequence. Brackets mark an optional part.
    Braces mean zero or more repetitions. The lexer skips horizontal spaces,
    comments and blank lines. EOF may replace the last line break. *)
 

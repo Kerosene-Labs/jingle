@@ -1,6 +1,6 @@
-# Jingle 0.1.0 reference
+# Jingle language reference
 
-A program comprises one or more UTF-8 source files with at least one GET endpoint. See [health.jgl](examples/health.jgl), [greeting.jgl](examples/greeting.jgl) and the [complete v0 grammar](../spec/v0.ebnf). The [v1 proposal](v1.md) describes future features.
+A program comprises one or more UTF-8 source files with at least one GET endpoint. See [health.jgl](examples/health.jgl), [greeting.jgl](examples/greeting.jgl) and the [language grammar](../spec/v0.ebnf). Use the [feature backlog](features.md) to follow proposed additions.
 
 ## Projects and shared declarations
 
@@ -16,7 +16,7 @@ See [shared.jgl](examples/directory/src/shared.jgl) and [its caller](examples/di
 
 - Each statement takes one line. Spaces and tabs separate tokens. Indentation is cosmetic. Blank lines are allowed. `#` starts a comment outside a string. LF, CRLF and CR are accepted. A trailing newline is optional.
 - Names match `[A-Za-z][A-Za-z0-9_]*` and are case sensitive. Keywords, verb, type names and boolean literals in the grammar are reserved. Every binding has a unique name within its visible scope.
-- `endpoint GET "/path"` opens an endpoint. `allow public` is its first required statement. Only public access exists in v0. Each endpoint and conditional ends with `end`.
+- `endpoint GET "/path"` opens an endpoint. `allow public` is its first required statement. Every route is public. Omitting this line is a source error. Each endpoint and conditional ends with `end`.
 - A route is `/` or a slash-separated list of literal segments and whole placeholders such as `/hello/{name}`. Literal segments match `[A-Za-z0-9_-]+`. A placeholder name can occur once. Any pair of routes that could match the same path is rejected, including `/users/current` and `/users/{id}`. Input types do not disambiguate them.
 - Declare all inputs before local values using `accepts name as Text from path` or `accepts visits as Integer from query`. Each placeholder requires one matching path input. Query names are exact. All inputs are required.
 
@@ -38,7 +38,7 @@ See [shared.jgl](examples/directory/src/shared.jgl) and [its caller](examples/di
 
 Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each endpoint or conditional branch has zero or more `let` statements followed by exactly one `return` or `if … else … end`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions are allowed.
 
-`return {"message": greeting, "visits": visits} with 200` returns a flat JSON object with a status of 200, 400 or 404. Keys must be unique strings. Values can be any scalar expression. An empty object is allowed. Arrays, nested objects, loops, method calls, writes and external I/O in the program are outside v0.
+`return {"message": greeting, "visits": visits} with 200` returns a flat JSON object with a status of 200, 400 or 404. Keys must be unique strings. Values can be any scalar expression. An empty object is allowed. Arrays, nested objects, loops, method calls, writes and external I/O in the program are unsupported.
 
 ## Request handling
 

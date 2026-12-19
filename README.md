@@ -26,7 +26,7 @@ endpoint GET "/hello/{name}"
 end
 ```
 
-**Can a first-time visitor get a greeting with `visits=0`?** Read the condition. Zero is a valid integer, but this service rejects it. A checker can tell you the program is well typed. A person still has to decide whether that rule belongs there.
+**Can a first-time visitor get a greeting with `visits=0`?** No. Zero is a valid integer, but the endpoint rejects it. A checker can tell you the program is well typed. A person still has to decide whether that rule belongs there.
 
 ## What a reviewer can see
 
@@ -36,7 +36,7 @@ end
 | Which handler runs? | `GET "/hello/{name}"` | Overlapping routes fail even across files. Declaration order cannot silently change the winner. |
 | What can the caller supply? | Each `accepts` names a type and a source. | Before the body runs, Jingle rejects missing or mistyped inputs and repeated or undeclared query keys. |
 | What can leave the service? | Each `return` spells out the JSON fields and status. | Both branches must return a response. Duplicate response keys fail checking. |
-| What else can this code do? | Follow a helper call to its typed declaration. | In v0, values are immutable, helpers cannot read request locals, and the language has no writes or external I/O. |
+| What else can this code do? | Follow a helper call to its typed declaration. | Values are immutable, helpers cannot read request locals, and the language has no writes or external I/O. |
 
 Jingle interprets the checked source directly. There is no generated application to reconcile with the diff. The [runtime](interpreter/) still owns behavior such as input conversion and route matching. The [request rules](docs/reference.md#request-handling) document those decisions separately from the policy in your endpoint.
 
@@ -164,11 +164,22 @@ Pass the **directory** to check the whole service. Jingle reads `.jgl` files rec
 
 Use sample data and keep this development server on loopback. All routes are public. The [HTTPS tests](cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java) compare real requests with `eval`. Malformed HTTP can be rejected by the transport before it reaches the interpreter.
 
-## Where v0.1.0 stops
+## When to use Jingle
 
-Today Jingle handles public GET routes, required `Text`, `Integer`, and `Boolean` inputs, immutable values, single-expression functions, conditionals, and flat JSON responses. Endpoints can explicitly return 200, 400, or 404.
+Use Jingle to define a read-only API, try a business rule against concrete requests, or give an agent a response contract you can verify locally. A project can be a single health check or a directory of routes sharing typed functions.
 
-Authentication, persistence, write operations, and outbound API calls are outside this version. The [v1 design](docs/v1.md) describes proposed work. Use the [current reference](docs/reference.md) and [grammar](spec/v0.ebnf) when giving an agent implementation instructions.
+| Contract | Supported behavior |
+| --- | --- |
+| Access | Public GET routes with explicit path and query declarations |
+| Data | Required `Text`, `Integer`, and `Boolean` inputs |
+| Logic | Immutable values, single-expression functions and conditional branches |
+| Responses | Flat JSON objects with an explicit 200, 400, or 404 status |
+
+Use the [language reference](docs/reference.md) and [grammar](spec/v0.ebnf) as the contract for an agent. If your service requires authentication, persistent storage, writes or outbound API calls, follow those proposals in the [feature backlog](docs/features.md).
+
+## Pick a feature to work on
+
+Start with a behavior you can demonstrate in a small example. The [GitHub issues](https://github.com/Kerosene-Labs/jingle/issues) include prerequisites and acceptance criteria. The [feature index](docs/features.md) groups them by area and suggests independent starting points. Bring a passing example, a rejected case and the commands another person can run to verify both.
 
 ## Work on Jingle
 
