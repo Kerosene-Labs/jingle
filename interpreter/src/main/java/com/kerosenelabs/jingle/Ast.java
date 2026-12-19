@@ -10,7 +10,8 @@ import java.util.StringJoiner;
 /**
  * Checked, source-bearing tree. Name tokens identify declarations across files and scopes.
  * A call points to its declaration, never a copy of the body. All lists are frozen at linking.
- * A declaration ends at its last real token. Its boundary is the DEDENT closing its block, placed at the next token.
+ * A declaration ends at its last real token. Its boundary is the DEDENT closing its block. That is placed at the next
+ * token, or just past the last line at end of file.
  */
 record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     sealed interface Type {

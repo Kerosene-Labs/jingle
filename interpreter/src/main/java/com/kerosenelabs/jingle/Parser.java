@@ -783,8 +783,6 @@ final class Parser {
         Token boundary = current();
         if (!at(Kind.DEDENT)) throw syntax("Expected the end of this block.");
         position++;
-        // No line starts with a name, so this is the old block terminator.
-        if (current().text().equals("end")) throw syntax("Remove 'end'. Indentation already closes this block.");
         return boundary;
     }
 

@@ -36,6 +36,10 @@ final class Layout {
                 i++;
                 continue;
             }
+            // No line starts with a name, so this is the old block terminator. Report it before its depth.
+            if (first.text().equals("end")) {
+                throw new SourceError(first, "JGL001", "Remove 'end'. Indentation already closes this block.");
+            }
             // Lexer drops whitespace, so a line's first token sits at its indentation width.
             int found = first.column();
             var space = lines[first.line()].substring(0, found);
@@ -44,7 +48,8 @@ final class Layout {
             }
             int expected = level + (opens ? WIDTH : 0);
             if (opens ? found != expected : found > level || found % WIDTH != 0) {
-                throw fail(first, space, "Expected " + expected + " spaces before this statement, found " + found + ".");
+                throw fail(first, space, "Expected " + expected + " spaces before this statement, found " + found + "."
+                        + (opens && found <= level ? " The line above needs an indented body." : ""));
             }
             if (opens) {
                 out.add(marker(Kind.INDENT, first));

@@ -58,7 +58,12 @@ final class LayoutTest {
     @CsvSource(delimiter = '|', textBlock = """
             'if a\\n      return b' | 2 | 1 | 6 | Expected 4 spaces before this statement, found 6.
             'if a\\n        return b' | 2 | 1 | 8 | Expected 4 spaces before this statement, found 8.
-            'if a\\nreturn b' | 2 | 1 | 0 | Expected 4 spaces before this statement, found 0.
+            'if a\\nreturn b' | 2 | 1 | 0 | Expected 4 spaces before this statement, found 0. The line above needs an indented body.
+            'if a\\n\\n# note\\nreturn b' | 4 | 1 | 0 | Expected 4 spaces before this statement, found 0. The line above needs an indented body.
+            'if a\\n    if b\\n    return c' | 3 | 1 | 4 | Expected 8 spaces before this statement, found 4. The line above needs an indented body.
+            'if a\\n    if b\\n  return c' | 3 | 1 | 2 | Expected 8 spaces before this statement, found 2. The line above needs an indented body.
+            'if a\\n  return b' | 2 | 1 | 2 | Expected 4 spaces before this statement, found 2.
+            'if a\\n    if b\\n      return c' | 3 | 1 | 6 | Expected 8 spaces before this statement, found 6.
             'let a\\n    let b' | 2 | 1 | 4 | Expected 0 spaces before this statement, found 4.
             '  let a' | 1 | 1 | 2 | Expected 0 spaces before this statement, found 2.
             'if a\\n\\treturn b' | 2 | 1 | 1 | Use spaces for indentation, not tabs.
@@ -73,5 +78,27 @@ final class LayoutTest {
         var error = assertThrows(SourceError.class, () -> Layout.of(source.replace("\\n", "\n").replace("\\t", "\t"),
                 "x.jgl"));
         assertEquals(new SourceError.Diagnostic("JGL003", line, column, length, message), error.diagnostic());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            'if a\\n    return b\\nend' | 3 | 1
+            'if a\\nend' | 2 | 1
+            'if a\\n    end' | 2 | 5
+            'if a\\n    return b\\n    end' | 3 | 5
+            'if a\\n    return b\\n        end' | 3 | 9
+            'if a\\n    return b\\n  end\\nend' | 3 | 3
+            'if a\\n    if b\\n        return c\\n   end # why\\nend' | 4 | 4
+            'end' | 1 | 1
+            'let a\\nend b' | 2 | 1
+            """)
+    void reportsTheFirstLineThatStartsWithEnd(String source, int line, int column) {
+        var error = assertThrows(SourceError.class, () -> Layout.of(source.replace("\\n", "\n"), "x.jgl"));
+        assertEquals(new SourceError.Diagnostic("JGL001", line, column, 3,
+                "Remove 'end'. Indentation already closes this block."), error.diagnostic());
+    }
+
+    @Test void allowsEndLaterInALine() {
+        assertEquals("let end be end ; ending ;", shape("let end be end\nending"));
     }
 }
