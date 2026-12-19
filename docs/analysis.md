@@ -27,31 +27,31 @@ In an editor, use **Go to Definition** on each occurrence. **Find References** f
 
 ## Which functions depend on shared state?
 
-In [analysis.jgl](examples/analysis.jgl), `greet` calls `welcome`, which reads `prefix`. The endpoint stores the result of `greet` in `message`. Trace the indirect dependency and then execute one request.
+In [the analysis example](examples/analysis/resources/greetings/greeting.jgl), `greet` calls `welcome`, which reads `prefix`. The endpoint stores the result of `greet` in `message`. Trace the indirect dependency and then execute one request.
 
 ```sh
-./jingle analyze docs/examples/analysis.jgl --at docs/examples/analysis.jgl:6:5
-./jingle analyze docs/examples/analysis.jgl --at docs/examples/analysis.jgl:16:28
-./jingle eval docs/examples/analysis.jgl /api/hello/Ada
+./jingle analyze docs/examples/analysis --at resources/greetings/greeting.jgl:7:9
+./jingle analyze docs/examples/analysis --at resources/greetings/greeting.jgl:17:32
+./jingle eval docs/examples/analysis /api/greetings/Ada
 ```
 
 The first query finds the direct read in `welcome` and the transitive impact on `greet`, `message` and the endpoint. The second selects `greet`. Its execution classification is `REQUIRES_CONSTANTS`, with `prefix` in `captures`. Only the last command runs a request. It returns `{"status":200,"body":{"message":"Hello, Ada!"}}`.
 
 ## Which calls need another result first?
 
-[The tags endpoint](examples/calls.jgl) checks one input, decorates two values and then joins them. Select its route.
+[The tags endpoint](examples/tags/resources/tags/tag.jgl) checks one input, decorates two values and then joins them. Select its route.
 
 ```sh
-./jingle analyze docs/examples/calls.jgl --at docs/examples/calls.jgl:17:14
-./jingle eval docs/examples/calls.jgl '/api/tags?left=one&right=two'
-./jingle eval docs/examples/calls.jgl '/api/tags?left=&right=two'
+./jingle analyze docs/examples/tags --at resources/tags/tag.jgl:18:18
+./jingle eval docs/examples/tags '/api/tags?left=one&right=two'
+./jingle eval docs/examples/tags '/api/tags?left=&right=two'
 ```
 
 | Call | What must happen first |
 | --- | --- |
-| `valid(left)` on line 21 | The endpoint accepts its inputs. |
-| `decorate(left)` on line 22 and `decorate(right)` on line 23 | The condition on line 21 must be true. Neither call needs the other's result. |
-| `combine(a, b)` on line 24 | Its first argument needs the call on line 22. Its second needs the call on line 23. |
+| `valid(left)` on line 22 | The endpoint accepts its inputs. |
+| `decorate(left)` on line 23 and `decorate(right)` on line 24 | The condition on line 22 must be true. Neither call needs the other's result. |
+| `combine(a, b)` on line 25 | Its first argument needs the call on line 23. Its second needs the call on line 24. |
 
 The first request returns `{"status":200,"body":{"tags":"[one] [two]"}}`. The second takes the other branch, skips both decorations and returns 400.
 
@@ -60,7 +60,7 @@ Each `calls` entry names the caller, target and source location. The `arguments`
 ## How to read a report
 
 - `symbols` lists declarations in source order, each with a definition, signature, effects, execution classification and captured constants. `references` lists direct uses with `source`, `from`, `target` and a relation of `READ`, `APPEND`, `CALL`, `RETURNS`, `FIELD` or `PLACEHOLDER`. `warnings` lists non-blocking findings.
-- An ID has the form `file:line:column`. Pass the exact ID or a reference location to `--at`. Use a project-relative path for a directory and the supplied file path for a standalone program. Line and column are one-based. Columns and lengths use UTF-16 code units. IDs can move after an edit.
+- An ID has the form `file:line:column`. Pass the exact ID or a reference location to `--at`. Paths are relative to the project. Line and column are one-based. Columns and lengths use UTF-16 code units. IDs can move after an edit.
 - With `--at`, the result contains the selected `symbol`, direct `references`, outgoing `calls` and transitively `affected` declarations. Dependencies include both branches of a condition, local initializers, inputs and declared response fields. The report describes potential impact. It cannot know which callers outside Jingle use the service.
 - `effects` lists request reads (`READ_PATH`, `READ_QUERY`) and `RESPOND` for producing a response. The `JAVA` effect marks imported methods and their callers as `LOCAL_ONLY`. The tools resolve imports without executing them. They cannot describe side effects inside a trusted library. `ARGUMENTS_ONLY` describes a pure function whose dependency tree needs no shared values. `REQUIRES_CONSTANTS` also requires the named immutable values. Other declarations are `LOCAL_ONLY`. All execution remains local. These facts say nothing about transfer cost, deployment compatibility or retry safety.
 
@@ -90,7 +90,7 @@ If every name resolves and only response fields fail checking, the editor builds
 
 ## Trace a loop variable
 
-Run `./jingle analyze docs/examples/arrays.jgl --at docs/examples/arrays.jgl:4:14` to find the Text iterator named `name` and its use at line 5, column 45. The source list is evaluated outside the iterator scope. Rename targets the declaration and reads inside its block. The `APPEND` reference on line 6 links to the list declared on line 3. The analysis reports each call site once regardless of how many elements the loop visits.
+Run `./jingle analyze docs/examples/people --at resources/people/person.jgl:5:18` to find the Text iterator named `name` and its use at line 6, column 49. The source list is evaluated outside the iterator scope. Rename targets the declaration and reads inside its block. The `APPEND` reference on line 7 links to the list declared on line 4. The analysis reports each call site once regardless of how many elements the loop visits.
 
 ## How the tools share the tree
 

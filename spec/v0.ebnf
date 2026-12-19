@@ -2,7 +2,8 @@
    Braces mean zero or more repetitions. The lexer skips horizontal spaces,
    comments and blank lines. EOF may replace the last line break. *)
 
-(* Check files together. At least one endpoint is required across the program. *)
+(* A single file passed to check. It can also be a resourceFile. At least one endpoint
+   is required. Only resource projects can run. *)
 file        = { shared | function | javaImport | endpoint } ;
 (* The declared list type covers a direct array initializer. Other array
    literals, including nested ones, carry their own type annotation. *)

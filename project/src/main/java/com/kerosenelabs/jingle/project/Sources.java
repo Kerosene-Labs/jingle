@@ -19,12 +19,35 @@ import java.util.TreeSet;
 public final class Sources {
     private Sources() {}
 
-    public static Program load(Path input) throws IOException {
-        return load(input, false);
+    /** Load a project directory for execution or inspection. */
+    public static Program load(Path project) throws IOException {
+        if (!Files.isDirectory(project)) {
+            throw new IOException("Expected a project directory, not " + project + "."
+                    + (Files.exists(project) ? " To validate one file, use jingle check." : ""));
+        }
+        return new ResourceProject(project, Map.of()).load();
     }
 
-    public static Inspection inspect(Path input) throws IOException {
-        return Inspection.of(load(input, true));
+    public static Inspection inspect(Path project) throws IOException {
+        return Inspection.of(load(project));
+    }
+
+    /** Validate a project or one file. A file inside a project is checked with the types and helpers it uses. */
+    public static Program check(Path input) throws IOException {
+        if (Files.isDirectory(input)) return load(input);
+        var project = enclosingProject(input.toAbsolutePath().normalize());
+        return project.isPresent() ? load(project.get()) : Program.parseFiles(Map.of(name(input), read(input)));
+    }
+
+    private static Optional<Path> enclosingProject(Path file) {
+        for (Path root = file.getParent(); root != null; root = root.getParent()) {
+            String first = root.relativize(file).getName(0).toString();
+            if ((first.equals("resources") || first.equals("types"))
+                    && Files.isDirectory(root.resolve("resources"), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                return Optional.of(root);
+            }
+        }
+        return Optional.empty();
     }
 
     public record Snapshot(Path root, Program program, Map<String, String> texts) {
@@ -105,14 +128,6 @@ public final class Sources {
                 end
                 """.formatted(name), java.nio.file.StandardOpenOption.CREATE_NEW);
         return file;
-    }
-
-    private static Program load(Path input, boolean relative) throws IOException {
-        if (!Files.isDirectory(input)) {
-            return Program.parseFiles(Map.of(name(relative ? input.getFileName() : input), read(input)));
-        }
-
-        return new ResourceProject(input, Map.of()).load();
     }
 
     static String name(Path file) {

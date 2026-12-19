@@ -5,7 +5,7 @@
 Jingle renders the pages on the server with [htmx](https://htmx.org) and [Tailwind CSS](https://tailwindcss.com). Nothing is generated on disk and no Node.js installation is needed.
 
 ```sh
-./jingle run docs/examples/writes.jgl
+./jingle run docs/examples/store
 ```
 
 Open the `Web UI:` URL from the startup output. Your browser will warn about the [temporary certificate](getting-started.md#serve-the-program-locally), because it is not in your system trust store. Choose **Add item**, enter a title and a quantity and select the button. The console answers **Item added** with the details.
@@ -26,7 +26,7 @@ web resource Report
 end
 ```
 
-`web` does not control access. The `allow` line in each endpoint does. In the [catalog](examples/catalog/), `Report` appears in the console and `Health` does not, while `/api/reports/{name}` and `/api/health` both answer anyone. Endpoints in files without resources always appear.
+`web` does not control access. The `allow` line in each endpoint does. In the [catalog](examples/catalog/), `Report` appears in the console and `Health` does not, while `/api/reports/{name}` and `/api/health` both answer anyone.
 
 ## Names
 
@@ -34,7 +34,8 @@ The console takes its words from your source. Clear resource, path and field nam
 
 | In your source | In the console |
 | --- | --- |
-| Project directory or file, `order_desk` | **Order desk** at the top of each page |
+| `name = "Corner store"` in [jingle.toml](reference.md#project-settings) | **Corner store** at the top of each page |
+| Project directory `order_desk`, without a name in `jingle.toml` | **Order desk** |
 | First path segment, `/order_items` | Section **Order items** at `/web/order_items` |
 | `GET` without inputs | **View items**, loaded with the page |
 | `GET` with inputs | **Find item** for one, **Find items** for a list |
@@ -46,7 +47,7 @@ The console takes its words from your source. Clear resource, path and field nam
 | Field `unit_price` | **Unit price** |
 | Input `id` | **Item ID** |
 
-Endpoints at `/` outside a resource appear under **Home**. If two actions in a section would share a name, the later one gets a number. Each action has an address built from its name, such as `/web/items/add-item`. It stays the same until you rename something. `/web` lists every section, or opens the only one.
+If two actions in a section would share a name, the later one gets a number. Each action has an address built from its name, such as `/web/items/add-item`. It stays the same until you rename something. `/web` lists every section, or opens the only one.
 
 ## Forms and results
 

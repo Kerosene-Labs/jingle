@@ -82,7 +82,6 @@
             <resource>
                 <directory>../docs/examples</directory>
                 <includes>
-                    <include>greeting.jgl</include>
                     <include>catalog/**/*.jgl</include>
                 </includes>
             </resource>

@@ -65,6 +65,11 @@ final class Parser {
         return new Shape(name, java.util.Collections.unmodifiableMap(fields), previousLineEnd());
     }
 
+    boolean startsResource() {
+        blankLines();
+        return current().text().equals("resource") || current().text().equals("web");
+    }
+
     Token resource(List<Parser> endpoints) {
         blankLines();
         web = take("web");

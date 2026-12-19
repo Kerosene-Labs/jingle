@@ -109,6 +109,27 @@ class DependenciesTest {
                 + "</artifactId><version>1</version><scope>" + scope + "</scope></dependency>";
     }
 
+    @Test
+    void readsTheNameWithoutRequiringDependenciesAndKeepsItWhenAddingOne() throws IOException {
+        Path manifest = project.resolve("jingle.toml");
+        assertTrue(dependencies.projectName().isEmpty());
+        Files.writeString(manifest, "# Shown to people\nname = \"Corner store & café\" # yes\n");
+        assertEquals("Corner store & café", dependencies.projectName().orElseThrow());
+        assertNotNull(dependencies.classLoader());
+        assertEquals(0, dependencies.install());
+        assertFalse(Files.exists(project.resolve("jingle.lock")));
+        for (String invalid : new String[]{"name = \"\"", "name = Store", "name = \"a\"\nname = \"b\"", "title = \"a\"",
+                "[dependencies]\nname = \"late\"", "name = \"a\\nb\""}) {
+            Files.writeString(manifest, invalid + "\n");
+            assertThrows(IOException.class, dependencies::projectName, invalid);
+        }
+        var edited = new Manifest("name = \"Store\"\n");
+        edited.add("org.example:library:1");
+        var reread = new Manifest(edited.render());
+        assertEquals("Store", reread.name());
+        assertEquals(java.util.List.of("org.example:library:1"), reread.coordinates());
+    }
+
     private void seed(String name, String children, boolean hiddenClasspath) throws IOException {
         Path directory = Files.createDirectories(home.resolve("repository/example/" + name + "/1"));
         Files.writeString(directory.resolve(name + "-1.pom"), """

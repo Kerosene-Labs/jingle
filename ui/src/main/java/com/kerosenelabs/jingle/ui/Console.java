@@ -8,7 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-/** What the console offers: the endpoints of web resources and single files, grouped by leading path segment. */
+/** What the console offers: the endpoints of web resources, with a section for each resource. */
 record Console(String name, List<Section> sections) {
     record Section(String slug, String label, List<Action> actions) {
         String href() {
@@ -56,9 +56,8 @@ record Console(String name, List<Section> sections) {
         var groups = new LinkedHashMap<String, List<Inspection.Operation>>();
         for (var operation : inspection.routes()) {
             if (!operation.web()) continue;
-            var segments = segments(operation);
-            String slug = segments.isEmpty() || parameter(segments.getFirst()) ? "home" : segments.getFirst();
-            groups.computeIfAbsent(slug, ignored -> new ArrayList<>()).add(operation);
+            // A resource's directory always supplies the first segment.
+            groups.computeIfAbsent(segments(operation).getFirst(), ignored -> new ArrayList<>()).add(operation);
         }
         var sections = new ArrayList<Section>();
         groups.forEach((slug, operations) -> {
@@ -72,7 +71,7 @@ record Console(String name, List<Section> sections) {
             }
             sections.add(new Section(slug, Wording.label(slug), List.copyOf(actions)));
         });
-        return new Console(Wording.label(name), List.copyOf(sections));
+        return new Console(name, List.copyOf(sections));
     }
 
     Section section(String slug) {

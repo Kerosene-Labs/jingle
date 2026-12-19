@@ -38,7 +38,7 @@ public final class StaticAnalysis {
     private final List<Warning> warnings;
 
     public static StaticAnalysis check(Path source) throws IOException {
-        return new StaticAnalysis(Sources.load(source));
+        return new StaticAnalysis(Sources.check(source));
     }
 
     public StaticAnalysis(Program program) {

@@ -14,10 +14,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WebUiTest {
     private static final String FORM = "application/x-www-form-urlencoded";
-    private final WebUi writes = new WebUi(example("writes.jgl"), "writes");
-    private final WebUi greeting = new WebUi(example("greeting.jgl"), "greeting");
-    private final WebUi arrays = new WebUi(example("arrays.jgl"), "arrays");
-    private final WebUi shop = new WebUi(shop(), "corner_shop");
+    private final WebUi writes = new WebUi(example("store/resources/items/item.jgl"), "Corner store");
+    private final WebUi greeting = new WebUi(example("greeting/resources/greetings/greeting.jgl"), "Greeting");
+    private final WebUi arrays = new WebUi(example("people/resources/people/person.jgl"), "People");
+    private final WebUi shop = new WebUi(shop(), WebUi.nameOf(Path.of("projects/corner_shop")));
 
     @Test
     void claimsOnlyTheRootAndWebPaths() {
@@ -140,7 +140,7 @@ class WebUiTest {
 
     @Test
     void refusalsShowTheAppsOwnMessage() {
-        var positive = run(greeting, "hello/hello", "in.name=Ada&in.visits=0");
+        var positive = run(greeting, "greetings/find-greeting", "in.name=Ada&in.visits=0");
         assertEquals(400, positive.status(), positive.body());
         assertTrue(positive.body().contains("Visits must be positive") && positive.body().contains("value=\"Ada\""), positive.body());
         var missing = run(shop, "reports/find-report", "in.name=none");
@@ -163,7 +163,7 @@ class WebUiTest {
 
     @Test
     void pathAndQueryValuesAreEncodedOnce() {
-        var plus = run(greeting, "hello/hello", "in.name=a%2Bb+c%3F%26&in.visits=2");
+        var plus = run(greeting, "greetings/find-greeting", "in.name=a%2Bb+c%3F%26&in.visits=2");
         assertEquals(200, plus.status(), plus.body());
         assertTrue(plus.body().contains("Hello, a+b c?&amp;"), plus.body());
     }
@@ -231,11 +231,11 @@ class WebUiTest {
     private WebResponse[] pages() {
         return new WebResponse[]{
                 get(shop, "/web"), get(shop, "/web/items"), get(shop, "/web/items/add-item"), get(shop, "/web/reports"),
-                get(writes, "/web/items/delete-item"), get(greeting, "/web/health"), get(shop, "/web/nope"),
+                get(writes, "/web/items/delete-item"), get(greeting, "/web/greetings"), get(shop, "/web/nope"),
                 shop.failure(403, false), shop.failure(500, true),
                 run(writes, "items/add-item", "in.title=Desk&in.quantity=3"), run(writes, "items/add-item", "in.quantity=x"),
                 run(writes, "items/delete-item", "in.id=7"), run(shop, "reports/find-report", "in.name=none"),
-                run(greeting, "hello/hello", "in.name=Ada&in.visits=0"), run(arrays, "people/find-people", "in.empty=false")};
+                run(greeting, "greetings/find-greeting", "in.name=Ada&in.visits=0"), run(arrays, "people/find-people", "in.empty=false")};
     }
 
     private static WebResponse get(WebUi ui, String target) {

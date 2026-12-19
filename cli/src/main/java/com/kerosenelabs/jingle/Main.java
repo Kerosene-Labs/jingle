@@ -45,25 +45,24 @@ public final class Main {
         register("remove", "Remove a direct Java dependency", input ->
                 installed(new Dependencies(Path.of("")).remove(input.argument("GROUP:ARTIFACT"))))
                 .argument("GROUP:ARTIFACT");
-        register("new", "Create a file or a resource project", this::create)
-                .argument("PATH").flag("project", "Create a new project directory");
+        register("new", "Create a project directory", this::create).argument("PROJECT");
         register("add", "Create a resource in this directory", this::add)
                 .argument("KIND").argument("NAME");
         register("inspect", "Print checked resources, types and routes as JSON",
-                input -> System.out.println(JSON.writeValueAsString(Sources.inspect(Path.of(input.argument("FILE")))))).argument("FILE");
+                input -> System.out.println(JSON.writeValueAsString(Sources.inspect(Path.of(input.argument("PROJECT")))))).argument("PROJECT");
         register("mcp", "Serve read-only project tools over stdio",
                 input -> new McpServer(JSON, input.value("project").map(Path::of).orElse(null), VERSION).listen(System.in, System.out))
                 .option("project", "DIR", "Restrict to one project (default per-call project argument)");
-        register("check", "Validate without serving", this::check)
-                .argument("FILE").flag("json", "Write structured diagnostics");
+        register("check", "Validate a project or one .jgl file", this::check)
+                .argument("PATH").flag("json", "Write structured diagnostics");
         register("analyze", "List symbols, references and effects, or trace a change", this::analyze)
-                .argument("FILE").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
+                .argument("PROJECT").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
         register("eval", "Evaluate one request (default GET)", this::evaluate)
-                .argument("FILE").argument("TARGET")
+                .argument("PROJECT").argument("TARGET")
                 .option("method", "METHOD", "GET, POST, PUT, PATCH or DELETE")
                 .option("body", "JSON", "JSON request object");
         register("run", "Serve local HTTPS (8443 by default, 0 for any free port)", this::serve)
-                .argument("FILE").option("port", "N", "Local HTTPS port")
+                .argument("PROJECT").option("port", "N", "Local HTTPS port")
                 .option("log-format", "FORMAT", "Request log on stderr: text (default) or json");
         register("lsp", "Serve diagnostics and semantic tools over stdio",
                 input -> exitCode = new LanguageServer(JSON).listen(System.in, System.out));
@@ -93,7 +92,7 @@ public final class Main {
     private void help(PrintStream out) {
         out.println("Jingle — " + parser.getApplicationDescription());
         out.println();
-        out.println("For check, analyze, inspect, eval and run, FILE may also be a project directory containing resources/.");
+        out.println("PROJECT is a directory containing resources/. check also accepts one file.");
         out.println();
         for (Command command : parser.getCommands()) {
             out.printf("  jingle %-25s %s%n", command.getUsage(), command.getHelpText());
@@ -112,8 +111,7 @@ public final class Main {
             } else {
                 for (var failure : e.failures()) {
                     var problem = failure.diagnostic();
-                    String file = failure.file() == null ? input.argument("FILE") : failure.file();
-                    System.err.printf("%s:%d:%d [%s] %s%n", file, problem.line(), problem.column(),
+                    System.err.printf("%s:%d:%d [%s] %s%n", failure.file(), problem.line(), problem.column(),
                             problem.code(), StaticAnalysis.message(failure));
                 }
             }
@@ -138,21 +136,18 @@ public final class Main {
     }
 
     private void create(Arguments input) throws IOException {
-        Path target = Path.of(input.argument("PATH"));
-        if (input.has("project")) {
-            Files.createDirectory(target);
-            for (String path : new String[]{
-                    "types/status.jgl",
-                    "resources/health/health.jgl",
-                    "resources/reports/report.jgl",
-                    "resources/reports/types/summary.jgl",
-                    "resources/reports/lib/labels.jgl"}) {
-                Path file = target.resolve(path);
-                Files.createDirectories(file.getParent());
-                copyExample("/catalog/" + path, file);
-            }
-        } else {
-            copyExample("/greeting.jgl", target);
+        Path target = Path.of(input.argument("PROJECT"));
+        if (target.toString().endsWith(".jgl")) throw new UsageException("Name a project directory, not a .jgl file.");
+        Files.createDirectory(target);
+        for (String path : new String[]{
+                "types/status.jgl",
+                "resources/health/health.jgl",
+                "resources/reports/report.jgl",
+                "resources/reports/types/summary.jgl",
+                "resources/reports/lib/labels.jgl"}) {
+            Path file = target.resolve(path);
+            Files.createDirectories(file.getParent());
+            copyExample("/catalog/" + path, file);
         }
         System.out.println("Created " + target);
     }
@@ -167,11 +162,11 @@ public final class Main {
     }
 
     private Program load(Arguments input) throws IOException {
-        return Sources.load(Path.of(input.argument("FILE")));
+        return Sources.load(Path.of(input.argument("PROJECT")));
     }
 
     private void check(Arguments input) throws IOException {
-        String file = input.argument("FILE");
+        String file = input.argument("PATH");
         var analysis = StaticAnalysis.check(Path.of(file));
         if (input.has("json")) {
             var result = JSON.createObjectNode().put("file", file).put("ok", true);
@@ -188,7 +183,7 @@ public final class Main {
     }
 
     private void analyze(Arguments input) throws IOException {
-        var analysis = StaticAnalysis.check(Path.of(input.argument("FILE")));
+        var analysis = new StaticAnalysis(load(input));
         var report = new AnalysisReport(analysis);
         var at = input.value("at");
         if (at.isEmpty()) {
@@ -240,9 +235,11 @@ public final class Main {
             default -> throw new UsageException("Log format must be text or json.");
         };
         var program = load(input);
-        // The console is named after the project directory or the file, also when the argument is a dot.
-        String name = Path.of(input.argument("FILE")).toAbsolutePath().normalize().getFileName().toString();
-        var console = new WebUi(program, name.endsWith(".jgl") ? name.substring(0, name.length() - 4) : name);
+        Path project = Path.of(input.argument("PROJECT"));
+        // Without a name in jingle.toml, use the directory name, also when the argument is a dot.
+        String name = new Dependencies(project).projectName()
+                .orElseGet(() -> WebUi.nameOf(project.toAbsolutePath().normalize()));
+        var console = new WebUi(program, name);
         new LocalServer(program::evaluate, console, JSON, new ServerLog(System.err, format, JSON))
                 .serve(Integer.parseInt(port), System.out);
     }

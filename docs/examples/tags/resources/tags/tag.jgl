@@ -1,0 +1,30 @@
+web resource Tag
+    function decorate returns Text
+        accepts value as Text
+        return "[" + value + "]"
+    end
+
+    function combine returns Text
+        accepts first as Text
+        accepts second as Text
+        return first + " " + second
+    end
+
+    function valid returns Boolean
+        accepts value as Text
+        return value is not ""
+    end
+
+    endpoint GET "/"
+        allow public
+        accepts left as Text from query
+        accepts right as Text from query
+        if valid(left)
+            let a as Text be decorate(left)
+            let b as Text be decorate(right)
+            return {"tags": combine(a, b)} with 200
+        else
+            return {"error": "Missing left tag"} with 400
+        end
+    end
+end

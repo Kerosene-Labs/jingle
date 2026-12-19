@@ -127,7 +127,24 @@ class SourcesTest {
         write("resources/reports/policy.jgl", "allow public");
         fails("JGL202");
         Files.delete(file.resolveSibling("policy.jgl"));
-        write("resources/reports/lib/test.jgl", Files.readString(Path.of("../docs/examples/health.jgl")));
+        write("resources/reports/lib/test.jgl", "endpoint GET \"/\"\nallow public\nreturn {} with 200\nend");
         fails("JGL202");
+    }
+
+    @Test
+    void runsOnlyProjectsAndChecksSingleFiles() throws Exception {
+        Path examples = Path.of("../docs/examples");
+        Path item = examples.resolve("store/resources/items/item.jgl");
+        assertTrue(assertThrows(java.io.IOException.class, () -> Sources.load(item)).getMessage().contains("jingle check"));
+        assertThrows(java.io.IOException.class, () -> Sources.inspect(item));
+        assertThrows(java.io.IOException.class, () -> Sources.load(examples.resolve("absent")));
+        // The definition uses a type and a helper from its project.
+        assertNotNull(Sources.check(examples.resolve("catalog/resources/reports/report.jgl")));
+        assertNotNull(Sources.check(examples.resolve("catalog/types/status.jgl")));
+        // Outside a project, a definition stands alone and its file name does not matter.
+        Path alone = write("drafts/any name.jgl", Files.readString(item));
+        assertNotNull(Sources.check(alone));
+        Files.writeString(alone, Files.readString(item).replace("title as Text", "title as Missing"));
+        assertThrows(SourceError.class, () -> Sources.check(alone));
     }
 }

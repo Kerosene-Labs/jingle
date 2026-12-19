@@ -62,13 +62,23 @@ public final class Program {
     }
 
     public static Program parse(String source) {
+        return single(null, source);
+    }
+
+    /** A resource definition can be checked on its own when it needs no types or helpers from a project. */
+    private static Program single(String name, String source) {
         var symbols = new Symbols();
-        return link(List.of(new Parser(null, source, symbols)), symbols);
+        var parser = new Parser(name, source, symbols);
+        return parser.startsResource() ? new ResourceChecker().single(name, source) : link(List.of(parser), symbols);
     }
 
     /** Check a set of named sources as one program, in stable file name order. */
     public static Program parseFiles(Map<String, String> sources) {
         if (sources.isEmpty()) throw new IllegalArgumentException("No Jingle sources supplied.");
+        if (sources.size() == 1) {
+            var only = sources.entrySet().iterator().next();
+            return single(only.getKey(), only.getValue());
+        }
         var symbols = new Symbols();
         var files = new ArrayList<Parser>();
         new TreeMap<>(sources).forEach((name, source) -> files.add(new Parser(name, source, symbols)));
@@ -83,7 +93,7 @@ public final class Program {
             throw new SourceError(files.getFirst().current(), "JGL001", "Declare at least one endpoint.");
         }
         var failures = new ArrayList<SourceError>();
-        var scope = symbols.link(null, true, null, pending, new LinkedHashMap<>(), Map.of(), failures);
+        var scope = symbols.link(null, false, null, pending, new LinkedHashMap<>(), Map.of(), failures);
         SourceError.reject(failures);
         return new Program(List.of(scope), Map.of());
     }

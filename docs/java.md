@@ -4,12 +4,12 @@ Use a public static method to reuse a trusted library. Jingle resolves the exact
 
 ## Try a JDK method
 
-After the [Java 21 build](getting-started.md#build-once), run the [numbers service](examples/java.jgl) from the repository root.
+After the [Java 21 build](getting-started.md#build-once), run the [numbers service](examples/numbers/resources/numbers/number.jgl) from the repository root.
 
 ```sh
-./jingle check docs/examples/java.jgl
-./jingle eval docs/examples/java.jgl /api/numbers/-7
-./jingle eval docs/examples/java.jgl /api/numbers/oops
+./jingle check docs/examples/numbers
+./jingle eval docs/examples/numbers /api/numbers/-7
+./jingle eval docs/examples/numbers /api/numbers/oops
 ```
 
 The first request calls `Long.parseLong` and then `Math.max`. It returns status 200 and `{"value":0}`. The second takes the declared `InvalidInteger` arm and returns status 400 and `{"error":"Invalid integer"}`.
@@ -24,7 +24,7 @@ end
 
 Use the alias like any other function when the import declares no failures. For a fallible import, use `match` in the endpoint. The example binds `number` only in the success arm. A failure arm receives no Java exception or message.
 
-Run `./jingle check fixtures/invalid/missing-java-case.jgl`. It exits 1 with JGL115 at the call on line 10. Restore the missing `on InvalidInteger` arm as shown in [java.jgl](examples/java.jgl). Every case must return a response on every path.
+Run `./jingle check fixtures/invalid/missing-java-case.jgl`. It exits 1 with JGL115 at the call on line 10. Restore the missing `on InvalidInteger` arm as shown in [number.jgl](examples/numbers/resources/numbers/number.jgl). Every case must return a response on every path.
 
 ## Install a Maven Central library
 
@@ -57,7 +57,7 @@ See the [dependency reference](reference.md#project-dependencies) for cache loca
 
 ## Bring a library
 
-[Names.java](examples/java-library/Names.java) is a small Java library. Its [Jingle caller](examples/java-library/names.jgl) handles a lookup timeout and passes a typed list to an uppercase helper. Compile just the library. Jingle source stays interpreted.
+[Names.java](examples/java-library/Names.java) is a small Java library. Its [Jingle caller](examples/java-library/resources/names/name.jgl) handles a lookup timeout and passes a typed list to an uppercase helper. Compile just the library. Jingle source stays interpreted.
 
 ```sh
 mkdir -p cli/target/java-example
@@ -66,9 +66,9 @@ jar --create --file cli/target/names.jar -C cli/target/java-example .
 (
     export JINGLE_JAVA_CLASSPATH="$PWD/cli/target/names.jar"
     export JINGLE_JAVA_ALLOW='example.Names.uppercase(List of Text):List of Text;example.Names.lookup(Text):Text!java.util.concurrent.TimeoutException'
-    ./jingle check docs/examples/java-library/names.jgl
-    ./jingle eval docs/examples/java-library/names.jgl /api/names/Ada
-    ./jingle eval docs/examples/java-library/names.jgl /api/names/slow
+    ./jingle check docs/examples/java-library
+    ./jingle eval docs/examples/java-library /api/names/Ada
+    ./jingle eval docs/examples/java-library /api/names/slow
 )
 ```
 

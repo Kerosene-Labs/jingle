@@ -91,7 +91,7 @@ class CliIT {
 
     @Test
     void evaluatesEmptyAndPopulatedArrays() throws Exception {
-        String source = EXAMPLES.resolve("arrays.jgl").toString();
+        String source = EXAMPLES.resolve("people").toString();
         assertEquals("{\"status\":200,\"body\":{\"items\":[]}}", invoke(0, "eval", source, "/api/people?empty=true"));
         var items = JSON.readTree(invoke(0, "eval", source, "/api/people?empty=false")).at("/body/items");
         assertEquals(2, items.size());
@@ -102,35 +102,32 @@ class CliIT {
 
     @Test
     void interpretsEditsWithOnlyJavaBaseAndLeavesTheSourceDirectoryUntouched() throws Exception {
-        Path project = Files.createDirectory(directory.resolve("standalone app"));
-        Path file = project.resolve("app.jgl");
-        String source = Files.readString(EXAMPLES.resolve("health.jgl"));
+        Path project = directory.resolve("small app");
+        Path file = Files.createDirectories(project.resolve("resources/health")).resolve("health.jgl");
+        String source = Files.readString(EXAMPLES.resolve("greeting/resources/health/health.jgl"));
         Files.writeString(file, source);
-        var eval = command("eval", "app.jgl", "/api/health").directory(project.toFile());
+        var eval = command("eval", ".", "/api/health").directory(project.toFile());
         eval.command().add(1, "--limit-modules=java.base");
         eval.environment().put("PATH", "");
         assertEquals("{\"status\":200,\"body\":{\"ready\":true}}", invoke(0, eval));
         Files.writeString(file, source.replace("true", "false"));
         assertEquals("{\"status\":200,\"body\":{\"ready\":false}}", invoke(0, eval));
-        try (var files = Files.list(project)) {
-            assertEquals(List.of(file), files.toList());
+        try (var files = Files.walk(project)) {
+            assertEquals(List.of(file), files.filter(Files::isRegularFile).toList());
         }
     }
 
     @Test
-    void createsChecksAndRunsTheDocumentedExample() throws Exception {
-        Path source = directory.resolve("my example.jgl");
-        assertEquals("Created " + source, invoke(0, "new", source.toString()));
-        assertEquals(Files.readString(EXAMPLES.resolve("greeting.jgl")), Files.readString(source));
-        assertEquals("OK " + source, invoke(0, "check", source.toString()));
-        var result = JSON.readTree(invoke(0, "eval", source.toString(), "/api/hello/Ada?visits=2"));
-        assertEquals(200, result.path("status").asInt());
-        assertEquals("Hello, Ada", result.path("body").path("message").asText());
-        assertEquals(2, result.path("body").path("visits").asInt());
-        assertTrue(JSON.readTree(invoke(0, "check", "--json", source.toString())).path("ok").asBoolean());
-        Files.writeString(source, "keep this");
-        assertTrue(invoke(2, "new", source.toString()).contains("already exists"));
-        assertEquals("keep this", Files.readString(source));
+    void runsProjectsAndOnlyChecksSingleFiles() throws Exception {
+        String project = EXAMPLES.resolve("greeting").toString();
+        var result = JSON.readTree(invoke(0, "eval", project, "/api/greetings/Ada?visits=2"));
+        assertEquals("{\"message\":\"Hello, Ada\",\"visits\":2}", result.path("body").toString());
+        String file = EXAMPLES.resolve("greeting/resources/greetings/greeting.jgl").toString();
+        assertEquals("OK " + file, invoke(0, "check", file));
+        for (String[] args : List.of(new String[]{"run", file}, new String[]{"eval", file, "/api/greetings/Ada?visits=2"},
+                new String[]{"inspect", file}, new String[]{"analyze", file})) {
+            assertTrue(invoke(2, args).contains("Expected a project directory, not " + file), args[0]);
+        }
     }
 
     @Test
@@ -140,7 +137,7 @@ class CliIT {
         assertEquals("JGL108", diagnostic.path("code").asText());
         assertEquals(4, diagnostic.path("line").asInt());
         assertEquals(22, diagnostic.path("column").asInt());
-        assertTrue(invoke(1, "run", bad).contains(":4:22 [JGL108]"));
+        assertTrue(invoke(1, "check", bad).contains(":4:22 [JGL108]"));
         assertTrue(invoke(2, "check", directory.resolve("absent.jgl").toString()).contains("absent.jgl"));
         assertTrue(invoke(2, "run", bad, "--port", "65536").contains("Port"));
         assertTrue(invoke(2, "run", bad, "--log-format", "xml").contains("text or json"));
@@ -180,18 +177,19 @@ class CliIT {
 
     @Test
     void analyzesImpactAndOnlySuggestsUnambiguousVisibleRepairs() throws Exception {
-        String file = EXAMPLES.resolve("analysis.jgl").toString();
-        var inventory = JSON.readTree(invoke(0, "analyze", file));
+        String project = EXAMPLES.resolve("analysis").toString();
+        String file = "resources/greetings/greeting.jgl";
+        var inventory = JSON.readTree(invoke(0, "analyze", project));
         assertTrue(inventory.path("warnings").isEmpty());
-        var detail = JSON.readTree(invoke(0, "analyze", file, "--at", file + ":16:28"));
+        var detail = JSON.readTree(invoke(0, "analyze", project, "--at", file + ":17:32"));
         assertEquals("greet", detail.at("/symbol/definition/name").asText());
         assertEquals("REQUIRES_CONSTANTS", detail.at("/symbol/execution").asText());
         assertEquals("prefix", detail.at("/symbol/captures/0/name").asText());
-        assertEquals("GET /hello/{name}", detail.at("/affected/0/name").asText());
+        assertEquals("GET /greetings/{name}", detail.at("/affected/0/name").asText());
         assertEquals("CALL", detail.at("/references/0/relation").asText());
-        assertEquals("Hello, Ada!", JSON.readTree(invoke(0, "eval", file, "/api/hello/Ada")).at("/body/message").asText());
-        assertTrue(invoke(2, "analyze", file, "--at", file + ":1:1").contains("No declaration"));
-        assertTrue(invoke(2, "analyze", file, "--at", "invalid").contains("--at"));
+        assertEquals("Hello, Ada!", JSON.readTree(invoke(0, "eval", project, "/api/greetings/Ada")).at("/body/message").asText());
+        assertTrue(invoke(2, "analyze", project, "--at", file + ":1:1").contains("No declaration"));
+        assertTrue(invoke(2, "analyze", project, "--at", "invalid").contains("--at"));
         var impact = JSON.readTree(invoke(0, "analyze", EXAMPLES.resolve("catalog").toString(),
                 "--at", "resources/reports/types/summary.jgl:2:9"));
         assertEquals("FIELD", impact.at("/references/0/relation").asText());
@@ -213,24 +211,24 @@ class CliIT {
         String help = invoke(0, "--help");
         assertEquals("Jingle — Write less. Get some REST.", help.lines().findFirst().orElseThrow());
         assertEquals(help, invoke(0));
-        assertTrue(help.contains("jingle run FILE [--port N] [--log-format FORMAT]"));
-        assertTrue(help.contains("jingle check FILE [--json]"));
+        assertTrue(help.contains("jingle run PROJECT [--port N] [--log-format FORMAT]"));
+        assertTrue(help.contains("jingle check PATH [--json]"));
         assertTrue(help.contains("jingle lsp"));
         Path file = directory.resolve("--starter.jgl");
-        invoke(0, "new", file.toString());
+        Files.copy(EXAMPLES.resolve("greeting/resources/greetings/greeting.jgl"), file);
         var check = JSON.readTree(invoke(0, "check", file.toString(), "--json"));
         assertTrue(check.path("ok").asBoolean());
         assertEquals(file.toString(), check.path("file").asText());
         assertEquals("OK --starter.jgl", invoke(0, command("check", "--", "--starter.jgl")
                 .directory(directory.toFile())));
-        var reply = JSON.readTree(invoke(0, "eval", file.toString(), "/api/hello/A--B?visits=2"));
+        var reply = JSON.readTree(invoke(0, "eval", EXAMPLES.resolve("greeting").toString(), "/api/greetings/A--B?visits=2"));
         assertEquals("Hello, A--B", reply.path("body").path("message").asText());
     }
 
     @Test
     void invalidArgumentsHaveNoSideEffectsOrProtocolOutput() throws Exception {
         Path file = directory.resolve("must-not-exist.jgl");
-        for (String[] args : List.of(new String[]{"new", file.toString(), "extra"},
+        for (String[] args : List.of(new String[]{"new", file.toString()}, new String[]{"new", "missing", "extra"},
                 new String[]{"check", "--json", "--json", "missing.jgl"},
                 new String[]{"eval", "missing.jgl"},
                 new String[]{"run", "missing.jgl", "--port"},
@@ -246,7 +244,7 @@ class CliIT {
     @Test
     void createsAnExtensibleResourceProjectAndNeverOverwritesAnExistingDirectory() throws Exception {
         Path project = directory.resolve("sample app");
-        assertEquals("Created " + project, invoke(0, "new", "--project", project.toString()));
+        assertEquals("Created " + project, invoke(0, "new", project.toString()));
         assertEquals("OK .", invoke(0, command("check", ".").directory(project.toFile())));
         assertFalse(Files.exists(project.resolve("src")));
         Path catalog = EXAMPLES.resolve("catalog");
@@ -260,13 +258,13 @@ class CliIT {
         assertEquals(200, JSON.readTree(invoke(0, "eval", project.toString(), "/api/customers")).path("status").asInt());
         var helper = project.resolve("resources/reports/lib/labels.jgl");
         Files.writeString(helper, Files.readString(helper).replace("Report for", "Summary for"));
-        assertTrue(invoke(2, "new", "--project", project.toString()).contains("already exists"));
+        assertTrue(invoke(2, "new", project.toString()).contains("already exists"));
         String reply = invoke(0, command("eval", ".", "/api/reports/Ada").directory(project.toFile()));
         assertEquals("Summary for Ada", JSON.readTree(reply).path("body").path("label").asText());
     }
 
     @Test
-    void requiresResourcesForDirectoriesAndKeepsStandaloneFilesIndependent() throws Exception {
+    void requiresResourcesForDirectoriesAndChecksLooseFilesAlone() throws Exception {
         Path legacy = Path.of("../fixtures/invalid/legacy-project");
         for (Path root : List.of(directory, legacy, legacy.resolve("src"))) {
             var error = JSON.readTree(invoke(1, "check", "--json", root.toString()));
@@ -283,7 +281,7 @@ class CliIT {
     @Test
     void reportsTheActualSourceAndNeverCombinesUnfinishedFiles() throws Exception {
         Path project = directory.resolve("my service");
-        invoke(0, "new", "--project", project.toString());
+        invoke(0, "new", project.toString());
         String path = "resources/reports/lib/labels.jgl";
         Path first = project.resolve(path);
         Path second = first.resolveSibling("more.jgl");
@@ -312,7 +310,7 @@ class CliIT {
     void reportsAnOccupiedPortWithoutAnnouncingReadiness() throws Exception {
         try (var listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             String port = Integer.toString(listener.getLocalPort());
-            String message = invoke(2, "run", EXAMPLES.resolve("health.jgl").toString(), "--port", port);
+            String message = invoke(2, "run", EXAMPLES.resolve("greeting").toString(), "--port", port);
             assertEquals("jingle: Cannot bind 127.0.0.1:" + port + ". Try --port 0.", message);
         }
     }

@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class HttpsIT {
     @Test
     void dispatchesWritesAndRejectsInvalidBodiesOverTls(@TempDir Path directory) throws Exception {
-        String source = CliIT.EXAMPLES.resolve("writes.jgl").toString();
+        String source = CliIT.EXAMPLES.resolve("store").toString();
         Path log = directory.resolve("server.log");
         Path errors = directory.resolve("events.log");
         var server = CliIT.command("run", source, "--port", "0")
@@ -75,6 +75,9 @@ class HttpsIT {
                     }
                     if (test.status() == 405) assertEquals("PUT, PATCH, DELETE", reply.headers().firstValue("Allow").orElseThrow());
                 }
+                var console = client.send(HttpRequest.newBuilder(origin.resolve("/web/items"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertTrue(console.body().contains("| Corner store</title>"), console.body());
                 var unprefixed = client.send(HttpRequest.newBuilder(origin.resolve("/items"))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(404, unprefixed.statusCode(), unprefixed.body());
@@ -106,7 +109,7 @@ class HttpsIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"greeting.jgl", "catalog", "arrays.jgl", "java.jgl"})
+    @ValueSource(strings = {"greeting", "catalog", "people", "numbers"})
     void servesTheSameProgramOverVerifiedLoopbackTls(String example, @TempDir Path directory) throws Exception {
         Path source = CliIT.EXAMPLES.resolve(example);
         var program = Sources.load(source);
@@ -126,9 +129,9 @@ class HttpsIT {
             try (var client = clientTrusting(certificate)) {
                 for (String target : List.of("/api/numbers/-7", "/api/numbers/oops", "/api/numbers/44",
                         "/api/people?empty=true", "/api/people?empty=false",
-                        "/api/health", "/api/reports/Ada", "/api/missing", "/api/hello/Ada?visits=3", "/api/hello/Ada?visits=0",
-                        "/api/hello/Ren%C3%A9e?visits=1", "/api/hello/%22A%22?visits=3", "/api/hello/Ada?visits=-1",
-                        "/api/hello/Ada?visits=1&visits=2", "/api/hello/Ada?visits=", "/api/hello/Ada?visits", "/api/hello/Ada")) {
+                        "/api/health", "/api/reports/Ada", "/api/missing", "/api/greetings/Ada?visits=3", "/api/greetings/Ada?visits=0",
+                        "/api/greetings/Ren%C3%A9e?visits=1", "/api/greetings/%22A%22?visits=3", "/api/greetings/Ada?visits=-1",
+                        "/api/greetings/Ada?visits=1&visits=2", "/api/greetings/Ada?visits=", "/api/greetings/Ada?visits", "/api/greetings/Ada")) {
                     var request = HttpRequest.newBuilder(origin.resolve(target)).timeout(Duration.ofSeconds(4)).build();
                     var response = client.send(request, HttpResponse.BodyHandlers.ofString());
                     var expected = program.get(target);
@@ -161,7 +164,7 @@ class HttpsIT {
     void logsFailuresWithoutRequestDataOrStackTraces(@TempDir Path directory) throws Exception {
         Path log = directory.resolve("server.log");
         Path events = directory.resolve("events.log");
-        Process process = CliIT.command("run", CliIT.EXAMPLES.resolve("greeting.jgl").toString(), "--port", "0",
+        Process process = CliIT.command("run", CliIT.EXAMPLES.resolve("greeting").toString(), "--port", "0",
                 "--log-format", "json").redirectError(events.toFile()).redirectOutput(log.toFile()).start();
         try {
             awaitReady(process, log);
@@ -170,10 +173,10 @@ class HttpsIT {
             int port = URI.create(lines.get(1).substring("Listening on ".length())).getPort();
             String headers = " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer sentinel\r\n";
             for (String request : List.of(
-                    "GET /api/hello/sentinel?visits=sentinel" + headers + "\r\n",
-                    "GET /api/hello/sentinel?visits=1&sentinel=sentinel" + headers + "\r\n",
+                    "GET /api/greetings/sentinel?visits=sentinel" + headers + "\r\n",
+                    "GET /api/greetings/sentinel?visits=1&sentinel=sentinel" + headers + "\r\n",
                     "GET /api/sentinel?token=sentinel" + headers + "\r\n",
-                    "POST /api/hello/sentinel" + headers + "Content-Length: 8\r\n\r\nsentinel")) {
+                    "POST /api/greetings/sentinel" + headers + "Content-Length: 8\r\n\r\nsentinel")) {
                 String response = exchange(context, port, request);
                 assertFalse(response.contains("sentinel"), response);
                 assertTrue(response.contains("requestId"), response);
@@ -184,7 +187,7 @@ class HttpsIT {
             assertTrue(unsupported.contains("\"not_implemented\""), unsupported);
             assertFalse(unsupported.contains("sentinel"), unsupported);
             for (String request : List.of(
-                    "GET /api/hello/Ada?visits=%zzsentinel" + headers + "\r\n",
+                    "GET /api/greetings/Ada?visits=%zzsentinel" + headers + "\r\n",
                     "GET /api/health" + headers + "Content-Length: sentinel\r\n\r\n")) {
                 String response = exchange(context, port, request);
                 assertTrue(response.startsWith("HTTP/1.1 400 "), response);
@@ -198,7 +201,7 @@ class HttpsIT {
             assertEquals(List.of("server_started", "request", "request", "request", "request",
                     "malformed_request", "malformed_request", "malformed_request", "connection_failed"),
                     entries.stream().map(entry -> entry.path("event").asText()).toList());
-            assertEquals("/hello/{name}", entries.get(1).path("route").asText());
+            assertEquals("/greetings/{name}", entries.get(1).path("route").asText());
             assertEquals("invalid_input", entries.get(1).path("code").asText());
             assertEquals("visits", entries.get(1).path("field").asText());
             assertEquals("unknown_query", entries.get(2).path("code").asText());

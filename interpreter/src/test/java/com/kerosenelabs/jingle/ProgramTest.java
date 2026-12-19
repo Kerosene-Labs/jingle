@@ -30,18 +30,16 @@ class ProgramTest {
 
     @Test
     void runsBothDocumentedPrograms() throws Exception {
-        var health = Program.parse(Files.readString(EXAMPLES.resolve("health.jgl")));
-        var greeting = Program.parse(Files.readString(EXAMPLES.resolve("greeting.jgl")));
+        var health = Program.parse(Files.readString(EXAMPLES.resolve("greeting/resources/health/health.jgl")));
+        var greeting = Program.parse(Files.readString(EXAMPLES.resolve("greeting/resources/greetings/greeting.jgl")));
         assertEquals(new Program.Response(200, Map.of("ready", true)), health.get("/api/health"));
-        assertEquals(health.get("/api/health"), greeting.get("/api/health"));
         assertEquals(new Program.Response(200, Map.of("message", "Hello, Ada", "visits", 2L)),
-                greeting.get("/api/hello/Ada?visits=2"));
+                greeting.get("/api/greetings/Ada?visits=2"));
         assertEquals(new Program.Response(400, Map.of("error", "Visits must be positive")),
-                greeting.get("/api/hello/Ada?visits=-1"));
-        assertEquals(404, greeting.get("/api/hello").status());
+                greeting.get("/api/greetings/Ada?visits=-1"));
+        assertEquals(404, greeting.get("/api/greetings").status());
         assertEquals(404, greeting.get("/api/not-here").status());
-        assertEquals(404, greeting.get("/health").status());
-        assertEquals(404, greeting.get("/hello/Ada?visits=2").status());
+        assertEquals(404, greeting.get("/greetings/Ada?visits=2").status());
         assertEquals(404, greeting.get("/").status());
     }
 

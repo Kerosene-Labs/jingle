@@ -31,8 +31,8 @@ jobs:
       - name: Verify the interpreter, packaged CLI, LSP and HTTPS server
         run: |
           ./mvnw -B -ntp clean verify
-          ./jingle check docs/examples/greeting.jgl
-          ./jingle eval docs/examples/greeting.jgl '/api/hello/Ada?visits=2'
+          ./jingle check docs/examples/greeting
+          ./jingle eval docs/examples/greeting '/api/greetings/Ada?visits=2'
 
   zed:
     runs-on: ubuntu-latest

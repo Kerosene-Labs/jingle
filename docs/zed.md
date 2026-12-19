@@ -1,6 +1,6 @@
 # Edit Jingle in Zed
 
-Open [greeting.jgl](examples/greeting.jgl) in this project after installing the extension. The status bar should say **Jingle**. Keywords, strings, numbers, types, variables, comments, booleans and `+` receive colors from your theme. Try editing a string before saving. Highlighting works while the program is incomplete.
+Open [greeting.jgl](examples/greeting/resources/greetings/greeting.jgl) in this project after installing the extension. The status bar should say **Jingle**. Keywords, strings, numbers, types, variables, comments, booleans and `+` receive colors from your theme. Try editing a string before saving. Highlighting works while the program is incomplete.
 
 ## Install from a checkout
 
@@ -35,7 +35,7 @@ After rebuilding the JAR, focus a `.jgl` editor and run **editor: restart langua
 - Hover over `label(name)` to see the typed signature. Jump to its definition in `lib/labels.jgl`. On the JSON key `"label"`, the definition is the typed field in `types/summary.jgl`.
 - In `types/summary.jgl`, add `has active as Boolean` before `end`. The server reports a missing field in the report endpoint. Clients that support related locations can jump to the new declaration. Try jumping from `label(name)` to the helper while the field is still missing. Undo the edit.
 - Change `name` to `nmae` in the call without saving. JGL108 identifies the typo. The server offers a quick fix if it can verify the repair. Undo the change or apply the fix to clear the diagnostic.
-- In [calls.jgl](examples/calls.jgl), request signature help after the comma in `combine(a, b)`. It highlights `second as Text` even if you delete the second argument.
+- In [tag.jgl](examples/tags/resources/tags/tag.jgl), request signature help after the comma in `combine(a, b)`. It highlights `second as Text` even if you delete the second argument.
 - Search for `label` with workspace symbols. Open projects include checked sibling files. Inspect references or a call hierarchy, request completions, open the symbol outline or rename a binding. The available UI actions depend on the editor. A rename must preserve binding identity. Resource names and endpoint templates require manual file or route changes.
 - If only the response shapes fail, navigation still follows the current bindings. Renames require a passing check. An unresolved name or incomplete syntax can limit the editor to lexical highlighting, contextual completions and signature help. The server discards stale bindings on each edit.
 

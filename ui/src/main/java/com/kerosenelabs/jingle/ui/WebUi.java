@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -40,7 +41,12 @@ public final class WebUi {
     private final Console console;
     private final HtmlRenderer renderer;
 
-    /** @param name the name of the app as its source directory or file spells it, such as order_desk */
+    /** The app name for a project that does not declare one: order_desk becomes Order desk. */
+    public static String nameOf(Path project) {
+        return Wording.label(String.valueOf(project.getFileName()));
+    }
+
+    /** @param name the name of the app as people should read it */
     public WebUi(Program program, String name) {
         this.program = Objects.requireNonNull(program, "program");
         this.console = Console.of(Inspection.of(program), name);

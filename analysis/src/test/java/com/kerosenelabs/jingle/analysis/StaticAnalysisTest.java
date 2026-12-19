@@ -54,15 +54,15 @@ class StaticAnalysisTest {
 
     @Test
     void separatesCallsFromReadsAndTracesIndirectImpactThroughInitializers() throws Exception {
-        var analysis = StaticAnalysis.check(EXAMPLES.resolve("analysis.jgl"));
+        var analysis = StaticAnalysis.check(EXAMPLES.resolve("analysis"));
         var greet = symbol(analysis, "greet");
         var prefix = symbol(analysis, "prefix");
-        var endpoint = symbol(analysis, "GET /hello/{name}");
+        var endpoint = symbol(analysis, "GET /greetings/{name}");
         assertEquals(List.of(prefix), analysis.summary(greet).captures());
         assertEquals(StaticAnalysis.Execution.REQUIRES_CONSTANTS, analysis.summary(greet).execution());
         assertEquals(List.of(Effect.READ_PATH, Effect.RESPOND), analysis.summary(endpoint).effects());
         assertEquals(StaticAnalysis.Execution.LOCAL_ONLY, analysis.summary(endpoint).execution());
-        assertEquals(List.of("welcome", "greet", "GET /hello/{name}", "message"),
+        assertEquals(List.of("welcome", "greet", "GET /greetings/{name}", "message"),
                 analysis.affectedBy(prefix).stream().map(Symbol::name).toList());
         assertEquals(greet.at(), analysis.outgoingCalls(endpoint).getFirst().call().target());
         assertEquals(endpoint.at(), analysis.caller(analysis.incomingCalls(greet).getFirst().call()));
@@ -73,7 +73,7 @@ class StaticAnalysisTest {
 
     @Test
     void separatesGuardDependenciesFromIndependentInputsAndJoinsResults() throws Exception {
-        var program = Sources.load(EXAMPLES.resolve("calls.jgl"));
+        var program = Sources.load(EXAMPLES.resolve("tags"));
         var analysis = new StaticAnalysis(program);
         var report = new AnalysisReport(analysis);
         var calls = report.impact(symbol(analysis, "GET /tags")).calls();

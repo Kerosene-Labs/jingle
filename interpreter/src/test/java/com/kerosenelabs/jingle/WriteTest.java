@@ -20,7 +20,7 @@ class WriteTest {
             """;
 
     @Test void dispatchesByMethodAndPath() throws Exception {
-        var program = Program.parse(Files.readString(Path.of("../docs/examples/writes.jgl")));
+        var program = Program.parse(Files.readString(Path.of("../docs/examples/store/resources/items/item.jgl")));
         var wrong = program.evaluate("/api/items/7");
         assertEquals(405, wrong.response().status());
         assertEquals(List.of(PUT, PATCH, DELETE), wrong.allowed());

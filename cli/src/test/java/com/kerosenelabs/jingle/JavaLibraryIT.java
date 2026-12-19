@@ -51,7 +51,7 @@ class JavaLibraryIT {
     void loadsOnlyGrantedMethodsAndRequiresTimeoutHandling() throws Exception {
         Path example = CliIT.EXAMPLES.resolve("java-library");
         Path jar = compile(example.resolve("Names.java"));
-        String source = example.resolve("names.jgl").toString();
+        String source = example.toString();
         String grants = "example.Names.uppercase(List of Text):List of Text;"
                 + "example.Names.lookup(Text):Text!java.util.concurrent.TimeoutException";
         assertTrue(run(jar, "", 1, "check", source).contains("JGL114"));
@@ -60,9 +60,9 @@ class JavaLibraryIT {
                 run(jar, grants, 0, "eval", source, "/api/names/Ada"));
         assertEquals("{\"status\":400,\"body\":{\"error\":\"Lookup timed out\"}}",
                 run(jar, grants, 0, "eval", source, "/api/names/slow"));
-        String text = Files.readString(Path.of(source));
+        String text = Files.readString(example.resolve("resources/names/name.jgl"));
         Path missing = temp.resolve("missing.jgl");
-        Files.writeString(missing, text.substring(0, text.indexOf("on Timeout")) + "end\nend\n");
+        Files.writeString(missing, text.substring(0, text.indexOf("on Timeout")) + "end\nend\nend\n");
         String diagnostic = run(jar, grants, 1, "check", missing.toString());
         assertTrue(diagnostic.contains("JGL115") && diagnostic.contains("Timeout"), diagnostic);
         Files.writeString(missing, text.replace("List of Text", "List of Boolean"));
@@ -101,8 +101,10 @@ class JavaLibraryIT {
                 }
                 """);
         Path jar = compile(fixture);
-        Path file = temp.resolve("demo.jgl");
+        Path project = temp.resolve("demo");
+        Path file = Files.createDirectories(project.resolve("resources/names")).resolve("name.jgl");
         String source = """
+                resource Name
                 import java "example.Fixture.convert" as convert
                     accepts name as Text
                     returns Text
@@ -112,19 +114,20 @@ class JavaLibraryIT {
                     accepts name as Text from path
                     return {"value": convert(name)} with 200
                 end
+                end
                 """;
         Files.writeString(file, source);
         String grant = "example.Fixture.convert(Text):Text";
         assertEquals("OK " + file, run(jar, grant, 0, "check", file.toString()));
         assertEquals("{\"status\":200,\"body\":{\"value\":\"Ada1\"}}",
-                run(jar, grant, 0, "eval", file.toString(), "/api/Ada"));
+                run(jar, grant, 0, "eval", project.toString(), "/api/names/Ada"));
         String sanitized = "{\"status\":500,\"body\":{\"code\":\"java_failure\"}}";
-        for (String target : List.of("/api/bad", "/api/null", "/api/invalid")) {
-            assertEquals(sanitized, run(jar, grant, 0, "eval", file.toString(), target));
+        for (String target : List.of("/api/names/bad", "/api/names/null", "/api/names/invalid")) {
+            assertEquals(sanitized, run(jar, grant, 0, "eval", project.toString(), target));
         }
         Files.writeString(file, source.replace("Fixture.convert", "Fixture.malformed").replace("returns Text", "returns List of Text"));
-        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", file.toString(), "/api/Ada"));
-        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", file.toString(), "/api/lazy"));
+        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", project.toString(), "/api/names/Ada"));
+        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", project.toString(), "/api/names/lazy"));
         Files.writeString(file, source.replace("returns Text", "returns Integer"));
         assertTrue(run(jar, "example.Fixture.convert(Text):Integer", 1, "check", file.toString()).contains("JGL114"));
         for (String method : List.of("hidden", "instance", "missing")) {

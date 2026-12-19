@@ -59,11 +59,11 @@ class ServerLogTest {
 
     @Test
     void webUiRequestsLogStaticRouteCategoriesWithoutLeakingInputs() throws Exception {
-        var program = com.kerosenelabs.jingle.project.Sources.load(CliIT.EXAMPLES.resolve("greeting.jgl"));
+        var program = com.kerosenelabs.jingle.project.Sources.load(CliIT.EXAMPLES.resolve("greeting"));
         var server = new LocalServer(program::evaluate, new WebUi(program, "greeting"), JSON, log(ServerLog.Format.JSON));
         String body = "in.name=sentinel-name&in.visits=sentinel-visits";
         var request = new HttpRequest(new ByteArrayInputStream((
-                "POST /web/hello/hello?debug=sentinel-query HTTP/1.1\r\n"
+                "POST /web/greetings/find-greeting?debug=sentinel-query HTTP/1.1\r\n"
                         + "Content-Type: application/x-www-form-urlencoded\r\n"
                         + "HX-Request: true\r\n"
                         + "Content-Length: " + body.length() + "\r\n\r\n" + body)

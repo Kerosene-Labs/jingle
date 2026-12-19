@@ -10,8 +10,11 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class JavaBindingTest {
+    /** The declarations inside the resource, so that tests can add to them or split them across files. */
     private static String example() throws IOException {
-        return Files.readString(Path.of("../docs/examples/java.jgl"));
+        String resource = Files.readString(Path.of("../docs/examples/numbers/resources/numbers/number.jgl"));
+        return resource.substring(resource.indexOf('\n') + 1, resource.lastIndexOf("end"))
+                .replace("\"/{raw}\"", "\"/numbers/{raw}\"");
     }
 
     private static SourceError rejected(String source, String code) {

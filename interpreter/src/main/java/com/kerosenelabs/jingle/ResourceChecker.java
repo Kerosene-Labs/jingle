@@ -29,6 +29,12 @@ public final class ResourceChecker {
                 "Type already declared at " + previous.name().location() + ".");
     }
 
+    /** Check one definition outside a project, where its file name carries no meaning. */
+    Program single(String file, String source) {
+        newScope().definition(file, source, false);
+        return check();
+    }
+
     public Scope newScope() {
         return new Scope();
     }
@@ -47,12 +53,16 @@ public final class ResourceChecker {
         }
 
         public void definition(String file, String source) {
+            definition(file, source, true);
+        }
+
+        private void definition(String file, String source, boolean named) {
             var parser = new Parser(file, source, symbols, libraries);
             resource = parser.resource(pending);
             web = parser.web();
             end = parser.previousLineEnd();
             String expected = ResourceNames.stem(resource.text()) + ".jgl";
-            if (!file.endsWith("/" + expected) && !file.equals(expected)) {
+            if (named && !file.endsWith("/" + expected) && !file.equals(expected)) {
                 throw new SourceError(resource, "JGL202", "Expected definition file " + expected + ".");
             }
             symbols.checkAll();

@@ -1,12 +1,14 @@
 # Jingle language reference
 
-A program comprises one or more UTF-8 source files with at least one endpoint. See [health.jgl](examples/health.jgl), [greeting.jgl](examples/greeting.jgl) and the [language grammar](../spec/v0.ebnf). Use the [feature backlog](features.md) to follow proposed additions.
+A program is a [resource project](#resource-projects) of UTF-8 source files with at least one endpoint. See the [greeting project](examples/greeting/) and the [language grammar](../spec/v0.ebnf). Use the [feature backlog](features.md) to follow proposed additions.
 
 ## Projects and shared declarations
 
-Pass a standalone file or a [resource project](#resource-projects) to `check`, `analyze`, `inspect`, `eval` or `run`. Every directory argument requires a real `resources/` directory with at least one resource. MCP uses the same project checks. A missing layout produces JGL202, even when a standalone endpoint could be parsed somewhere in the tree.
+Pass a project directory to `run`, `eval`, `inspect` and `analyze`. It requires a real `resources/` directory with at least one resource. MCP uses the same project checks. A missing layout produces JGL202, even when an endpoint could be parsed somewhere in the tree.
 
-Within a single file or one resource, references can point forward, including across files. Jingle checks all declarations before serving requests, including unused helpers. Duplicate names, circular dependencies, recursion and overlapping routes fail checking. The primary diagnostic names the offending file and uses positions local to that file.
+`check` also accepts one `.jgl` file. A file inside a project is checked together with the whole project. Any other file is checked alone, as a resource definition or as top-level endpoints. Top-level endpoints can be checked but not run. Move them into a resource to serve them.
+
+Within one resource, references can point forward, including across files. Jingle checks all declarations before serving requests, including unused helpers. Duplicate names, circular dependencies, recursion and overlapping routes fail checking. The primary diagnostic names the offending file and uses positions local to that file.
 
 A top-level `let` is immutable. Checking bounds initializer expansion using text lengths, collection sizes and call counts. The interpreter materializes shared values once, on the first matched request with valid inputs. A function declares its result with `function name returns Type`, takes zero or more `accepts name as Type` lines, allows local `let` and `for each` statements and ends with a single `return expression` and `end`. Call it with parentheses and comma-separated expressions, for example `greet(name)`. Argument order and types must match. A function sees its own parameters and the shared declarations. It cannot read an endpoint's request or locals. Parameters and local bindings take precedence over project names.
 
@@ -14,7 +16,7 @@ See [labels.jgl](examples/catalog/resources/reports/lib/labels.jgl) and [its cal
 
 ## Resource projects
 
-Pass the project directory to `check`, `analyze`, `inspect`, `eval` or `run`. Each directory immediately below `resources/` requires one singular definition with a matching `resource Name … end` declaration and at least one endpoint. Put `web` before `resource` to show it in the [web console](ui.md#choose-what-people-see). The prefix does not change who may call its API routes. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` declares `/customers/{id}` and mounts at `/api/customers/{id}` at runtime. All routes require `allow public`. There is no implicit database access or generated CRUD.
+Each directory immediately below `resources/` requires one singular definition with a matching `resource Name … end` declaration and at least one endpoint. Put `web` before `resource` to show it in the [web console](ui.md#choose-what-people-see). The prefix does not change who may call its API routes. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` declares `/customers/{id}` and mounts at `/api/customers/{id}` at runtime. All routes require `allow public`. There is no implicit database access or generated CRUD.
 
 - Use PascalCase for resource names, snake_case for the filename stem and pluralize its last word for the directory. For example, `OrderItem` becomes `resources/order_items/order_item.jgl`. The [naming rules](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) handle common suffixes and a small irregular vocabulary, including `people/person.jgl` and `health/health.jgl`. Use `jingle add resource NAME` to apply the same rules automatically.
 - Service, Validation, Policy, Event, Events, Error, Errors, Test and Tests are reserved, even when the corresponding files are absent. The scaffolder also rejects `Text`, `Integer`, `Boolean`, `List` and `GET` before creating any files. Resource roots allow only the definition, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/` and `lib/`. Only comments and blank lines are accepted in reserved supporting files other than `service.jgl`.
@@ -64,13 +66,17 @@ Concatenation binds more tightly than comparison. Comparisons cannot be chained.
 - Declare nested lists with `List of List of Integer` and object arrays with a type such as `List of {"id": Integer}`. Inline object types require exact keys and field types. Object key order is irrelevant to equality. Array equality compares elements in order. Named nested object fields, indexing and arbitrary reassignment are unsupported.
 - A field value can contain up to 16 levels of arrays and objects. A request or shared initializer may construct 10,000 array elements and nested object fields in total, including loop results. The same limit applies separately to expanded response values and to the operands of collection comparisons. Each repeated reference counts again during expansion. At most 64 collection expressions can be active at once. Shared initializer limit violations produce JGL112.
 
-See the [runnable loop example](examples/arrays.jgl). The words `List`, `of`, `for`, `each`, `in`, `add` and `to` are reserved.
+See the [runnable loop example](examples/people/resources/people/person.jgl). The words `List`, `of`, `for`, `each`, `in`, `add` and `to` are reserved.
+
+## Project settings
+
+An optional `jingle.toml` beside `resources/` can name the app. `name = "Corner store"` appears in the [web console](ui.md). Write it once, before any `[dependencies]` table, in double quotes without backslashes. The default is the directory name with its words separated, so `order_desk` becomes "Order desk".
 
 ## Project dependencies
 
-[Install a library](java.md#install-a-maven-central-library) from the current resource project. Standalone files ignore project manifests. Projects with no dependencies need no extra files.
+[Install a library](java.md#install-a-maven-central-library) from the current resource project. Projects with no dependencies need no lock file.
 
-- `jingle.toml` accepts one `[dependencies]` table with one double-quoted `"group:artifact" = "version"` entry per line. Blank lines and `#` comments are allowed. Use exact release versions. Duplicate keys, ranges, snapshots, classifiers on direct requests and custom repositories are unsupported.
+- After the optional [name](#project-settings), `jingle.toml` accepts one `[dependencies]` table with one double-quoted `"group:artifact" = "version"` entry per line. Blank lines and `#` comments are allowed. Use exact release versions. Duplicate keys, ranges, snapshots, classifiers on direct requests and custom repositories are unsupported.
 - A missing lock or a changed dependency list causes fresh Maven runtime resolution. Jingle ignores repositories in dependency POMs. Only release JARs are installed. JARs with a manifest `Class-Path` or an embedded JAR index are rejected to keep loading within the selected classpath.
 - `jingle.lock` records the direct input digest followed by Maven coordinates and SHA-256 hashes in classpath order. A matching lock restores those exact JARs without resolving the graph again. A checksum mismatch fails installation. Restore a known good lock and check the cached artifact before retrying. Deleting the lock requests a fresh resolution.
 - Installation caches downloads in `~/.jingle/repository/`, stores verified copies by hash in `~/.jingle/lib/` and records the installed lock for the project’s real path in `~/.jingle/projects/`. Only `install` and `remove` perform dependency resolution. Failed resolution leaves the project files intact. Removal keeps shared cached artifacts.
@@ -107,9 +113,9 @@ Use `match alias(arguments)` for an import with failure mappings. This is a term
 
 ## Request handling
 
-All JSON API endpoints mount under `/api` (`Program.API_PREFIX = "/api"`). Resource and file declarations stay unprefixed in source (for example, `endpoint GET "/hello/{name}"` mounts at `/api/hello/{name}`, and a declared root endpoint `/` mounts at `/api`). Targets outside `/api` return 404 `not_found` on the API evaluator. Malformed targets are still rejected before matching. When running `jingle run`, the built-in [web console](ui.md) serves `/web` and `/web/...`, and `/` redirects to it.
+All JSON API endpoints mount under `/api` (`Program.API_PREFIX = "/api"`). Declarations stay unprefixed in source (for example, `endpoint GET "/{name}"` in the resource `Greeting` mounts at `/api/greetings/{name}`). Targets outside `/api` return 404 `not_found` on the API evaluator. Malformed targets are still rejected before matching. When running `jingle run`, the built-in [web console](ui.md) serves `/web` and `/web/...`, and `/` redirects to it.
 
-`eval` takes a request target such as `/api/hello/Ren%C3%A9e?visits=2`. Use the same target with `run`. The interpreter splits the raw path from the query at the first `?`, separates segments and pairs, then decodes percent-encoded UTF-8 once. A literal `+` stays a plus in a path and becomes a space in a query. Use `%2B` to send a query plus.
+`eval` takes a request target such as `/api/greetings/Ren%C3%A9e?visits=2`. Use the same target with `run`. The interpreter splits the raw path from the query at the first `?`, separates segments and pairs, then decodes percent-encoded UTF-8 once. A literal `+` stays a plus in a path and becomes a space in a query. Use `%2B` to send a query plus.
 
 Request parsing happens before matching. A matched route converts inputs in declaration order, checks for extra query keys and evaluates the body in a new scope. Errors use a JSON `code` and add `field` for missing or invalid declared inputs. Over HTTPS they also carry `requestId`, described under [server log](#server-log). A program's explicit `return` controls its own response body.
 
@@ -148,7 +154,7 @@ An endpoint declares one method: `endpoint GET`, `POST`, `PUT`, `PATCH` or `DELE
 
 A `from body` input reads one field of a JSON object. The object must contain exactly the declared body inputs. Text needs a JSON string, Integer a JSON integer within 64 bits, and Boolean `true` or `false`. Nothing is coerced from one JSON kind to another. A list input is `List of Type` and takes a JSON array. An object input takes a JSON object whose keys are exactly its declared fields. Duplicate keys are rejected. The body is checked before any statement in the endpoint runs, so a rejected body has no effects. The error's `field` names the declared input.
 
-Send bodies with `Content-Type: application/json`. Over HTTPS, `POST`, `PUT` and `PATCH` requests must declare a `Content-Length`. The [write example](examples/writes.jgl) declares all four methods on `/items`.
+Send bodies with `Content-Type: application/json`. Over HTTPS, `POST`, `PUT` and `PATCH` requests must declare a `Content-Length`. The [write example](examples/store/resources/items/item.jgl) declares all four methods on `/items`.
 
 `return … with` accepts 200, 201, 204, 400, 404 and 409. `201` is allowed only in `POST` and `PUT` endpoints. `204` must be written `return {} with 204` and sends no body. Other statuses return the object as written.
 
@@ -158,30 +164,29 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 
 | Command | Behavior |
 | --- | --- |
-| `jingle new --project DIRECTORY` | Create the [catalog](examples/catalog/) with Health and Report under `resources/` and shared types under `types/`. Refuse an existing destination. |
-| `jingle new FILE` | Copy the starter into an existing directory. Refuse to overwrite. |
+| `jingle new PROJECT` | Create the [catalog](examples/catalog/) with Health and Report under `resources/` and shared types under `types/`. Refuse an existing destination. |
 | `jingle add resource NAME` | Scaffold a resource in the current directory. Reserved names fail before any files are created. |
 | `jingle install [GROUP:ARTIFACT:VERSION]` | Restore [project dependencies](#project-dependencies) or add or replace one direct dependency. |
 | `jingle remove GROUP:ARTIFACT` | Remove a direct dependency and resolve the remaining classpath. |
-| `jingle inspect FILE` | Print the checked resource, response type and mounted `/api` route inventory as JSON. |
+| `jingle inspect PROJECT` | Print the checked resource, response type and mounted `/api` route inventory as JSON. |
 | `jingle mcp [--project DIR]` | Start the [read-only MCP server](resources.md#connect-an-agent-over-mcp) with an absolute `project` argument required on every tool call. Supply `--project DIR` to restrict all calls to that directory and disallow overrides. [Check proposed file contents](resources.md#try-a-field-change-without-writing-files) without saving. Standard output is reserved for the protocol. |
-| `jingle analyze FILE [--at FILE:LINE:COLUMN]` | Print [symbol, reference, call and effect data](analysis.md#how-to-read-a-report) as JSON. Select a declaration or use with `--at` for direct references, outgoing calls and transitive impact. Unknown positions exit 2. |
-| `jingle check FILE [--json]` | Parse, check routes, names, types and control flow. No listener or generated files. |
-| `jingle eval FILE TARGET [--method METHOD] [--body JSON]` | Evaluate one `/api` request in memory and print a JSON object with `status` and `body`. The method defaults to GET. `--body` sends the JSON text as `application/json`. |
-| `jingle run FILE [--port N] [--log-format FORMAT]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. JSON endpoints mount under `/api`, and the built-in [web console](ui.md) is served at `/web`. Write the [server log](#server-log) to stderr as `text` (default) or `json`. |
+| `jingle analyze PROJECT [--at FILE:LINE:COLUMN]` | Print [symbol, reference, call and effect data](analysis.md#how-to-read-a-report) as JSON. Select a declaration or use with `--at` for direct references, outgoing calls and transitive impact. Unknown positions exit 2. |
+| `jingle check PATH [--json]` | Check a project or [one file](#projects-and-shared-declarations). Parse, check routes, names, types and control flow. No listener or generated files. |
+| `jingle eval PROJECT TARGET [--method METHOD] [--body JSON]` | Evaluate one `/api` request in memory and print a JSON object with `status` and `body`. The method defaults to GET. `--body` sends the JSON text as `application/json`. |
+| `jingle run PROJECT [--port N] [--log-format FORMAT]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. JSON endpoints mount under `/api`, and the built-in [web console](ui.md) is served at `/web`. Write the [server log](#server-log) to stderr as `text` (default) or `json`. |
 | `jingle lsp` | Serve [editor tools](zed.md) on standard input and output. |
 | `jingle --version`, `jingle --help` | Show the packaged version or usage. No arguments also prints usage. |
 
-For `check`, `analyze`, `inspect`, `eval` and `run`, `FILE` may be a project directory. Arg binds options anywhere after the command. Both `jingle check --json FILE` and `jingle check FILE --json` work. Supply a port as two tokens, such as `--port 8443`. Unknown and repeated options, missing option values and incorrect argument counts fail before the command runs. Use `--` to end option parsing for a filename that begins with two hyphens, for example `jingle check -- --draft.jgl`.
+Arg binds options anywhere after the command. Both `jingle check --json PATH` and `jingle check PATH --json` work. Supply a port as two tokens, such as `--port 8443`. Unknown and repeated options, missing option values and incorrect argument counts fail before the command runs. Use `--` to end option parsing for a filename that begins with two hyphens, for example `jingle check -- --draft.jgl`.
 
 Exit 0 means the command succeeded, including `eval` when the request returned an error status. Exit 1 signals a source error. Exit 2 covers usage, file, encoding and startup failures. Normal output goes to stdout, errors and the `run` server log to stderr. `check --json` writes its structured source result to stdout. `lsp` reserves stdout for the protocol and exits 1 if closed before shutdown.
 
 ## Server log
 
-`jingle run` writes one line per event to stderr. Stdout carries only the certificate path, the server URL and the web UI URL. Every response Jingle produces has an `X-Request-Id` header with an ID generated by the server. Runtime errors repeat it as `requestId` in the body. A body returned by your program is never changed. Search the log for the ID to find the request.
+`jingle run` writes one line per event to stderr. Stdout carries only the certificate path, the server URL and the web console URL. Every response Jingle produces has an `X-Request-Id` header with an ID generated by the server. Runtime errors repeat it as `requestId` in the body. A body returned by your program is never changed. Search the log for the ID to find the request.
 
 ```text
-2026-12-18T15:04:05.123Z WARN  request id=0f3c… method=GET route=/hello/{name} status=400 duration_ms=0.214 code=invalid_input field=visits
+2026-12-18T15:04:05.123Z WARN  request id=0f3c… method=GET route=/greetings/{name} status=400 duration_ms=0.214 code=invalid_input field=visits
 ```
 
 With `--log-format json` each line is an object with `time`, `level`, `event` and the same fields.

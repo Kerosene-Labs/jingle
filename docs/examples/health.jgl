@@ -1,4 +1,0 @@
-endpoint GET "/health"
-    allow public
-    return {"ready": true} with 200
-end

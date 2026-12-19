@@ -7,7 +7,7 @@ A resource owns a group of routes. Its directory supplies the URL prefix, and it
 With the [built launcher](getting-started.md) on your PATH, start in an empty directory.
 
 ```sh
-jingle new --project store
+jingle new store
 cd store
 jingle add resource Customer
 jingle check .

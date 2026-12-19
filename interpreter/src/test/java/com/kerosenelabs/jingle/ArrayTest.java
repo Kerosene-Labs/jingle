@@ -23,7 +23,7 @@ class ArrayTest {
 
     @Test
     void runsTheGuideAndRejectsTheMixedElementAtItsSource() throws Exception {
-        var app = Program.parse(Files.readString(Path.of("../docs/examples/arrays.jgl")));
+        var app = Program.parse(Files.readString(Path.of("../docs/examples/people/resources/people/person.jgl")));
         assertEquals(List.of(), app.get("/api/people?empty=true").body().get("items"));
         var itemsType = SemanticModel.of(app).symbols().stream().filter(s -> s.name().equals("items"))
                 .findFirst().orElseThrow().type();

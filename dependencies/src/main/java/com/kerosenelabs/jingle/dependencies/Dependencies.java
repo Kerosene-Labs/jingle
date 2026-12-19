@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 
@@ -64,6 +65,7 @@ public final class Dependencies {
         else if (original == null) return 0;
 
         var direct = dependencies.coordinates();
+        if (change == null && previous == null && direct.isEmpty()) return 0;
         String inputs = DependencyLock.inputs(direct);
         var pinned = previous == null ? null : DependencyLock.parse(previous);
         boolean restore = pinned != null && pinned.inputs().equals(inputs);
@@ -109,14 +111,23 @@ public final class Dependencies {
         }
     }
 
+    /** The name declared in jingle.toml, if any. */
+    public Optional<String> projectName() throws IOException {
+        String text = read(manifest);
+        return text == null ? Optional.empty() : Optional.ofNullable(new Manifest(text).name());
+    }
+
     /** Offline. Do not let an untrusted checkout supply executable bytes or select another project's lock. */
     public ClassLoader classLoader() throws IOException {
         String text = read(manifest);
         String saved = read(lock);
         if (text == null && saved == null) return Dependencies.class.getClassLoader();
-        if (text == null || saved == null) throw missing();
+        if (text == null) throw missing();
+        var dependencies = new Manifest(text);
+        if (saved == null && dependencies.coordinates().isEmpty()) return Dependencies.class.getClassLoader();
+        if (saved == null) throw missing();
         var pinned = DependencyLock.parse(saved);
-        if (!pinned.inputs().equals(DependencyLock.inputs(new Manifest(text).coordinates()))
+        if (!pinned.inputs().equals(DependencyLock.inputs(dependencies.coordinates()))
                 || !digest(pinned.render()).equals(read(receipt))) throw missing();
         if (pinned.jars().isEmpty()) return Dependencies.class.getClassLoader();
 

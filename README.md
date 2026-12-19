@@ -45,7 +45,7 @@ Jingle [checks every success branch](docs/analysis.md#what-did-a-new-field-break
 | Exact success responses | With `returns Summary`, every 200 response must match the declared field names and types exactly. Error responses can have their own fields. |
 | Isolated requests | Each request gets a fresh scope. Shared values are immutable. Functions can use their parameters and shared declarations, and can only receive request data through arguments. |
 
-Jingle fits health checks, computed reports and APIs whose results depend entirely on their inputs. Start with a [single file](docs/examples/greeting.jgl). As the service grows, group endpoints and private helpers into [resources](docs/resources.md) and share response types across the project.
+Jingle fits health checks, computed reports and APIs whose results depend entirely on their inputs. A service is a project directory. Group endpoints and private helpers into [resources](docs/resources.md) and share response types across them.
 
 Every endpoint explicitly declares `allow public`. Programs support `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, typed JSON request bodies and JSON objects with [arrays, loops and nested objects](docs/reference.md#arrays-and-loops). Endpoints can return status `200`, `201`, `204`, `400`, `404` or `409`, while the runtime returns `405` with `Allow`, `413`, `415` and other standard error statuses. All API routes mount under `/api`, and `jingle run` serves a built-in [web console](docs/ui.md) for your app's users at `/web`. Jingle has no built-in authentication, storage or outbound client. [Trusted Java methods](docs/java.md) run with the host process’s permissions and may have side effects. See the [request rules](docs/reference.md#request-handling) for runtime errors and evaluation limits.
 
@@ -73,7 +73,7 @@ The CLI, editor and coding agents share the same [semantic analysis](docs/analys
 
 | Task | Tool |
 | --- | --- |
-| Start a service | `jingle new hello.jgl` creates a single file. `jingle new --project store` creates a resource project. |
+| Start a service | `jingle new store` creates a project with two resources and typed responses. |
 | Check source in CI | `jingle check --json` reports [diagnostic codes, source spans and suggested repairs](docs/reference.md#diagnostics). |
 | Explore an API | `jingle inspect` lists routes and response types as JSON. `jingle analyze --at` traces references and the impact of a change. |
 | Edit across files | `jingle lsp` provides completion, hover, go to definition, quick fixes and rename. [Set up Zed](docs/zed.md). |
@@ -84,20 +84,20 @@ The CLI, editor and coding agents share the same [semantic analysis](docs/analys
 <details>
 <summary>Check a change to an input rule with three requests</summary>
 
-Suppose you ask an agent to let first-time visitors send `visits=0`. Create a fresh copy of the [greeting service](docs/examples/greeting.jgl) with `./jingle new hello.jgl` and apply this edit.
+Suppose you ask an agent to let first-time visitors send `visits=0`. Copy the [greeting project](docs/examples/greeting/) with `cp -R docs/examples/greeting hello` and apply this edit to `hello/resources/greetings/greeting.jgl`.
 
 ```diff
--    if visits is less than 1
--        return {"error": "Visits must be positive"} with 400
-+    if visits is less than 0
-+        return {"error": "Visits cannot be negative"} with 400
+-        if visits is less than 1
+-            return {"error": "Visits must be positive"} with 400
++        if visits is less than 0
++            return {"error": "Visits cannot be negative"} with 400
 ```
 
 ```sh
-./jingle check --json hello.jgl
-./jingle eval hello.jgl '/api/hello/Ada?visits=0'
-./jingle eval hello.jgl '/api/hello/Ada?visits=-1'
-./jingle eval hello.jgl '/api/hello/Ada?visits=two'
+./jingle check --json hello
+./jingle eval hello '/api/greetings/Ada?visits=0'
+./jingle eval hello '/api/greetings/Ada?visits=-1'
+./jingle eval hello '/api/greetings/Ada?visits=two'
 ```
 
 | Input | Status | Body |

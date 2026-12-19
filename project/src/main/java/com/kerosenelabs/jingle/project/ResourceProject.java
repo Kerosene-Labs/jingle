@@ -58,7 +58,7 @@ final class ResourceProject {
         Path resources = root.resolve("resources");
         if (!directory(resources)) {
             throw layout(resources, "Expected a resources/ directory without symlinks. "
-                    + "Use jingle new --project DIRECTORY or pass a standalone .jgl file.");
+                    + "Use jingle new PROJECT to create one.");
         }
         validateRoot();
         checker = new ResourceChecker(new Dependencies(root).classLoader());
