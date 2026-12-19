@@ -52,9 +52,9 @@ final class ImportPath {
     /** Whether the target belongs to another resource and isn't one of its types. The target needn't exist. */
     static boolean isPrivate(String from, String target) {
         String owner = resource(target);
-        // Resource directories are lowercase, so different letter case is a misspelling, not another resource.
+        // These directories are lowercase, so different letter case is a misspelling. It gets a correction instead.
         return owner != null && !owner.equalsIgnoreCase(resource(from))
-                && !target.startsWith("resources/" + owner + "/types/");
+                && !target.split("/")[2].equalsIgnoreCase("types");
     }
 
     private static String resource(String file) {

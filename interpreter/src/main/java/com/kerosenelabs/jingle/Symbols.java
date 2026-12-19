@@ -75,22 +75,23 @@ final class Symbols {
         }
         Token helper = names.get(name.text());
         Token type = shapes.containsKey(name.text()) ? shapes.get(name.text()).name() : null;
-        Token replacement = replacement(request, helper, type);
         String target;
         try {
             target = ImportPath.resolve(path, request.path(), name.file());
         } catch (SourceError invalid) {
-            throw wrongImport(path, invalid.getMessage(), request, replacement);
+            throw wrongImport(path, invalid.getMessage(), request, helper, type);
         }
         // Answer from the path alone, so the error never says whether a private file or name exists.
         if (ImportPath.isPrivate(name.file(), target)) {
             throw new SourceError(path, "JGL205", "Helpers are private to their resource.");
         }
-        if (!files.contains(target)) throw wrongImport(path, "There is no " + target + " in this project.", request, replacement);
+        if (!files.contains(target)) {
+            throw wrongImport(path, "There is no " + target + " in this project.", request, helper, type);
+        }
         if (helper != null && helper.file().equals(target)) return helper;
         if (type != null && type.file().equals(target)) return type;
         throw wrongImport(name, "No type or helper named '" + name.text() + "' is declared in " + target + ".",
-                request, replacement);
+                request, helper, type);
     }
 
     /** The declaration to import instead. When a helper and a type share the name, the requested path decides. */
@@ -115,7 +116,8 @@ final class Symbols {
                 && other.statement().name().text().equals(name) && other.statement().name().file().equals(file));
     }
 
-    private SourceError wrongImport(Token token, String problem, RequestedImport request, Token replacement) {
+    private SourceError wrongImport(Token token, String problem, RequestedImport request, Token helper, Token type) {
+        Token replacement = replacement(request, helper, type);
         String line = importLine(replacement, token.file(), request);
         if (line == null) return new SourceError(token, "JGL205", problem);
         return SourceError.wrongImport(token, problem + " '" + replacement.text() + "' is declared in "

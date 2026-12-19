@@ -38,7 +38,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
 
     /**
      * A declaration's name span is its identity. Owner links to the enclosing declaration.
-     * Visibility bounds lexical bindings. Helpers share their owner's resource scope.
+     * Visibility bounds lexical bindings. Other files see a top-level name only by importing it.
      */
     public record Symbol(String name, Kind kind, String type, Span at, Span extent, Span owner,
                          Span visibility, List<Effect> effects) {

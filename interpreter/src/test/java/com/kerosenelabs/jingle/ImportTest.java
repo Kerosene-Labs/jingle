@@ -179,6 +179,29 @@ final class ImportTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"resources/orders/Types/total", "resources/orders/TYPES/total", "resources/Orders/Types/Total"})
+    void correctsLetterCaseInAnotherResourcesTypePath(String path) {
+        var error = rejects("JGL205", REPORT, 1, '"' + path + '"', ORDER, ORDERS, TOTAL, "type Total\n    has label as Text",
+                REPORT, report("import Total from \"" + path + "\"\n", " returns Total", "\"a\""));
+        assertEquals("import Total from \"resources/orders/types/total\"", error.importLine());
+        assertTrue(error.getMessage().contains(error.importLine()), error::getMessage);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"lib/secrets", "Lib/secrets", "lib/types/secrets", "lib/Types/secrets", "Types/secrets"})
+    void answersTheSameWhetherOrNotAPrivateFileExists(String path) {
+        String source = report("import secret from \"resources/orders/" + path + "\"\n", "", "\"a\"");
+        String secret = "let secret as Text be \"x\"";
+        var absent = assertThrows(SourceError.class, () -> check(ORDER, ORDERS, REPORT, source));
+        var present = assertThrows(SourceError.class, () -> check(ORDER, ORDERS, SECRETS, secret,
+                "resources/orders/lib/Types.jgl", "let other as Text be \"x\"", REPORT, source));
+        assertEquals(absent.diagnostic(), present.diagnostic());
+        assertNull(present.importLine());
+        boolean types = path.startsWith("Types/");
+        assertEquals(!types, present.getMessage().equals("Helpers are private to their resource."), present::getMessage);
+    }
+
     @Test
     void neverHintsAtAPrivateHelperFromAWrongPath() {
         var error = rejects("JGL205", REPORT, 1, "\"./lib/secrets\"", ORDER, ORDERS,
