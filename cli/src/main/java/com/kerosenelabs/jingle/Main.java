@@ -41,8 +41,8 @@ public final class Main {
         register("inspect", "Print checked resources, types and routes as JSON",
                 input -> System.out.println(JSON.writeValueAsString(Sources.inspect(Path.of(input.argument("FILE")))))).argument("FILE");
         register("mcp", "Serve read-only project tools over stdio",
-                input -> new McpServer(JSON, Path.of(input.value("project").orElse(".")), VERSION).listen(System.in, System.out))
-                .option("project", "DIR", "Project directory (default current directory)");
+                input -> new McpServer(JSON, input.value("project").map(Path::of).orElse(null), VERSION).listen(System.in, System.out))
+                .option("project", "DIR", "Restrict to one project (default per-call project argument)");
         register("check", "Validate without serving", this::check)
                 .argument("FILE").flag("json", "Write structured diagnostics");
         register("analyze", "List symbols, references and effects, or trace a change", this::analyze)

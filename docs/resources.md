@@ -40,18 +40,26 @@ In a copy, replace `true` in the health response with `42`. Checking the directo
 
 ## Connect an agent over MCP
 
-Run `jingle mcp` from the project or pass a directory explicitly. For a client that accepts an `mcpServers` configuration, replace both absolute paths below. Use the launcher built from this checkout.
+Register `jingle mcp` once. When the launcher is on the client's PATH, this configuration works across projects and machines. If a desktop client cannot find `jingle`, use the absolute launcher path on that machine. The launcher needs Java 21.
 
 ```json
 {
   "mcpServers": {
     "jingle": {
-      "command": "/absolute/path/to/jingle",
-      "args": ["mcp", "--project", "/absolute/path/to/store"]
+      "command": "jingle",
+      "args": ["mcp"]
     }
   }
 }
 ```
+
+Every tool requires a `project` argument in this mode. Use the absolute path of the application containing `resources/` on the machine running the server. The agent supplies this path for each call. There is no current project carried over from a previous call. For example, pass the following to `explain_route` after replacing the sample directory with your catalog path.
+
+```json
+{"project":"/work/store","path":"/reports/{name}"}
+```
+
+The server can inspect any local Jingle project readable by its process. To limit access to one application, launch `jingle mcp --project /work/store` instead. In that mode the tools omit `project` from their input schemas and reject overrides. The examples below use this restricted mode. For a shared registration add `project` to each argument object, alongside `files` for `check_changes`.
 
 The client starts a local process using [MCP standard I/O](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). The server negotiates protocol revision `2025-11-25` and offers ten read-only [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 
@@ -70,9 +78,9 @@ The client starts a local process using [MCP standard I/O](https://modelcontextp
 
 In the catalog, `list_symbols` with query `label` returns both a function and a field. Use the function’s ID with `call_hierarchy` to find `GET /reports/{name}`. Preview renaming it to `heading`. Expect edits in the helper and report definition. The JSON key and the field in Summary stay unchanged. [Trace the same change in the CLI](analysis.md).
 
-Use the exact ID of a declaration from the current inventory. The server compares IDs to declarations in the bound project and never opens a path supplied as an ID. IDs use one-based UTF-16 source positions. Refresh them after changes. A rename preview contains proposed replacements only. Apply them in a separate editor workflow and check the result.
+Use the exact ID of a declaration from the current inventory. The server compares IDs to declarations in the selected project and never opens a path supplied as an ID. IDs use one-based UTF-16 source positions. Refresh them after changes. A rename preview contains proposed replacements only. Apply them in a separate editor workflow and check the result.
 
-Point the server at the catalog and ask the agent which file defines the route for a report and what a successful response contains. Check its answer against the inventory. Each call reads saved files again. Invalid source yields diagnostics. An agent can still check a proposed repair with `check_changes`. The tools cannot edit files, run endpoints or change the project directory. Only attach projects whose declarations and diagnostics you intend to share with the client.
+Point the server at the catalog and ask the agent which file defines the route for a report and what a successful response contains. Check its answer against the inventory. Each call reads saved files again. Invalid source yields diagnostics. An agent can still check a proposed repair with `check_changes`. The tools cannot edit files or run endpoints. Only attach projects whose declarations and diagnostics you intend to share with the client.
 
 ## Try a field change without writing files
 

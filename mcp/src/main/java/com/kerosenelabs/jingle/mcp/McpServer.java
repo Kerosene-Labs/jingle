@@ -16,16 +16,20 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-/** A single stdio session is bound to its launch directory. Symbol IDs are matched against checked declarations, never resolved as paths. */
+/** Resolve the app independently for each call unless the operator pinned a directory at startup. */
 public final class McpServer {
     private static final String PROTOCOL_VERSION = "2025-11-25";
+    private static final Argument PROJECT = Argument.text("project",
+            "Absolute local path to the Jingle application directory containing resources/. Supply it on every call.", true);
     private static final Argument NAME = Argument.text("name", "Resource name, such as Report.", true);
     private static final Argument PATH = Argument.text("path", "GET route template, such as /reports/{name}.", true);
     private static final Argument QUERY = Argument.text("query", "Case-sensitive substring of a declaration name.", false);
@@ -71,6 +75,13 @@ public final class McpServer {
             this(name, description, List.of(arguments));
         }
 
+        Tool withProject() {
+            var scoped = new ArrayList<Argument>();
+            scoped.add(PROJECT);
+            scoped.addAll(arguments);
+            return new Tool(name, description, List.copyOf(scoped));
+        }
+
         boolean accepts(JsonNode args) {
             if (!args.isObject()) return false;
             int count = 0;
@@ -96,7 +107,8 @@ public final class McpServer {
 
     private final ObjectMapper json;
     private final JsonRpc rpc;
-    private final Path root;
+    private final Path pinnedRoot;
+    private final List<Tool> tools;
     private final String version;
     private boolean initialized;
     private boolean ready;
@@ -105,8 +117,11 @@ public final class McpServer {
         this.json = json;
         this.rpc = new JsonRpc(json);
         this.version = Objects.requireNonNull(version);
-        this.root = root.toRealPath();
-        if (!java.nio.file.Files.isDirectory(this.root)) throw new IOException("Expected a project directory.");
+        pinnedRoot = root == null ? null : root.toRealPath();
+        if (pinnedRoot != null && !java.nio.file.Files.isDirectory(pinnedRoot)) {
+            throw new IOException("Expected a project directory.");
+        }
+        tools = pinnedRoot == null ? TOOLS.stream().map(Tool::withProject).toList() : TOOLS;
     }
 
     public void listen(InputStream in, OutputStream out) throws IOException {
@@ -147,15 +162,26 @@ public final class McpServer {
                     "serverInfo", Map.of("name", "jingle", "version", version)));
         }
         if (!ready) return rpc.error(id, -32600, "Initialize the session first.");
-        if (method.equals("tools/list")) return rpc.result(id, Map.of("tools", TOOLS.stream().map(Tool::descriptor).toList()));
+        if (method.equals("tools/list")) return rpc.result(id, Map.of("tools", tools.stream().map(Tool::descriptor).toList()));
         if (!method.equals("tools/call")) return rpc.error(id, -32601, "Method not found");
 
         String name = params.path("name").asText();
-        Tool tool = TOOLS.stream().filter(t -> t.name().equals(name)).findFirst().orElse(null);
+        Tool tool = tools.stream().filter(t -> t.name().equals(name)).findFirst().orElse(null);
         if (tool == null) return rpc.error(id, -32602, "Unknown tool");
         var args = params.has("arguments") ? params.get("arguments") : json.createObjectNode();
         if (!tool.accepts(args)) {
             return rpc.error(id, -32602, "Invalid tool arguments");
+        }
+        Path root = pinnedRoot;
+        if (root == null) {
+            try {
+                root = Path.of(args.get("project").textValue());
+            } catch (InvalidPathException invalid) {
+                return rpc.error(id, -32602, "Invalid project directory.");
+            }
+            if (!root.isAbsolute() || root.getParent() == null || !root.equals(root.normalize())) {
+                return rpc.error(id, -32602, "Use an absolute project directory without . or .. segments.");
+            }
         }
         try {
             if (!java.nio.file.Files.isDirectory(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {

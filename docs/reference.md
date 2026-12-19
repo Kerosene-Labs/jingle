@@ -86,7 +86,7 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 | `jingle new FILE` | Copy the starter into an existing directory. Refuse to overwrite. |
 | `jingle add resource NAME` | Scaffold a resource in the current directory. Reserved names fail before any files are created. |
 | `jingle inspect FILE` | Print the checked resource, response type and route inventory as JSON. |
-| `jingle mcp [--project DIR]` | Start the [read-only MCP server](resources.md#connect-an-agent-over-mcp) in the supplied or current directory. [Check proposed file contents](resources.md#try-a-field-change-without-writing-files) without saving. Standard output is reserved for the protocol. |
+| `jingle mcp [--project DIR]` | Start the [read-only MCP server](resources.md#connect-an-agent-over-mcp) with an absolute `project` argument required on every tool call. Supply `--project DIR` to restrict all calls to that directory and disallow overrides. [Check proposed file contents](resources.md#try-a-field-change-without-writing-files) without saving. Standard output is reserved for the protocol. |
 | `jingle analyze FILE [--at FILE:LINE:COLUMN]` | Print [symbol, reference, call and effect data](analysis.md#how-to-read-a-report) as JSON. Select a declaration or use with `--at` for direct references, outgoing calls and transitive impact. Unknown positions exit 2. |
 | `jingle check FILE [--json]` | Parse, check routes, names, types and control flow. No listener or generated files. |
 | `jingle eval FILE TARGET` | Evaluate one GET in memory and print a JSON object with `status` and `body`. |

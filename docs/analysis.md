@@ -1,6 +1,6 @@
 # Trace a change before editing
 
-Jingle's [checker](reference.md#diagnostics), [language server](zed.md) and [MCP tools](resources.md#connect-an-agent-over-mcp) use the same declarations and references. The CLI reads saved sources. The language server overlays unsaved documents. MCP reads saved sources and can [check proposed files](resources.md#try-a-field-change-without-writing-files) for one call.
+Jingle's [checker](reference.md#diagnostics), [language server](zed.md) and [MCP tools](resources.md#connect-an-agent-over-mcp) use the same declarations and references. The CLI reads saved sources. The language server overlays unsaved documents. MCP reads the [project selected for the call](resources.md#connect-an-agent-over-mcp) and can [check proposed files](resources.md#try-a-field-change-without-writing-files) for one call.
 
 ## Which routes use this field?
 

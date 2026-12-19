@@ -31,6 +31,58 @@ class McpIT {
     }
 
     @Test
+    void selectsAProjectForEachCallWithoutCarryingStateBetweenApps(@TempDir Path temp) throws Exception {
+        var catalog = CliIT.EXAMPLES.resolve("catalog").toAbsolutePath().normalize();
+        var other = temp.resolve("my shop");
+        var orders = Files.createDirectories(other.resolve("resources/orders"));
+        Files.writeString(orders.resolve("order.jgl"), """
+                resource Order
+                    endpoint GET "/"
+                        allow public
+                        return {} with 200
+                    end
+                end
+                """);
+        var server = CliIT.command("mcp").start();
+        try {
+            output = server.inputReader();
+            input = new PrintWriter(server.outputWriter(), true);
+            request("initialize", "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}");
+            input.println("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+            var tools = request("tools/list", "{}").at("/result/tools");
+            assertEquals(10, tools.size());
+            for (var tool : tools) {
+                assertEquals("string", tool.at("/inputSchema/properties/project/type").asText());
+                assertTrue(tool.at("/inputSchema/required").toString().contains("\"project\""));
+            }
+            var first = CliIT.JSON.createObjectNode().put("project", catalog.toString());
+            var second = CliIT.JSON.createObjectNode().put("project", other.toString());
+            assertEquals("Report", call("list_resources", first.toString()).at("/result/structuredContent/resources/1").asText());
+            assertEquals("Order", call("list_resources", second.toString()).at("/result/structuredContent/resources/0").asText());
+            var change = second.deepCopy();
+            change.putObject("files").put("resources/orders/order.jgl", "broken");
+            assertTrue(call("check_changes", change.toString()).at("/result/isError").asBoolean());
+            for (String bad : new String[]{"{}", "{\"project\":1}", "{\"project\":\".\"}",
+                    "{\"project\":\"/a/../b\"}", "{\"project\":\"\\u0000\"}"}) {
+                assertEquals(-32602, call("check_project", bad).at("/error/code").asInt());
+            }
+            var missing = CliIT.JSON.createObjectNode().put("project", temp.toString());
+            assertEquals("JGL202", call("check_project", missing.toString()).at("/result/structuredContent/error/code").asText());
+            var link = Files.createSymbolicLink(temp.resolve("link"), other);
+            var linked = CliIT.JSON.createObjectNode().put("project", link.toString());
+            assertTrue(call("check_project", linked.toString()).at("/result/isError").asBoolean());
+            assertTrue(call("check_project", second.toString()).at("/result/structuredContent/ok").asBoolean());
+            first.put("path", "/reports/{name}");
+            assertEquals("Summary", call("explain_route", first.toString()).at("/result/structuredContent/responseType").asText());
+            input.close();
+            assertTrue(server.waitFor(5, TimeUnit.SECONDS));
+            assertEquals(0, server.exitValue());
+        } finally {
+            server.destroyForcibly();
+        }
+    }
+
+    @Test
     void checksUnsavedChangesTogetherWithoutWritingOrReusingThem() throws Exception {
         Path root = CliIT.EXAMPLES.resolve("catalog");
         String summary = "resources/reports/types/summary.jgl";
@@ -101,10 +153,12 @@ class McpIT {
             var tools = request("tools/list", "{}").at("/result/tools");
             assertEquals(10, tools.size());
             for (var tool : tools) {
+                assertFalse(tool.at("/inputSchema/properties").has("project"));
                 assertTrue(tool.at("/annotations/readOnlyHint").asBoolean());
                 assertFalse(tool.at("/inputSchema/additionalProperties").asBoolean(true));
             }
             assertTrue(call("check_project", "{\"path\":\"../\"}").has("error"));
+            assertTrue(call("check_project", "{\"project\":\"/another\"}").has("error"));
             assertTrue(call("execute", "{}").has("error"));
             var inventory = call("list_resources", "{}").at("/result/structuredContent");
             var cli = CliIT.command("inspect", project.toString()).start();
