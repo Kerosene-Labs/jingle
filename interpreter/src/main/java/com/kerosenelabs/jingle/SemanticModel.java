@@ -18,9 +18,9 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         responses = List.copyOf(responses);
     }
 
-    public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL, ITERATOR }
+    public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL, ITERATOR, PAYLOAD }
     public enum Relation { READ, APPEND, CALL, RETURNS, FIELD, PLACEHOLDER }
-    public enum Effect { READ_PATH, READ_QUERY, RESPOND }
+    public enum Effect { READ_PATH, READ_QUERY, RESPOND, JAVA }
 
     /** Zero-based UTF-16 position. End positions are exclusive. */
     public record Position(int line, int character) implements Comparable<Position> {
@@ -75,7 +75,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
     }
 
     public record Argument(Span parameter, Span expression) {}
-    public record Guard(Span condition, boolean expected) {}
+    public record Guard(Span condition, boolean expected, String variant) {}
 
     /** A particular call expression and the control-flow decisions required to reach it. */
     public record CallSite(Reference call, ArgumentList positions, List<Argument> arguments, List<Guard> guards) {
@@ -144,8 +144,10 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
             for (var definition : scope.definitions()) {
                 var name = definition.name();
-                declare(name, definition.function() ? Kind.FUNCTION : Kind.CONSTANT,
-                        definition.type().spelling(), definition.end(), owner, null);
+                var kind = definition.function() ? Kind.FUNCTION : Kind.CONSTANT;
+                List<Effect> effects = definition.value() instanceof JavaBinding ? List.of(Effect.JAVA) : List.of();
+                symbols.add(new Symbol(name.text(), kind, definition.type().spelling(), at(name),
+                        through(name, definition.end()), owner, null, effects));
                 for (var parameter : definition.parameters()) {
                     declare(parameter.name(), Kind.PARAMETER, parameter.type().spelling(), parameter.name(),
                             at(name), through(parameter.name(), definition.end()));
@@ -207,12 +209,25 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         private void block(Span owner, Block block, Shape responseType) {
             statements(owner, block.statements(), block.boundary());
             switch (block.result()) {
+                case Match match -> {
+                    var payload = match.payload();
+                    var success = match.arms().get("success");
+                    var visibility = new Span(owner.file(), at(payload.name()).end(), at(success.boundary()).start());
+                    declare(payload.name(), Kind.PAYLOAD, payload.type().spelling(), payload.name(), owner, visibility);
+                    expression(at(payload.name()), match.call());
+                    var condition = through(match.call().first(), match.call().last());
+                    match.arms().forEach((variant, arm) -> {
+                        guards.add(new Guard(condition, variant.equals("success"), variant));
+                        block(owner, arm, responseType);
+                        guards.removeLast();
+                    });
+                }
                 case Branch branch -> {
                     expression(owner, branch.condition());
                     var condition = through(branch.condition().first(), branch.condition().last());
-                    guards.add(new Guard(condition, true));
+                    guards.add(new Guard(condition, true, null));
                     block(owner, branch.yes(), responseType);
-                    guards.set(guards.size() - 1, new Guard(condition, false));
+                    guards.set(guards.size() - 1, new Guard(condition, false, null));
                     block(owner, branch.no(), responseType);
                     guards.removeLast();
                 }
@@ -238,6 +253,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         private void expression(Span owner, Expression value) {
             switch (value) {
                 case Literal ignored -> {}
+                case JavaBinding ignored -> {}
                 case ArrayLiteral array -> array.elements().forEach(element -> expression(owner, element));
                 case ObjectLiteral object -> object.fields().forEach(field -> expression(owner, field.expression()));
                 case Variable variable -> read(owner, variable.first(), variable.declaration().name());

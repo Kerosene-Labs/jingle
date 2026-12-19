@@ -67,6 +67,7 @@ public final class SemanticTools {
             case PARAMETER -> "accepts " + name + " as " + symbol.type();
             case INPUT -> "accepts " + name + " as " + symbol.type() + " from "
                     + (symbol.effects().contains(Effect.READ_PATH) ? "path" : "query");
+            case PAYLOAD -> "on success " + name + " (" + symbol.type() + ")";
             case ITERATOR -> "for each " + name + " (" + symbol.type() + ")";
             case LOCAL, CONSTANT -> "let " + name + " as " + symbol.type();
         };
@@ -113,6 +114,7 @@ public final class SemanticTools {
         String text = signature(symbol);
         if (symbol.kind() == Kind.FUNCTION) {
             var summary = analysis.summary(symbol);
+            if (summary.effects().contains(Effect.JAVA)) text += "\nCalls Java";
             if (summary.execution() == StaticAnalysis.Execution.ARGUMENTS_ONLY) text += "\nPure, arguments only";
             if (summary.execution() == StaticAnalysis.Execution.REQUIRES_CONSTANTS) {
                 text += "\nUses shared values " + summary.captures().stream()
@@ -134,7 +136,7 @@ public final class SemanticTools {
         for (var symbol : analysis.model().symbols()) {
             boolean include = responseTypes ? symbol.kind() == Kind.TYPE : switch (symbol.kind()) {
                 case FUNCTION, CONSTANT -> Objects.equals(symbol.owner(), resource);
-                case PARAMETER, INPUT, ITERATOR, LOCAL -> symbol.visibility().contains(file, position);
+                case PARAMETER, INPUT, ITERATOR, PAYLOAD, LOCAL -> symbol.visibility().contains(file, position);
                 default -> false;
             };
             if (!include) continue;

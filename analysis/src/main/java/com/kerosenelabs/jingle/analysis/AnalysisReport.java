@@ -30,7 +30,7 @@ public final class AnalysisReport {
                   StaticAnalysis.Execution execution, List<Declaration> captures) {}
     public record ArgumentInfo(Declaration parameter, Location expression, List<Declaration> reads,
                                List<Location> requiredCalls) {}
-    public record GuardInfo(Location condition, boolean expected, List<Declaration> reads, List<Location> requiredCalls) {}
+    public record GuardInfo(Location condition, boolean expected, String variant, List<Declaration> reads, List<Location> requiredCalls) {}
     public record Invocation(Location source, Declaration from, Declaration target,
                              List<ArgumentInfo> arguments, List<GuardInfo> guards) {}
     public record Response(Declaration endpoint, Declaration field, Location source, Location expression,
@@ -151,7 +151,7 @@ public final class AnalysisReport {
 
     private GuardInfo guard(Guard guard) {
         var inputs = analysis.prerequisites(guard.condition());
-        return new GuardInfo(new Location(guard.condition()), guard.expected(),
+        return new GuardInfo(new Location(guard.condition()), guard.expected(), guard.variant(),
                 inputs.reads().stream().map(Declaration::new).toList(),
                 inputs.requiredCalls().stream().map(Reference::at).map(Location::new).toList());
     }

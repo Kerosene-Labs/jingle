@@ -51,7 +51,7 @@ public final class StaticAnalysis {
             declarations.put(symbol.at(), symbol);
             // A change to a declared field or parameter can matter even if its value is never read.
             switch (symbol.kind()) {
-                case ITERATOR, LOCAL, PARAMETER, INPUT, FIELD -> dependsOn(symbol.owner(), symbol.at());
+                case PAYLOAD, ITERATOR, LOCAL, PARAMETER, INPUT, FIELD -> dependsOn(symbol.owner(), symbol.at());
                 case ENDPOINT -> {
                     if (symbol.owner() != null) dependsOn(symbol.at(), symbol.owner());
                 }
@@ -63,7 +63,7 @@ public final class StaticAnalysis {
             dependsOn(ref.from(), ref.target());
             byFile.computeIfAbsent(ref.at().file(), ignored -> new TreeMap<>()).put(ref.at().start(), ref);
             Kind owner = declaration(ref.from()).kind();
-            if (owner == Kind.ITERATOR || owner == Kind.LOCAL || owner == Kind.CONSTANT) {
+            if (owner == Kind.PAYLOAD || owner == Kind.ITERATOR || owner == Kind.LOCAL || owner == Kind.CONSTANT) {
                 initializers.computeIfAbsent(ref.from(), ignored -> new ArrayList<>()).add(ref);
             }
         }
@@ -126,7 +126,7 @@ public final class StaticAnalysis {
     /** Calls made in a local initializer belong to the containing endpoint in the call hierarchy. */
     public Span caller(Reference call) {
         Symbol owner = declaration(call.from());
-        while (owner.kind() == Kind.LOCAL || owner.kind() == Kind.ITERATOR) {
+        while (owner.kind() == Kind.LOCAL || owner.kind() == Kind.ITERATOR || owner.kind() == Kind.PAYLOAD) {
             owner = declaration(owner.owner());
         }
         return owner.at();
@@ -183,7 +183,9 @@ public final class StaticAnalysis {
         for (var symbol : model.symbols()) {
             boolean unused = switch (symbol.kind()) {
                 case FUNCTION, CONSTANT -> !live.contains(symbol.at());
-                case ITERATOR, PARAMETER, LOCAL -> references(symbol).isEmpty();
+                case PARAMETER -> !declaration(symbol.owner()).effects().contains(Effect.JAVA)
+                        && references(symbol).isEmpty();
+                case PAYLOAD, ITERATOR, LOCAL -> references(symbol).isEmpty();
                 default -> false;
             };
             if (unused) result.add(new Warning(symbol.at(), "JGL301", "Unused declaration '" + symbol.name() + "'."));

@@ -92,6 +92,8 @@ public final class Program {
             return failed(null, 404, new Failure("not_found", null));
         } catch (Request.BadInput e) {
             return failed(matched, 400, e.failure());
+        } catch (JavaBinding.Failure e) {
+            return failed(matched, 500, new Failure("java_failure", null));
         } catch (CollectionLimit e) {
             return failed(matched, 500, new Failure("collection_limit", null));
         } catch (CallLimit e) {
@@ -194,6 +196,17 @@ public final class Program {
             if (block.result() instanceof Branch(var condition, var yes, var no)) {
                 return execute((boolean) value(condition, locals, 0) ? yes : no, locals);
             }
+            if (block.result() instanceof Match match) {
+                Object result;
+                try {
+                    result = value(match.call(), locals, 0);
+                } catch (JavaBinding.Failure failure) {
+                    if (failure.variant == null) throw failure;
+                    return execute(match.arms().get(failure.variant), locals);
+                }
+                locals.put(match.payload().name().text(), result);
+                return execute(match.arms().get("success"), locals);
+            }
             var response = (Return) block.result();
             var body = new LinkedHashMap<String, Object>();
             var output = new ValueBudget();
@@ -232,10 +245,41 @@ public final class Program {
             }
         }
 
+        private Object javaResult(Type type, Object result) {
+            if (type == Scalar.TEXT && result instanceof String text) {
+                if ((generatedText -= text.length()) < 0) throw new TextLimit();
+                if (text.codePoints().anyMatch(c -> c >= 0xd800 && c <= 0xdfff)) throw new JavaBinding.Failure(null);
+                return text;
+            }
+            if (type == Scalar.INTEGER && result instanceof Long) return result;
+            if (type == Scalar.BOOLEAN && result instanceof Boolean) return result;
+            if (type instanceof ListType list && result instanceof List<?> values) {
+                var copy = new ArrayList<>();
+                for (var element : values) {
+                    reserve(1);
+                    copy.add(javaResult(list.element(), element));
+                }
+                return List.copyOf(copy);
+            }
+            throw new JavaBinding.Failure(null);
+        }
+
         Object value(Expression expression, Map<String, Object> locals, int depth) {
             boolean collection = expression instanceof ArrayLiteral || expression instanceof ObjectLiteral;
             if (collection && ++collectionDepth > 64) throw new CollectionLimit();
             Object evaluated = switch (expression) {
+                case JavaBinding binding -> {
+                    if (lengthsOnly) throw new IllegalStateException("Java call in a shared initializer");
+                    Object result = binding.invoke(locals);
+                    try {
+                        yield javaResult(binding.type(), result);
+                    } catch (TextLimit | CollectionLimit | JavaBinding.Failure failure) {
+                        throw failure;
+                    } catch (Throwable failure) {
+                        JavaBinding.propagateFatal(failure);
+                        throw new JavaBinding.Failure(null);
+                    }
+                }
                 case ArrayLiteral array -> {
                     reserve(array.elements().size());
                     var result = new ArrayList<>();

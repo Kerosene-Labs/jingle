@@ -48,7 +48,11 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     record Property(Token name, Type type) {}
     record Scope(Token resource, Token end, List<Definition> definitions, List<Endpoint> endpoints) {}
     record Definition(Token name, List<Property> parameters, boolean function, Type type,
-                      List<Statement> statements, Expression value, Token end) {}
+                      List<Statement> statements, Expression value, Token end, boolean usesJava) {
+        boolean fallible() {
+            return value instanceof JavaBinding binding && !binding.failures().isEmpty();
+        }
+    }
     record Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType, Token end) {
         String name() { return "GET " + path.template(); }
     }
@@ -59,12 +63,13 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     record Local(Property declaration, Expression expression) implements Statement {}
     record Loop(Property item, Expression source, List<Statement> statements, Expression body,
                 Token target, Property destination, Token last) implements Statement {}
-    sealed interface Result permits Branch, Return {}
+    sealed interface Result permits Branch, Match, Return {}
+    record Match(Call call, Map<String, Block> arms, Property payload) implements Result {}
     record Branch(Expression condition, Block yes, Block no) implements Result {}
     record Return(List<Field> fields, Token closingBrace, Token status) implements Result {}
     record Field(Token key, String name, Expression expression) {}
 
-    sealed interface Expression permits ArrayLiteral, ObjectLiteral, Literal, Variable, Shared, Call, Join, Comparison {
+    sealed interface Expression permits JavaBinding, ArrayLiteral, ObjectLiteral, Literal, Variable, Shared, Call, Join, Comparison {
         Type type();
         Token first();
         default Token last() { return first(); }

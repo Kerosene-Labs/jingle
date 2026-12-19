@@ -10,6 +10,8 @@
 
 [Build an array with a loop](getting-started.md#build-an-array-with-a-loop) and check the [type and iteration rules](reference.md#arrays-and-loops) or [grammar](../spec/v0.ebnf).
 
+[Call Java from Jingle](java.md) with a JDK method or a local JAR. See [imports and match](reference.md#java-imports-and-match) for typing and failure handling.
+
 ## Review an agent’s change
 
 1. [Replay a policy change](../README.md#replay-the-change) and compare the status and body on both sides of the boundary.

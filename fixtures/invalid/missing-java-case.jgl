@@ -1,0 +1,14 @@
+import java "java.lang.Long.parseLong" as parseInteger
+    accepts value as Text
+    returns Integer
+    fails with InvalidInteger on "java.lang.NumberFormatException"
+end
+
+endpoint GET "/numbers/{raw}"
+    allow public
+    accepts raw as Text from path
+    match parseInteger(raw)
+        on success number
+            return {"value": number} with 200
+    end
+end

@@ -1,0 +1,108 @@
+package com.kerosenelabs.jingle;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class JavaBindingTest {
+    private static String example() throws IOException {
+        return Files.readString(Path.of("../docs/examples/java.jgl"));
+    }
+
+    private static SourceError rejected(String source, String code) {
+        var error = assertThrows(SourceError.class, () -> Program.parse(source));
+        assertEquals(code, error.diagnostic().code(), error.getMessage());
+        return error;
+    }
+
+    @Test
+    void matchesTheDeclaredExceptionAndUsesTheExactLongOverload() throws Exception {
+        var program = Program.parse(example());
+        assertEquals(new Program.Response(200, Map.of("value", Long.MAX_VALUE)), program.get("/numbers/" + Long.MAX_VALUE));
+        assertEquals(0L, program.get("/numbers/-7").body().get("value"));
+        assertEquals(new Program.Response(400, Map.of("error", "Invalid integer")), program.get("/numbers/oops"));
+        assertNull(program.evaluate("/numbers/oops").failure());
+        var model = SemanticModel.of(program);
+        assertEquals(2, model.symbols().stream().filter(s -> s.effects().contains(SemanticModel.Effect.JAVA)).count());
+        assertEquals("success", model.calls().getLast().guards().getFirst().variant());
+    }
+
+    @Test
+    void rejectsIncompleteDuplicatedOrDiscardedMatchesAndEscapingPayloads() throws Exception {
+        var source = example();
+        var missing = rejected(Files.readString(Path.of("../fixtures/invalid/missing-java-case.jgl")), "JGL115");
+        assertEquals("parseInteger", missing.token());
+        assertTrue(missing.getMessage().contains("InvalidInteger"));
+        rejected(source.replace("on InvalidInteger", "on success duplicate"), "JGL115");
+        rejected(source.replace("on InvalidInteger", "on Unexpected"), "JGL115");
+        rejected(source.substring(0, source.indexOf("match parseInteger(raw)"))
+                + "let n as Integer be parseInteger(raw)\nreturn {} with 200\nend", "JGL115");
+        rejected(source.replace("maximum(number, 0)", "maximum(parseInteger(raw), 0)"), "JGL115");
+        rejected(source.replace("\"Invalid integer\"", "number"), "JGL108");
+        rejected(source.replace("match parseInteger(raw)", "match maximum(1, 2)"), "JGL115");
+    }
+
+    @Test
+    void checksEverySuccessResponseAndResolvesImportsAcrossFiles() throws Exception {
+        String text = example();
+        String library = text.substring(0, text.indexOf("endpoint"));
+        String route = text.substring(text.indexOf("endpoint"));
+        assertEquals(13L, Program.parseFiles(Map.of("a.jgl", route, "z.jgl", library))
+                .get("/numbers/13").body().get("value"));
+        var checker = new ResourceChecker();
+        checker.type("types/value.jgl", "type Value\nhas value as Integer\nend");
+        var scope = checker.newScope();
+        scope.helper("lib/number.jgl", library);
+        scope.definition("report.jgl", "resource Report\n" + route.replace("{raw}\"", "{raw}\" returns Value")
+                .replace("with 400", "with 200") + "end");
+        var error = assertThrows(SourceError.class, checker::check);
+        assertEquals("JGL204", error.diagnostic().code());
+        assertEquals(2, error.failures().size());
+    }
+
+    @Test
+    void rejectsUnapprovedMethodsWrongSignaturesAndIndirectSharedCalls() throws Exception {
+        var source = example();
+        rejected(source.replace("java.lang.Math.max", "java.lang.Math.pow"), "JGL114");
+        rejected(source.replace("left as Integer", "left as Text"), "JGL114");
+        rejected(source.replace("returns Integer", "returns Text"), "JGL114");
+        rejected(source.replace("    fails with InvalidInteger on \"java.lang.NumberFormatException\"\n", ""), "JGL114");
+        rejected(source.replace("maximum(number, 0)", "maximum(raw, 0)"), "JGL109");
+        rejected(source + "let shared as Integer be maximum(1, 2)\n", "JGL114");
+        rejected(source + """
+                function indirect returns Integer
+                    return maximum(1, 2)
+                end
+                let shared as Integer be indirect()
+                """, "JGL114");
+        rejected(source + "let maximum as Text be \"collision\"\n", "JGL110");
+    }
+
+    @Test
+    void allowsCallsInsideLoopsAndOrdinaryHelpers() {
+        var program = Program.parse("""
+                import java "java.lang.Boolean.toString" as format
+                    accepts value as Boolean
+                    returns Text
+                end
+                function show returns Text
+                    accepts flag as Boolean
+                    return format(flag)
+                end
+                endpoint GET "/"
+                    allow public
+                    let results as List of Text be []
+                    for each flag in [true, false] as List of Boolean
+                        add show(flag) to results
+                    end
+                    return {"results": results} with 200
+                end
+                """);
+        assertEquals(java.util.List.of("true", "false"), program.get("/").body().get("results"));
+    }
+}

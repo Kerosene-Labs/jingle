@@ -3,7 +3,7 @@
    comments and blank lines. EOF may replace the last line break. *)
 
 (* Check files together. At least one endpoint is required across the program. *)
-file        = { shared | function | endpoint } ;
+file        = { shared | function | javaImport | endpoint } ;
 (* The declared list type covers a direct array initializer. Other array
    literals, including nested ones, carry their own type annotation. *)
 shared      = "let", name, "as", type, "be", initializer, line ;
@@ -11,6 +11,9 @@ initializer = elements | expression ;
 function    = "function", name, "returns", type, line,
               { "accepts", name, "as", type, line },
               { local }, "return", expression, line, "end", line ;
+javaImport  = "import", "java", string, "as", name, line,
+              { "accepts", name, "as", type, line }, "returns", type, line,
+              { "fails", "with", name, "on", string, line }, "end", line ;
 endpoint    = "endpoint", "GET", string, line,
               "allow", "public", line,
               { input }, block, "end", line ;
@@ -21,11 +24,14 @@ member      = string, ":", type ;
 listType    = "List", "of", type ;
 scalar      = "Text" | "Integer" | "Boolean" ;
 
-block       = { local }, (branch | response) ;
+block       = { local }, (branch | match | response) ;
 local       = shared | loop ;
 loop        = "for", "each", name, "in", expression, line,
               { local }, "add", expression, "to", name, line, "end", line ;
 branch      = "if", expression, line, block, "else", line, block, "end", line ;
+(* Exactly one success arm and one arm per declared failure, in any order. *)
+match       = "match", call, line, arm, { arm }, "end", line ;
+arm         = "on", ("success", name | name), line, block ;
 response    = "return", object, "with", ("200" | "400" | "404"), line ;
 object      = "{", [ field, { ",", field } ], "}" ;
 array       = elements, "as", listType ;
@@ -33,7 +39,8 @@ elements    = "[", [ expression, { ",", expression } ], "]" ;
 field       = string, ":", expression ;
 expression  = joined, [ "is", [ "not" | "less", "than" | "greater", "than" ], joined ] ;
 joined      = atom, { "+", atom } ;
-atom        = array | object | string | integer | "true" | "false" | name, [ "(", [ expression, { ",", expression } ], ")" ] ;
+atom        = array | object | string | integer | "true" | "false" | name | call ;
+call        = name, "(", [ expression, { ",", expression } ], ")" ;
 
 (* A name cannot be a quoted keyword, HTTP verb, scalar type or Boolean literal
    from these productions. This also applies to decoded template names. *)
@@ -50,11 +57,11 @@ segment     = "{", name, "}" | literalChar, { literalChar } ;
 literalChar = letter | digit | "-" | "_" ;
 
 (* A resource project has a separate scope per resource. Helper files contain
-   only shared and function declarations. Type files define one response shape. *)
-resourceFile = "resource", name, line, { shared | function | resourceGet },
+   only shared, function and Java import declarations. Type files define one response shape. *)
+resourceFile = "resource", name, line, { shared | function | javaImport | resourceGet },
                "end", line ;
 resourceGet  = "endpoint", "GET", string, [ "returns", name ], line,
                "allow", "public", line, { input }, block, "end", line ;
 typeFile     = "type", name, line, typeField, { typeField }, "end", line ;
 typeField    = "has", name, "as", type, line ;
-helperFile   = { shared | function } ;
+helperFile   = { shared | function | javaImport } ;

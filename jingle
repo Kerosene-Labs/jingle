@@ -14,4 +14,7 @@ if [ ! -f "$jar" ]; then
     echo "Build Jingle first with ./mvnw clean verify in $root" >&2
     exit 2
 fi
+if [ -n "${JINGLE_JAVA_CLASSPATH:-}" ]; then
+    exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$jar:$JINGLE_JAVA_CLASSPATH" com.kerosenelabs.jingle.Main "$@"
+fi
 exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$jar" "$@"

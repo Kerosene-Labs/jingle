@@ -13,6 +13,7 @@ final class ResponseChecker {
 
     static void check(Endpoint endpoint, Block block, List<SourceError> failures) {
         switch (block.result()) {
+            case Match match -> match.arms().values().forEach(arm -> check(endpoint, arm, failures));
             case Branch branch -> {
                 check(endpoint, branch.yes(), failures);
                 check(endpoint, branch.no(), failures);

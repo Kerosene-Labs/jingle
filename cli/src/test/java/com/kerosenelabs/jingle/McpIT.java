@@ -216,6 +216,11 @@ class McpIT {
             rename.put("symbol", lines.path("id").asText()).put("newName", "captions");
             var edits = call("preview_rename", rename.toString()).at("/result/structuredContent/edits");
             assertEquals(2, edits.size(), "The add target is a reference to the declared array");
+            String imports = Files.readString(CliIT.EXAMPLES.resolve("java.jgl"));
+            Files.writeString(report, "resource Report\n" + imports + "end\n");
+            var javaReport = call("analyze_project", "{}").at("/result/structuredContent");
+            assertTrue(javaReport.path("symbols").toString().contains("\"JAVA\""));
+            assertEquals("success", javaReport.at("/calls/1/guards/0/variant").asText());
             Files.writeString(report, source.replace("label(name)", "label(nmae)"));
             var typo = call("check_project", "{}").at("/result/structuredContent/error");
             assertEquals("name", typo.at("/suggestion").asText());

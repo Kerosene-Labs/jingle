@@ -1,0 +1,147 @@
+package com.kerosenelabs.jingle;
+
+import com.kerosenelabs.jingle.Ast.*;
+import com.kerosenelabs.jingle.Lexer.Token;
+
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/** A host-authorized call site. Nothing in a project can extend the host's grants. */
+record JavaBinding(Token first, Type type, List<Property> parameters, MethodHandle handle,
+                   Map<Class<?>, String> failures) implements Expression {
+    private static final Set<String> STANDARD = Set.of(
+            "java.lang.Math.max(Integer,Integer):Integer",
+            "java.lang.Math.min(Integer,Integer):Integer",
+            "java.lang.Long.toString(Integer):Text",
+            "java.lang.Boolean.toString(Boolean):Text",
+            "java.lang.Long.parseLong(Text):Integer!java.lang.NumberFormatException");
+
+    static JavaBinding link(Token site, String target, List<Property> parameters, Type result,
+                            Map<String, String> variants) {
+        int split = target.lastIndexOf('.');
+        if (split <= 0 || split == target.length() - 1 || !target.matches("[A-Za-z0-9_$.]+")) {
+            throw invalid(site, "Expected a fully qualified Java method name.");
+        }
+        var raw = parameters.stream().map(p -> raw(site, p.type())).toArray(Class<?>[]::new);
+        raw(site, result);
+        String signature = target + parameters.stream().map(p -> p.type().spelling())
+                .collect(Collectors.joining(",", "(", "):")) + result.spelling();
+        for (String exception : variants.values()) {
+            if (!exception.matches("[A-Za-z0-9_$.]+")) {
+                throw invalid(site, "Expected a Java exception class name.");
+            }
+            signature += "!" + exception;
+        }
+        String grants = System.getenv("JINGLE_JAVA_ALLOW");
+        if (!STANDARD.contains(signature) && (grants == null || !Arrays.asList(grants.split(";")).contains(signature))) {
+            throw invalid(site, "Java signature is not authorized by the host: " + signature + ".");
+        }
+
+        try {
+            ClassLoader loader = JavaBinding.class.getClassLoader();
+            Class<?> owner = Class.forName(target.substring(0, split), false, loader);
+            String name = target.substring(split + 1);
+            var candidates = Arrays.stream(owner.getDeclaredMethods())
+                    .filter(m -> m.getName().equals(name) && Arrays.equals(m.getParameterTypes(), raw)).toList();
+            if (candidates.size() != 1) throw invalid(site, "Expected exactly one matching Java method.");
+            var method = candidates.getFirst();
+            if (!Modifier.isPublic(owner.getModifiers()) || !Modifier.isPublic(method.getModifiers())
+                    || !Modifier.isStatic(method.getModifiers()) || method.isBridge() || method.isSynthetic()
+                    || method.getTypeParameters().length != 0 || !matches(result, method.getGenericReturnType())) {
+                throw invalid(site, "Expected a public static method with the exact declared result type.");
+            }
+            var types = method.getGenericParameterTypes();
+            for (int i = 0; i < types.length; i++) {
+                if (!matches(parameters.get(i).type(), types[i])) {
+                    throw invalid(parameters.get(i).name(), "Java parameter type does not match the declaration.");
+                }
+            }
+            var failures = new LinkedHashMap<Class<?>, String>();
+            for (var variant : variants.entrySet()) {
+                Class<?> exception = Class.forName(variant.getValue(), false, loader);
+                if (!Exception.class.isAssignableFrom(exception) || failures.put(exception, variant.getKey()) != null) {
+                    throw invalid(site, "Each failure must map to a distinct Java exception class.");
+                }
+            }
+            for (var exception : method.getExceptionTypes()) {
+                if (!RuntimeException.class.isAssignableFrom(exception) && !Error.class.isAssignableFrom(exception)
+                        && !failures.containsKey(exception)) {
+                    throw invalid(site, "Missing mapping for checked exception " + exception.getName() + ".");
+                }
+            }
+            var handle = MethodHandles.publicLookup().unreflect(method);
+            return new JavaBinding(site, result, parameters, handle, java.util.Collections.unmodifiableMap(failures));
+        } catch (ReflectiveOperationException | LinkageError | TypeNotPresentException
+                 | java.lang.reflect.MalformedParameterizedTypeException | SecurityException e) {
+            throw invalid(site, "Cannot resolve the exact public static Java signature on the host classpath.");
+        }
+    }
+
+    private static SourceError invalid(Token site, String message) {
+        return new SourceError(site, "JGL114", message);
+    }
+
+    private static Class<?> raw(Token site, Type type) {
+        return switch (type) {
+            case Scalar scalar -> scalarClass(scalar, false);
+            case ListType list -> {
+                raw(site, list.element());
+                yield List.class;
+            }
+            case ObjectType ignored -> throw invalid(site, "Java imports support scalars and lists only.");
+        };
+    }
+
+    private static Class<?> scalarClass(Scalar scalar, boolean boxed) {
+        return switch (scalar) {
+            case TEXT -> String.class;
+            case INTEGER -> boxed ? Long.class : long.class;
+            case BOOLEAN -> boxed ? Boolean.class : boolean.class;
+        };
+    }
+
+    private static boolean matches(Type expected, java.lang.reflect.Type actual) {
+        return switch (expected) {
+            case Scalar scalar -> actual == scalarClass(scalar, false);
+            case ListType list -> actual instanceof ParameterizedType generic && generic.getRawType() == List.class
+                    && (list.element() instanceof Scalar scalar
+                        ? generic.getActualTypeArguments()[0] == scalarClass(scalar, true)
+                        : matches(list.element(), generic.getActualTypeArguments()[0]));
+            case ObjectType ignored -> false;
+        };
+    }
+
+    static final class Failure extends RuntimeException {
+        final String variant;
+        Failure(String variant) {
+            super(null, null, false, false);
+            this.variant = variant;
+        }
+    }
+
+    @SuppressWarnings("removal")
+    static void propagateFatal(Throwable thrown) {
+        if (thrown instanceof VirtualMachineError fatal) throw fatal;
+        if (thrown instanceof ThreadDeath fatal) throw fatal;
+        if (thrown instanceof InterruptedException) Thread.currentThread().interrupt();
+    }
+
+    Object invoke(Map<String, Object> arguments) {
+        Object[] values = new Object[parameters.size()];
+        for (int i = 0; i < values.length; i++) values[i] = arguments.get(parameters.get(i).name().text());
+        try {
+            return handle.invokeWithArguments(values);
+        } catch (Throwable thrown) {
+            propagateFatal(thrown);
+            throw new Failure(failures.get(thrown.getClass()));
+        }
+    }
+}

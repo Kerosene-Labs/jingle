@@ -41,13 +41,13 @@ Jingle [checks every success branch](docs/analysis.md#what-did-a-new-field-break
 | --- | --- |
 | Unambiguous routing | Jingle rejects overlapping routes across the entire program. Declaring both `/users/current` and `/users/{id}` is an error in either order. |
 | Typed inputs | Every path placeholder has a matching declaration. Before the endpoint body runs, Jingle converts required inputs to `Text`, `Integer` or `Boolean` and rejects missing or invalid values and repeated or undeclared query keys. |
-| Complete control flow | Every `if` has an `else`. Jingle checks both branches and requires every path to end in a response with an explicit status. |
+| Complete control flow | Every `if` has an `else` and every `match` handles all declared failures. Jingle checks both branches and requires every path to end in a response with an explicit status. |
 | Exact success responses | With `returns Summary`, every 200 response must match the declared field names and types exactly. Error responses can have their own fields. |
-| Isolated requests | Each request gets a fresh scope. Bindings are immutable. Functions can use their parameters and shared declarations, and can only receive request data through arguments. |
+| Isolated requests | Each request gets a fresh scope. Shared values are immutable. Functions can use their parameters and shared declarations, and can only receive request data through arguments. |
 
 Jingle fits health checks, computed reports and APIs whose results depend entirely on their inputs. Start with a [single file](docs/examples/greeting.jgl). As the service grows, group endpoints and private helpers into [resources](docs/resources.md) and share response types across the project.
 
-Every endpoint explicitly declares `allow public`. Programs support GET and return JSON objects with [arrays, loops and nested objects](docs/reference.md#arrays-and-loops) with status 200, 400 or 404. The language has no authentication, persistent storage, writes or outbound calls. See the [request rules](docs/reference.md#request-handling) for runtime errors and evaluation limits.
+Every endpoint explicitly declares `allow public`. Programs support GET and return JSON objects with [arrays, loops and nested objects](docs/reference.md#arrays-and-loops) with status 200, 400 or 404. Jingle has no built-in authentication, storage or outbound client. [Trusted Java methods](docs/java.md) run with the host process’s permissions and may have side effects. See the [request rules](docs/reference.md#request-handling) for runtime errors and evaluation limits.
 
 ## Try it locally
 

@@ -14,16 +14,27 @@ import java.util.Set;
 final class Symbols {
     private record Declaration(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {}
 
+    private final Map<String, Token> names = new LinkedHashMap<>();
     private final Map<String, Declaration> declarations = new LinkedHashMap<>();
     private final Map<String, Definition> resolved = new LinkedHashMap<>();
     private final Set<String> resolving = new HashSet<>();
     private int depth;
 
     void declare(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {
-        var previous = declarations.putIfAbsent(name.text(), new Declaration(name, parameters, function, result, body));
+        register(name);
+        declarations.put(name.text(), new Declaration(name, parameters, function, result, body));
+    }
+
+    void declareImport(Definition definition) {
+        register(definition.name());
+        resolved.put(definition.name().text(), definition);
+    }
+
+    private void register(Token name) {
+        var previous = names.putIfAbsent(name.text(), name);
         if (previous != null) {
             throw new SourceError(name, "JGL110", "Name '" + name.text()
-                    + "' was already declared at " + previous.name().location() + ".");
+                    + "' was already declared at " + previous.location() + ".");
         }
     }
 
@@ -51,7 +62,7 @@ final class Symbols {
 
     Set<String> visible(Set<String> locals) {
         var visible = new java.util.TreeSet<>(locals);
-        visible.addAll(declarations.keySet());
+        visible.addAll(names.keySet());
         return visible;
     }
 

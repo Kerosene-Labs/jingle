@@ -72,6 +72,10 @@ The first response has status 200 and a body of `{"items":[{"message":"Hello, Ad
 
 Run `./jingle check fixtures/invalid/mixed-array.jgl` to see JGL109 at `42`. Replace it with another quoted name to keep the element type consistent. See [arrays and loops](reference.md#arrays-and-loops) for empty lists and limits.
 
+## Call a Java method
+
+Run `./jingle eval docs/examples/java.jgl /numbers/-7` to parse a number and clamp it to zero. Try `/numbers/oops` to take the failure arm. [Use your own JAR](java.md#bring-a-library) to return a typed list from Java.
+
 ## Organize a service by resource
 
 Start with `jingle add resource Customer` in an empty directory for a single resource, or create the [catalog](resources.md) below for a working example with two resources and typed responses.

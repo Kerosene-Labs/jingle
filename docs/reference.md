@@ -18,7 +18,7 @@ Pass the project directory to `check`, `analyze`, `inspect`, `eval` or `run`. Ea
 
 - Use PascalCase for resource names, snake_case for the filename stem and pluralize its last word for the directory. For example, `OrderItem` becomes `resources/order_items/order_item.jgl`. The [naming rules](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) handle common suffixes and a small irregular vocabulary, including `people/person.jgl` and `health/health.jgl`. Use `jingle add resource NAME` to apply the same rules automatically.
 - Service, Validation, Policy, Event, Events, Error, Errors, Test and Tests are reserved, even when the corresponding files are absent. The scaffolder also rejects `Text`, `Integer`, `Boolean`, `List` and `GET` before creating any files. Resource roots allow only the definition, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/` and `lib/`. Only comments and blank lines are accepted in reserved supporting files other than `service.jgl`.
-- Put private functions and immutable values in the resource definition, `service.jgl` or recursively under its `lib/`. Each resource has its own helper scope. Resources cannot access each other’s helpers.
+- Put Java imports, private functions and immutable values in the resource definition, `service.jgl` or recursively under its `lib/`. Each resource has its own helper scope. Resources cannot access each other’s helpers.
 - Put one `type Name … end` per file directly under `types/` or `resources/<plural>/types/`. A type has one or more `has field as Text` declarations using a scalar, list or inline object type. All types are exposed by name throughout the project. Duplicate type names fail even across directories.
 - An optional `returns Name` after the endpoint path checks every 200 response against that type. Field names and types must match exactly, in any order. Explicit error responses keep their own shape.
 - Use ordinary files and directories without symlinks in resource and type trees. The loader rejects mixing `resources/` with `src/`, root-level Jingle files, `application/` or `endpoints/`. Jingle also rejects misplaced `.jgl` files in other directories, including nested ones. Unrelated files such as README.md are allowed outside the source trees. The search skips Git metadata and does not follow directory symlinks.
@@ -51,7 +51,7 @@ Write local and shared declarations as `let name as Type be expression`, for exa
 | `a is b`, `a is not b` | Same type | Boolean equality or inequality |
 | `a is less than b`, `a is greater than b` | Two Integers | Boolean ordering |
 
-Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each endpoint or conditional branch has zero or more `let` or `for each` statements followed by exactly one `return` or `if … else … end`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions and loops combined are allowed.
+Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each endpoint or conditional branch has zero or more `let` or `for each` statements followed by exactly one `return`, `match` or `if … else … end`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions, matches and loops combined are allowed.
 
 `return {"message": greeting, "visits": visits} with 200` returns a JSON object with a status of 200, 400 or 404. Keys must be unique decoded strings at each level. An empty object is allowed.
 
@@ -65,6 +65,35 @@ Concatenation binds more tightly than comparison. Comparisons cannot be chained.
 - A field value can contain up to 16 levels of arrays and objects. A request or shared initializer may construct 10,000 array elements and nested object fields in total, including loop results. The same limit applies separately to expanded response values and to the operands of collection comparisons. Each repeated reference counts again during expansion. At most 64 collection expressions can be active at once. Shared initializer limit violations produce JGL112.
 
 See the [runnable loop example](examples/arrays.jgl). The words `List`, `of`, `for`, `each`, `in`, `add` and `to` are reserved.
+
+## Java imports and match
+
+[Try the JDK and external JAR examples](java.md). An `import java "package.Class.method" as alias` block declares ordered `accepts name as Type` parameters, a required `returns Type` and zero or more `fails with Variant on "package.Exception"` lines. Close the declaration with `end`. The alias shares the function namespace. Forward calls and resource-private helpers work across files. The words `import`, `java`, `fails`, `match`, `on` and `success` are reserved.
+
+The host must grant the exact signature. Jingle includes these grants by default.
+
+```text
+java.lang.Math.max(Integer,Integer):Integer
+java.lang.Math.min(Integer,Integer):Integer
+java.lang.Long.toString(Integer):Text
+java.lang.Boolean.toString(Boolean):Text
+java.lang.Long.parseLong(Text):Integer!java.lang.NumberFormatException
+```
+
+Loading resolves each declared public static method on a public class without initializing that class. The checked program retains a method handle. Inherited methods, generic methods, raw lists, wildcards, Java arrays, objects and implicit conversions are unsupported. A missing class, denied signature or incompatible overload fails checking even when unused. A shared initializer cannot call Java directly or through a helper. Analysis reports the `JAVA` effect transitively.
+
+| Jingle | Java method parameter or result | Inside a Java list |
+| --- | --- | --- |
+| `Text` | `String` | `String` |
+| `Integer` | `long` | `Long` |
+| `Boolean` | `boolean` | `Boolean` |
+| `List of T` | `java.util.List<T>` | `java.util.List<T>` |
+
+Lists may nest. Arguments are immutable. Jingle checks returned elements and copies lists before exposing them. Nulls, malformed Unicode and invalid elements produce a sanitized 500 response. Java results count toward the existing text and collection limits.
+
+Use a direct call for an import without failure mappings. Every declared checked exception needs an explicit mapping. Each variant maps to one distinct exception class. Matching uses the exact thrown class. An unmapped exception, including an unmapped subclass, produces `java_failure`. The runtime does not retry.
+
+Use `match alias(arguments)` for an import with failure mappings. This is a terminal endpoint statement. Supply exactly one `on success name` block and one `on Variant` block per failure, in any order. Only the success block can read the result binding. End the entire match with one `end`. Every arm must return a response, directly or through another conditional or match. The checker visits all arms and validates each 200 response. Execution invokes the matched operation once and runs only the selected arm.
 
 ## Request handling
 
@@ -84,7 +113,8 @@ Request parsing happens before matching. A matched route converts inputs in decl
 | 404 | `not_found` | No matching GET endpoint |
 | 500 | `call_limit` | More than 64 nested calls or 10,000 calls in one request |
 | 500 | `collection_limit` | Exceeded a construction, expansion or evaluation depth limit for collections |
-| 500 | `text_limit` | Exceeded 1,048,576 UTF-16 units in a concatenation, all joins inside collections, the expanded response keys and text, or the combined operands of collection comparisons |
+| 500 | `text_limit` | Exceeded 1,048,576 UTF-16 units in a concatenation, the combined text returned by Java and joins inside collections, the expanded response keys and text, or the combined operands of collection comparisons |
+| 500 | `java_failure` | Unexpected Java exception or invalid library result |
 | 500 | `internal_error` | Unexpected failure in the HTTP handler |
 
 The local [Kindling transport](kindling.md#server-contract) can reject malformed requests before Jingle runs. For example, a malformed query percent escape yields `malformed_request` at that boundary and `invalid_encoding` from `eval`. An empty value such as `?visits=` reaches Jingle and fails Integer conversion. A bare `?visits` reaches Jingle and fails query syntax.
@@ -171,6 +201,8 @@ For JGL204, `error.field` carries `endpoint` (the GET route template), `type`, `
 | JGL111 | Break a cycle between shared values or functions. |
 | JGL112 | Reduce nesting in arrays and objects (limit 16), calls and references (limit 64), or shorten a shared initializer that exceeds an evaluation limit. |
 | JGL113 | Match the number of arguments to the function's `accepts` declarations. |
+| JGL114 | Check the [host grants and classpath](java.md#choose-what-to-trust), exact Java signature and exception mappings. Move Java calls out of shared initializers. |
+| JGL115 | Handle a fallible call directly in `match` with one success arm and each failure exactly once. |
 | JGL201 | Choose a non-reserved PascalCase resource name. |
 | JGL202 | Check the resource directory, definition name and placement of supporting files. |
 | JGL203 | Declare one uniquely named response type per file and check references to it. |

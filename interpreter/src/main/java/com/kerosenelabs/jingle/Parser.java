@@ -22,6 +22,7 @@ final class Parser {
     private final Symbols symbols;
     private int position;
     private String resource;
+    private boolean usesJava;
 
     Parser(String file, String source, Symbols symbols) {
         tokens = Lexer.scan(source, file).stream().filter(token -> token.kind() != Kind.COMMENT).toList();
@@ -96,9 +97,13 @@ final class Parser {
                 skipBody();
                 continue;
             }
+            if (take("import")) {
+                javaImport();
+                continue;
+            }
             boolean function = take("function");
             if (!function && !take("let")) {
-                throw syntax("Expected endpoint, function or let.");
+                throw syntax("Expected endpoint, function, import or let.");
             }
             Token name = newName(Map.of());
             var parameters = new LinkedHashMap<String, Property>();
@@ -106,12 +111,7 @@ final class Parser {
             Type result = type();
             if (function) {
                 endLine();
-                while (take("accepts")) {
-                    Token parameter = newName(parameters);
-                    expect("as");
-                    parameters.put(parameter.text(), new Property(parameter, type()));
-                    endLine();
-                }
+                readParameters(parameters);
             } else {
                 expect("be");
             }
@@ -121,11 +121,48 @@ final class Parser {
         }
     }
 
+    private void readParameters(Map<String, Property> parameters) {
+        while (take("accepts")) {
+            Token parameter = newName(parameters);
+            expect("as");
+            parameters.put(parameter.text(), new Property(parameter, type()));
+            endLine();
+        }
+    }
+
+    private void javaImport() {
+        expect("java");
+        Token site = current();
+        String target = string();
+        expect("as");
+        Token name = newName(Map.of());
+        endLine();
+        var parameters = new LinkedHashMap<String, Property>();
+        readParameters(parameters);
+        expect("returns");
+        Type result = type();
+        endLine();
+        var failures = new LinkedHashMap<String, String>();
+        while (take("fails")) {
+            expect("with");
+            Token variant = newName(failures);
+            expect("on");
+            failures.put(variant.text(), string());
+            endLine();
+        }
+        Token end = current();
+        expect("end");
+        endLine();
+        var inputs = List.copyOf(parameters.values());
+        var binding = JavaBinding.link(site, target, inputs, result, failures);
+        symbols.declareImport(new Definition(name, inputs, true, result, List.of(), binding, end, true));
+    }
+
     // Index declarations before resolving any names inside function or endpoint bodies.
     private void skipBody() {
         int depth = 1;
         while (!at(Kind.EOF) && depth > 0) {
-            if (take("if") || take("for")) depth++;
+            if (take("if") || take("for") || take("match")) depth++;
             else if (take("end")) depth--;
             skipLine();
         }
@@ -148,11 +185,12 @@ final class Parser {
             requireType(value.first(), value, result, "Function result does not match its declared type.");
         } else {
             value = initializer(scope, result);
+            if (usesJava) throw new SourceError(name, "JGL114", "Shared values cannot call Java, even through helpers.");
         }
         endLine();
         Token end = function ? current() : value.last();
         if (function) expect("end");
-        return new Definition(name, List.copyOf(parameters.values()), function, result, statements, value, end);
+        return new Definition(name, List.copyOf(parameters.values()), function, result, statements, value, end, usesJava);
     }
 
     private Expression initializer(Map<String, Property> scope, Type declared) {
@@ -346,12 +384,50 @@ final class Parser {
             expect("end");
             endLine();
             result = new Branch(condition, yes, no);
+        } else if (take("match")) {
+            result = match(scope, depth, arrays);
         } else if (take("return")) {
             result = response(scope);
         } else {
-            throw syntax("Expected let, for each, if or return.");
+            throw syntax("Expected let, for each, if, match or return.");
         }
         return new Block(statements, result, current());
+    }
+
+    private Match match(Map<String, Property> scope, int depth, Set<String> arrays) {
+        Token name = newName(Map.of());
+        if (scope.containsKey(name.text())) throw new SourceError(name, "JGL115", "Expected a fallible call.");
+        var function = symbols.resolve(name, scope.keySet());
+        if (!function.fallible()) throw new SourceError(name, "JGL115", "Expected a call with declared failures.");
+        var call = call(name, function, scope);
+        endLine();
+        var remaining = new LinkedHashSet<String>();
+        remaining.add("success");
+        remaining.addAll(((JavaBinding) function.value()).failures().values());
+        var arms = new LinkedHashMap<String, Block>();
+        Property payload = null;
+        while (take("on")) {
+            Token variant = current();
+            if (!remaining.remove(variant.text())) {
+                throw new SourceError(variant, "JGL115", "Duplicate or unknown match case '" + variant.text() + "'.");
+            }
+            position++;
+            var inner = new HashMap<>(scope);
+            if (variant.text().equals("success")) {
+                Token binding = newName(scope);
+                payload = new Property(binding, function.type());
+                inner.put(binding.text(), payload);
+            }
+            endLine();
+            arms.put(variant.text(), block(inner, depth + 1, new HashSet<>(arrays)));
+        }
+        if (!remaining.isEmpty()) {
+            throw new SourceError(name, "JGL115", "Missing match cases for '" + name.text() + "': "
+                    + String.join(", ", remaining) + ".");
+        }
+        expect("end");
+        endLine();
+        return new Match(call, java.util.Collections.unmodifiableMap(arms), payload);
     }
 
     private Return response(Map<String, Property> scope) {
@@ -502,6 +578,10 @@ final class Parser {
                 if (!definition.function()) {
                     yield new Shared(token, definition);
                 }
+                if (definition.fallible()) {
+                    throw new SourceError(token, "JGL115", "Use match to handle failures from '" + token.text() + "'.");
+                }
+                usesJava |= definition.usesJava();
                 yield call(token, definition, scope);
             }
             default -> throw new SourceError(current(), "JGL001", "Expected a value or a declared name.",
