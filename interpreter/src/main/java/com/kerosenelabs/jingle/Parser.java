@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Check scopes and types while building a source-bearing tree for declarations and endpoints. */
 final class Parser {
@@ -91,7 +92,8 @@ final class Parser {
             if (resource != null && current().text().equals("end")) return;
             if (take("endpoint")) {
                 endpoints.add(new Parser(this));
-                skipEndpoint();
+                skipLine();
+                skipBody();
                 continue;
             }
             boolean function = take("function");
@@ -100,10 +102,9 @@ final class Parser {
             }
             Token name = newName(Map.of());
             var parameters = new LinkedHashMap<String, Property>();
-            Type result = null;
+            expect(function ? "returns" : "as");
+            Type result = type();
             if (function) {
-                expect("returns");
-                result = type();
                 endLine();
                 while (take("accepts")) {
                     Token parameter = newName(parameters);
@@ -111,25 +112,20 @@ final class Parser {
                     parameters.put(parameter.text(), new Property(parameter, type()));
                     endLine();
                 }
-                expect("return");
             } else {
                 expect("be");
             }
-            symbols.declare(name, parameters, result, new Parser(this));
-            skipLine();
-            if (function) {
-                expect("end");
-                endLine();
-            }
+            symbols.declare(name, parameters, function, result, new Parser(this));
+            if (function) skipBody();
+            else skipLine();
         }
     }
 
-    // Only an if opens another block inside an endpoint. The saved parser checks its full syntax.
-    private void skipEndpoint() {
-        skipLine();
+    // Index declarations before resolving any names inside function or endpoint bodies.
+    private void skipBody() {
         int depth = 1;
         while (!at(Kind.EOF) && depth > 0) {
-            if (take("if")) depth++;
+            if (take("if") || take("for")) depth++;
             else if (take("end")) depth--;
             skipLine();
         }
@@ -141,15 +137,31 @@ final class Parser {
         endLine();
     }
 
-    Definition definition(Token name, Map<String, Property> parameters, Type result) {
-        Token start = current();
-        Expression value = expression(parameters);
-        endLine();
-        if (result != null) {
-            requireType(start, value, result, "Function result does not match its declared type.");
+    Definition definition(Token name, Map<String, Property> parameters, boolean function, Type result) {
+        var scope = new HashMap<>(parameters);
+        List<Statement> statements = List.of();
+        Expression value;
+        if (function) {
+            statements = statements(scope, 0, new HashSet<>());
+            expect("return");
+            value = expression(scope);
+            requireType(value.first(), value, result, "Function result does not match its declared type.");
+        } else {
+            value = initializer(scope, result);
         }
-        return new Definition(name, List.copyOf(parameters.values()), result != null, value.type(), value,
-                result == null ? value.last() : current());
+        endLine();
+        Token end = function ? current() : value.last();
+        if (function) expect("end");
+        return new Definition(name, List.copyOf(parameters.values()), function, result, statements, value, end);
+    }
+
+    private Expression initializer(Map<String, Property> scope, Type declared) {
+        if (declared instanceof ListType list && current().text().equals("[")) {
+            return array(scope, list);
+        }
+        Expression value = expression(scope);
+        requireType(value.first(), value, declared, "Value does not match its declared type " + declared.spelling() + ".");
+        return value;
     }
 
     Token previousLineEnd() {
@@ -195,10 +207,36 @@ final class Parser {
     }
 
     private Type type() {
-        Type type = switch (current().text()) {
-            case "Text" -> Type.TEXT;
-            case "Integer" -> Type.INTEGER;
-            case "Boolean" -> Type.BOOLEAN;
+        return type(0);
+    }
+
+    private Type type(int depth) {
+        Token start = current();
+        checkDepth(start, depth);
+        if (take("List")) {
+            expect("of");
+            return new ListType(type(depth + 1));
+        }
+        if (!take("{")) return scalar();
+        var fields = new LinkedHashMap<String, Type>();
+        if (!take("}")) {
+            do {
+                Token key = current();
+                String name = string();
+                if (fields.containsKey(name)) throw new SourceError(key, "JGL106", "Duplicate object field.");
+                expect(":");
+                fields.put(name, type(depth + 1));
+            } while (take(","));
+            expect("}");
+        }
+        return objectType(start, fields);
+    }
+
+    private Scalar scalar() {
+        Scalar type = switch (current().text()) {
+            case "Text" -> Scalar.TEXT;
+            case "Integer" -> Scalar.INTEGER;
+            case "Boolean" -> Scalar.BOOLEAN;
             default -> throw syntax("Expected Text, Integer or Boolean.");
         };
         position++;
@@ -216,7 +254,7 @@ final class Parser {
         while (take("accepts")) {
             Token name = newName(scope);
             expect("as");
-            Type type = type();
+            Scalar type = scalar();
             expect("from");
             Source source;
             if (take("path")) {
@@ -235,47 +273,98 @@ final class Parser {
         if (!missing.isEmpty()) {
             throw new SourceError(current(), "JGL105", "Declare the path input {" + missing.getFirst() + "}.");
         }
-        Block block = block(scope, 0);
+        Block block = block(scope, 0, new HashSet<>());
         expect("end");
         endLine();
         return new Endpoint(route, List.copyOf(inputs), block, path, returns, responseType, previousLineEnd());
     }
 
-    private Block block(Map<String, Property> scope, int depth) {
-        if (depth > 32) {
-            throw syntax("Use at most 32 nested conditions.");
-        }
-        var locals = new ArrayList<Local>();
-        while (take("let")) {
-            Token name = newName(scope);
-            expect("be");
-            Expression value = expression(scope);
-            locals.add(new Local(name, value));
-            scope.put(name.text(), new Property(name, value.type()));
+    private List<Statement> statements(Map<String, Property> scope, int depth, Set<String> arrays) {
+        if (depth > 32) throw syntax("Use at most 32 nested conditions and loops.");
+        var statements = new ArrayList<Statement>();
+        while (true) {
+            if (take("let")) {
+                Token name = newName(scope);
+                expect("as");
+                var declaration = new Property(name, type());
+                expect("be");
+                Expression value = initializer(scope, declaration.type());
+                statements.add(new Local(declaration, value));
+                scope.put(name.text(), declaration);
+                if (declaration.type() instanceof ListType) arrays.add(name.text());
+            } else if (take("for")) {
+                statements.add(loop(scope, depth, arrays));
+            } else {
+                return List.copyOf(statements);
+            }
             endLine();
         }
+    }
+
+    private Loop loop(Map<String, Property> scope, int depth, Set<String> arrays) {
+        expect("each");
+        Token name = newName(scope);
+        expect("in");
+        Expression source = expression(scope);
+        if (!(source.type() instanceof ListType list)) {
+            throw new SourceError(source.first(), "JGL109", "The source of a for each loop must be a list.");
+        }
+        endLine();
+        var item = new Property(name, list.element());
+        var inner = new HashMap<>(scope);
+        inner.put(name.text(), item);
+        var statements = statements(inner, depth + 1, new HashSet<>());
+        expect("add");
+        Expression value = expression(inner);
+        expect("to");
+        Token target = newName(Map.of());
+        Property destination = scope.get(target.text());
+        if (destination == null) throw SourceError.unknown(target, arrays);
+        if (!arrays.contains(target.text()) || !(destination.type() instanceof ListType output)) {
+            throw new SourceError(target, "JGL109", "Declare a local list with let before this loop.");
+        }
+        requireType(value.first(), value, output.element(), "Expected " + output.element().spelling()
+                + " for list '" + target.text() + "'.");
+        endLine();
+        Token end = current();
+        expect("end");
+        return new Loop(item, source, statements, value, target, destination, end);
+    }
+
+    private Block block(Map<String, Property> scope, int depth, Set<String> arrays) {
+        var statements = statements(scope, depth, arrays);
         Result result;
         if (take("if")) {
             Token start = current();
             Expression condition = expression(scope);
-            requireType(start, condition, Type.BOOLEAN, "An if condition must be Boolean.");
+            requireType(start, condition, Scalar.BOOLEAN, "An if condition must be Boolean.");
             endLine();
-            Block yes = block(new HashMap<>(scope), depth + 1);
+            Block yes = block(new HashMap<>(scope), depth + 1, new HashSet<>(arrays));
             expect("else");
             endLine();
-            Block no = block(new HashMap<>(scope), depth + 1);
+            Block no = block(new HashMap<>(scope), depth + 1, new HashSet<>(arrays));
             expect("end");
             endLine();
             result = new Branch(condition, yes, no);
         } else if (take("return")) {
             result = response(scope);
         } else {
-            throw syntax("Expected a let binding, an if condition or a return statement.");
+            throw syntax("Expected let, for each, if or return.");
         }
-        return new Block(List.copyOf(locals), result, current());
+        return new Block(statements, result, current());
     }
 
     private Return response(Map<String, Property> scope) {
+        List<Field> fields = fields(scope);
+        Token closingBrace = tokens.get(position - 1);
+        expect("with");
+        Token code = current();
+        if (!take("200") && !take("400") && !take("404")) throw syntax("Expected status 200, 400 or 404.");
+        endLine();
+        return new Return(fields, closingBrace, code);
+    }
+
+    private List<Field> fields(Map<String, Property> scope) {
         expect("{");
         var fields = new ArrayList<Field>();
         var names = new HashSet<String>();
@@ -291,12 +380,7 @@ final class Parser {
             } while (take(","));
             expect("}");
         }
-        Token closingBrace = tokens.get(position - 1);
-        expect("with");
-        Token code = current();
-        if (!take("200") && !take("400") && !take("404")) throw syntax("Expected status 200, 400 or 404.");
-        endLine();
-        return new Return(List.copyOf(fields), closingBrace, code);
+        return List.copyOf(fields);
     }
 
     private Expression expression(Map<String, Property> scope) {
@@ -311,10 +395,12 @@ final class Parser {
         } else if (take("less") || take("greater")) {
             op = tokens.get(position - 1).text().equals("less") ? Operator.LESS : Operator.GREATER;
             expect("than");
-            requireType(operator, left, Type.INTEGER, "Ordered comparisons require Integer operands.");
+            requireType(operator, left, Scalar.INTEGER, "Ordered comparisons require Integer operands.");
         }
         Expression right = joined(scope);
-        requireType(operator, right, left.type(), "Compare values of the same type.");
+        if (!left.type().equals(right.type())) {
+            throw new SourceError(operator, "JGL109", "Compare values of the same type.");
+        }
         return new Comparison(left, op, right);
     }
 
@@ -326,29 +412,82 @@ final class Parser {
         }
         var parts = new ArrayList<Expression>();
         String message = "Use + only between Text values.";
-        requireType(start, first, Type.TEXT, message);
+        requireType(start, first, Scalar.TEXT, message);
         parts.add(first);
         do {
             Token part = current();
             Expression next = atom(scope);
-            requireType(part, next, Type.TEXT, message);
+            requireType(part, next, Scalar.TEXT, message);
             parts.add(next);
         } while (take("+"));
         return new Join(List.copyOf(parts));
     }
 
+    private static void checkDepth(Token token, int depth) {
+        if (depth > 16) throw new SourceError(token, "JGL112", "Use at most 16 nested arrays or objects.");
+    }
+
+    private static ObjectType objectType(Token start, Map<String, Type> fields) {
+        int depth = 1;
+        for (Type type : fields.values()) depth = Math.max(depth, 1 + type.depth());
+        checkDepth(start, depth);
+        return new ObjectType(java.util.Collections.unmodifiableMap(fields), depth);
+    }
+
+    private ArrayLiteral array(Map<String, Property> scope, ListType declared) {
+        Token start = current();
+        expect("[");
+        var elements = new ArrayList<Expression>();
+        if (!take("]")) {
+            do {
+                elements.add(expression(scope));
+            } while (take(","));
+            expect("]");
+        }
+        if (declared == null) {
+            if (!take("as")) throw syntax("Declare the array type with 'as List of', for example '[] as List of Text'.");
+            Token annotation = current();
+            if (!(type() instanceof ListType list)) {
+                throw new SourceError(annotation, "JGL109", "Expected a list type.");
+            }
+            declared = list;
+        }
+        for (var element : elements) {
+            if (!declared.element().equals(element.type())) {
+                throw new SourceError(element.first(), "JGL109", "Expected " + declared.element().spelling()
+                        + " in " + declared.spelling() + ".");
+            }
+        }
+        return new ArrayLiteral(start, List.copyOf(elements), declared, tokens.get(position - 1));
+    }
+
+    private ObjectLiteral object(Map<String, Property> scope, Token start) {
+        var fields = fields(scope);
+        var types = new LinkedHashMap<String, Type>();
+        for (var field : fields) types.put(field.name(), field.expression().type());
+        return new ObjectLiteral(start, fields, objectType(start, types), tokens.get(position - 1));
+    }
+
     private Expression atom(Map<String, Property> scope) {
         Token token = current();
+        if (token.text().equals("[") || token.text().equals("{")) {
+            symbols.enter(token);
+            try {
+                return token.text().equals("[") ? array(scope, null) : object(scope, token);
+            } finally {
+                symbols.leave();
+            }
+        }
         return switch (token.kind()) {
-            case STRING -> new Literal(token, Type.TEXT, string());
+            case STRING -> new Literal(token, Scalar.TEXT, string());
             case BOOLEAN -> {
                 position++;
-                yield new Literal(token, Type.BOOLEAN, Boolean.parseBoolean(token.text()));
+                yield new Literal(token, Scalar.BOOLEAN, Boolean.parseBoolean(token.text()));
             }
             case INTEGER -> {
                 position++;
                 try {
-                    yield new Literal(token, Type.INTEGER, Long.parseLong(token.text()));
+                    yield new Literal(token, Scalar.INTEGER, Long.parseLong(token.text()));
                 } catch (NumberFormatException e) {
                     throw new SourceError(token, "JGL107", "Integer is outside the signed 64-bit range.");
                 }
@@ -411,7 +550,7 @@ final class Parser {
     }
 
     private void requireType(Token token, Expression value, Type expected, String message) {
-        if (value.type() != expected) {
+        if (!expected.equals(value.type())) {
             throw new SourceError(token, "JGL109", message);
         }
     }

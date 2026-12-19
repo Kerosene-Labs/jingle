@@ -8,4 +8,4 @@ function positive returns Boolean
     return count is greater than 0
 end
 
-let prefix be "Hello, "
+let prefix as Text be "Hello, "

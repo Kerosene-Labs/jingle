@@ -4,24 +4,36 @@
 
 (* Check files together. At least one endpoint is required across the program. *)
 file        = { shared | function | endpoint } ;
-shared      = "let", name, "be", expression, line ;
+(* The declared list type covers a direct array initializer. Other array
+   literals, including nested ones, carry their own type annotation. *)
+shared      = "let", name, "as", type, "be", initializer, line ;
+initializer = elements | expression ;
 function    = "function", name, "returns", type, line,
               { "accepts", name, "as", type, line },
-              "return", expression, line, "end", line ;
+              { local }, "return", expression, line, "end", line ;
 endpoint    = "endpoint", "GET", string, line,
               "allow", "public", line,
               { input }, block, "end", line ;
-input       = "accepts", name, "as", type, "from", ("path" | "query"), line ;
-type        = "Text" | "Integer" | "Boolean" ;
+input       = "accepts", name, "as", scalar, "from", ("path" | "query"), line ;
+type        = scalar | listType | objectType ;
+objectType  = "{", [ member, { ",", member } ], "}" ;
+member      = string, ":", type ;
+listType    = "List", "of", type ;
+scalar      = "Text" | "Integer" | "Boolean" ;
 
-block       = { "let", name, "be", expression, line }, (branch | response) ;
+block       = { local }, (branch | response) ;
+local       = shared | loop ;
+loop        = "for", "each", name, "in", expression, line,
+              { local }, "add", expression, "to", name, line, "end", line ;
 branch      = "if", expression, line, block, "else", line, block, "end", line ;
-response    = "return", "{", [ field, { ",", field } ], "}",
-              "with", ("200" | "400" | "404"), line ;
+response    = "return", object, "with", ("200" | "400" | "404"), line ;
+object      = "{", [ field, { ",", field } ], "}" ;
+array       = elements, "as", listType ;
+elements    = "[", [ expression, { ",", expression } ], "]" ;
 field       = string, ":", expression ;
 expression  = joined, [ "is", [ "not" | "less", "than" | "greater", "than" ], joined ] ;
 joined      = atom, { "+", atom } ;
-atom        = string | integer | "true" | "false" | name, [ "(", [ expression, { ",", expression } ], ")" ] ;
+atom        = array | object | string | integer | "true" | "false" | name, [ "(", [ expression, { ",", expression } ], ")" ] ;
 
 (* A name cannot be a quoted keyword, HTTP verb, scalar type or Boolean literal
    from these productions. This also applies to decoded template names. *)

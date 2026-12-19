@@ -19,8 +19,8 @@ endpoint GET "/tags"
     accepts left as Text from query
     accepts right as Text from query
     if valid(left)
-        let a be decorate(left)
-        let b be decorate(right)
+        let a as Text be decorate(left)
+        let b as Text be decorate(right)
         return {"tags": combine(a, b)} with 200
     else
         return {"error": "Missing left tag"} with 400

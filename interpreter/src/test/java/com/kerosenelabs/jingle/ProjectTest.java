@@ -22,7 +22,7 @@ class ProjectTest {
     void resolvesLaterDefinitionsAcrossFilesAndIsolatesCalls() {
         var program = Program.parseFiles(Map.of(
                 "a.jgl", ROUTE,
-                "b.jgl", "let suffix be ending()",
+                "b.jgl", "let suffix as Text be ending()",
                 "c.jgl", """
                         function decorate returns Text
                             accepts first as Text
@@ -38,7 +38,7 @@ class ProjectTest {
                         function ending returns Text
                             return "!"
                         end
-                        let prefix be "Hi "
+                        let prefix as Text be "Hi "
                         """));
         IntStream.range(0, 200).parallel().forEach(i ->
                 assertEquals(Map.of("value", "Hi " + i + "!"), program.get("/" + i).body()));
@@ -52,7 +52,7 @@ class ProjectTest {
                     accepts suffix as Text
                     return who + suffix
                 end
-                let suffix be "!"
+                let suffix as Text be "!"
                 """);
         assertEquals("Ada!", program.get("/Ada").body().get("value"));
     }
@@ -73,12 +73,12 @@ class ProjectTest {
     @Test
     void distinguishesDuplicateAndCircularDeclarations() {
         var duplicate = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "b.jgl", "function name returns Text\nreturn \"b\"\nend", "a.jgl", "let name be \"a\"")));
+                "b.jgl", "function name returns Text\nreturn \"b\"\nend", "a.jgl", "let name as Text be \"a\"")));
         assertEquals("b.jgl", duplicate.file());
         assertEquals("JGL110", duplicate.diagnostic().code());
         assertTrue(duplicate.getMessage().contains("a.jgl:1:5"));
         var cycle = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "a.jgl", "let value be loop()", "b.jgl", "function loop returns Text\nreturn value\nend")));
+                "a.jgl", "let value as Text be loop()", "b.jgl", "function loop returns Text\nreturn value\nend")));
         assertEquals("b.jgl", cycle.file());
         assertEquals("JGL111", cycle.diagnostic().code());
         assertEquals(2, cycle.diagnostic().line());
@@ -87,7 +87,7 @@ class ProjectTest {
     @Test
     void reportsTheOriginalFileAndLineOfACalledHelper() {
         var error = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "a.jgl", "let s be label()", "z.jgl", "# helper\r\nfunction label returns Text\r\nreturn missing\r\nend")));
+                "a.jgl", "let s as Text be label()", "z.jgl", "# helper\r\nfunction label returns Text\r\nreturn missing\r\nend")));
         assertEquals("z.jgl", error.file());
         assertEquals("JGL108", error.diagnostic().code());
         assertEquals(3, error.diagnostic().line());
@@ -125,10 +125,10 @@ class ProjectTest {
                     accepts value as Text
                     return value + value
                 end
-                let s0 be "x"
-                let equal be "A" is "A"
-                let different be "A" is "B"
-                let positive be 3 is greater than 2
+                let s0 as Text be "x"
+                let equal as Boolean be "A" is "A"
+                let different as Boolean be "A" is "B"
+                let positive as Boolean be 3 is greater than 2
                 endpoint GET "/"
                     allow public
                     return {"a": equal, "b": different, "c": positive, "text": s0} with 200
@@ -138,7 +138,7 @@ class ProjectTest {
         assertEquals(Map.of("a", true, "b", false, "c", true, "text", "x"), program.get("/").body());
         var growing = new StringBuilder(source);
         for (int i = 1; i <= 21; i++) {
-            growing.append("let s").append(i).append(" be twice(s").append(i - 1).append(")\n");
+            growing.append("let s").append(i).append(" as Text be twice(s").append(i - 1).append(")\n");
         }
         var problem = assertThrows(SourceError.class, () -> Program.parse(growing.toString()));
         assertEquals("JGL112", problem.diagnostic().code());

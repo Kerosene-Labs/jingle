@@ -67,7 +67,8 @@ public final class SemanticTools {
             case PARAMETER -> "accepts " + name + " as " + symbol.type();
             case INPUT -> "accepts " + name + " as " + symbol.type() + " from "
                     + (symbol.effects().contains(Effect.READ_PATH) ? "path" : "query");
-            case LOCAL, CONSTANT -> "let " + name + " (" + symbol.type() + ")";
+            case ITERATOR -> "for each " + name + " (" + symbol.type() + ")";
+            case LOCAL, CONSTANT -> "let " + name + " as " + symbol.type();
         };
     }
 
@@ -133,7 +134,7 @@ public final class SemanticTools {
         for (var symbol : analysis.model().symbols()) {
             boolean include = responseTypes ? symbol.kind() == Kind.TYPE : switch (symbol.kind()) {
                 case FUNCTION, CONSTANT -> Objects.equals(symbol.owner(), resource);
-                case PARAMETER, INPUT, LOCAL -> symbol.visibility().contains(file, position);
+                case PARAMETER, INPUT, ITERATOR, LOCAL -> symbol.visibility().contains(file, position);
                 default -> false;
             };
             if (!include) continue;

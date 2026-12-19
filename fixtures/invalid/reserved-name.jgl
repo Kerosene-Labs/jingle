@@ -1,4 +1,4 @@
-let function be "hello"
+let function as Text be "hello"
 endpoint GET "/"
     allow public
     return {"message": function} with 200

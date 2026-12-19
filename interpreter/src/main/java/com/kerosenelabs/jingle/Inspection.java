@@ -25,7 +25,8 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
                 endpoint.returns() == null ? null : endpoint.returns().text(), new Location(endpoint.origin())))).toList();
         var types = program.tree.shapes().values().stream().map(shape -> {
             var fields = new LinkedHashMap<String, String>();
-            shape.fields().forEach((name, type) -> fields.put(name, type.type().name()));
+            shape.fields().forEach((name, type) -> fields.put(name, type.type() instanceof Ast.Scalar scalar
+                    ? scalar.name() : type.type().spelling()));
             return new Shape(shape.name().text(), Collections.unmodifiableMap(fields), new Location(shape.name()));
         }).toList();
         return new Inspection(routes.stream().map(Operation::resource).filter(java.util.Objects::nonNull)

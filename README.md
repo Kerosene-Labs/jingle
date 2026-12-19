@@ -47,7 +47,7 @@ Jingle [checks every success branch](docs/analysis.md#what-did-a-new-field-break
 
 Jingle fits health checks, computed reports and APIs whose results depend entirely on their inputs. Start with a [single file](docs/examples/greeting.jgl). As the service grows, group endpoints and private helpers into [resources](docs/resources.md) and share response types across the project.
 
-Every endpoint explicitly declares `allow public`. Programs support GET and return flat JSON objects with status 200, 400 or 404. The language has no authentication, persistent storage, writes or outbound calls. See the [request rules](docs/reference.md#request-handling) for runtime errors and evaluation limits.
+Every endpoint explicitly declares `allow public`. Programs support GET and return JSON objects with [arrays, loops and nested objects](docs/reference.md#arrays-and-loops) with status 200, 400 or 404. The language has no authentication, persistent storage, writes or outbound calls. See the [request rules](docs/reference.md#request-handling) for runtime errors and evaluation limits.
 
 ## Try it locally
 

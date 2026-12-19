@@ -1,0 +1,25 @@
+function greet returns List of Text
+    accepts names as List of Text
+    let greetings as List of Text be []
+    for each name in names
+        let greeting as Text be "Hello, " + name
+        add greeting to greetings
+    end
+    return greetings
+end
+
+endpoint GET "/people"
+    allow public
+    accepts empty as Boolean from query
+    if empty
+        return {"items": greet([] as List of Text)} with 200
+    else
+        let names as List of Text be ["Ada", "Lin"]
+        let messages as List of Text be greet(names)
+        let items as List of {"message": Text} be []
+        for each message in messages
+            add {"message": message} to items
+        end
+        return {"items": items} with 200
+    end
+end

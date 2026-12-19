@@ -31,7 +31,7 @@ OK docs/examples/health.jgl
 
 ## Write a service
 
-Choose an unused filename. `new` copies [greeting.jgl](examples/greeting.jgl) from the JAR and refuses to overwrite files. The program includes `/health` and a second endpoint with two required inputs. `name` comes from the path, `visits` from the query. `let` names the greeting. `if` selects the response.
+Choose an unused filename. `new` copies [greeting.jgl](examples/greeting.jgl) from the JAR and refuses to overwrite files. The program includes `/health` and a second endpoint with two required inputs. `name` comes from the path, `visits` from the query. `let` names the greeting and `as Text` declares its type. `if` selects the response.
 
 ```sh
 ./jingle new hello.jgl
@@ -48,6 +48,29 @@ OK hello.jgl
 ```
 
 Change `"Hello, "` in your copy and repeat the first `eval`. Try omitting `?visits=2`. The runtime reports `missing_input` for `visits` before entering your code. Quote request targets to keep the shell from interpreting `?` or `&`.
+
+## Build an array with a loop
+
+The [people example](examples/arrays.jgl) passes two names to a function that returns a `List of Text`. Declare the type before `be` for both lists and scalars. The source list already declares the type of `name`.
+
+```jingle
+let greetings as List of Text be []
+for each name in names
+    let greeting as Text be "Hello, " + name
+    add greeting to greetings
+end
+```
+
+After `end`, the function returns `greetings`. The endpoint uses a second loop to put each greeting in a JSON object.
+
+```sh
+./jingle eval docs/examples/arrays.jgl '/people?empty=false'
+./jingle eval docs/examples/arrays.jgl '/people?empty=true'
+```
+
+The first response has status 200 and a body of `{"items":[{"message":"Hello, Ada"},{"message":"Hello, Lin"}]}`. The second has the same status and an empty array in `items`.
+
+Run `./jingle check fixtures/invalid/mixed-array.jgl` to see JGL109 at `42`. Replace it with another quoted name to keep the element type consistent. See [arrays and loops](reference.md#arrays-and-loops) for empty lists and limits.
 
 ## Organize a service by resource
 

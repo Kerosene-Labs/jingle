@@ -22,7 +22,7 @@ public final class Lexer {
     private static final Set<String> KEYWORDS = Set.of("resource", "type", "has", "function", "returns",
             "endpoint", "GET", "allow", "public",
             "accepts", "as", "from", "path", "query", "let", "be", "if", "else", "is",
-            "not", "less", "greater", "than", "return", "with", "end");
+            "for", "each", "in", "add", "to", "of", "not", "less", "greater", "than", "return", "with", "end");
 
     private Lexer() {}
 
@@ -76,7 +76,7 @@ public final class Lexer {
                     offset++;
                 }
             } else {
-                kind = "{}:,+()".indexOf(c) >= 0 ? Kind.SYMBOL : Kind.INVALID;
+                kind = "{}[]:,+()".indexOf(c) >= 0 ? Kind.SYMBOL : Kind.INVALID;
             }
             tokens.add(new Token(kind, source.substring(start, offset), line, start - startOfLine, file));
         }
@@ -86,7 +86,7 @@ public final class Lexer {
 
     static Kind wordKind(String word) {
         return switch (word) {
-            case "Text", "Integer", "Boolean" -> Kind.TYPE;
+            case "Text", "Integer", "Boolean", "List" -> Kind.TYPE;
             case "true", "false" -> Kind.BOOLEAN;
             default -> KEYWORDS.contains(word) ? Kind.KEYWORD : Kind.NAME;
         };

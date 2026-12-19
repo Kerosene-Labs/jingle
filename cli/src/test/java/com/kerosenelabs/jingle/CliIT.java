@@ -51,6 +51,17 @@ class CliIT {
     }
 
     @Test
+    void evaluatesEmptyAndPopulatedArrays() throws Exception {
+        String source = EXAMPLES.resolve("arrays.jgl").toString();
+        assertEquals("{\"status\":200,\"body\":{\"items\":[]}}", invoke(0, "eval", source, "/people?empty=true"));
+        var items = JSON.readTree(invoke(0, "eval", source, "/people?empty=false")).at("/body/items");
+        assertEquals(2, items.size());
+        assertEquals("Hello, Ada", items.at("/0/message").asText());
+        assertEquals("Hello, Lin", items.at("/1/message").asText());
+        assertTrue(invoke(1, "check", "../fixtures/invalid/mixed-array.jgl").contains("JGL109"));
+    }
+
+    @Test
     void interpretsEditsWithOnlyJavaBaseAndLeavesTheSourceDirectoryUntouched() throws Exception {
         Path project = Files.createDirectory(directory.resolve("standalone app"));
         Path file = project.resolve("app.jgl");
@@ -133,7 +144,7 @@ class CliIT {
         String file = EXAMPLES.resolve("analysis.jgl").toString();
         var inventory = JSON.readTree(invoke(0, "analyze", file));
         assertTrue(inventory.path("warnings").isEmpty());
-        var detail = JSON.readTree(invoke(0, "analyze", file, "--at", file + ":16:20"));
+        var detail = JSON.readTree(invoke(0, "analyze", file, "--at", file + ":16:28"));
         assertEquals("greet", detail.at("/symbol/definition/name").asText());
         assertEquals("REQUIRES_CONSTANTS", detail.at("/symbol/execution").asText());
         assertEquals("prefix", detail.at("/symbol/captures/0/name").asText());

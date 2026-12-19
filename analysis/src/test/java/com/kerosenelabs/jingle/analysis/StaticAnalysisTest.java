@@ -108,14 +108,14 @@ class StaticAnalysisTest {
                     accepts value as Text
                     return value
                 end
-                let prefix be tag("hello")
+                let prefix as Text be tag("hello")
                 endpoint GET "/"
                     allow public
                     accepts enabled as Boolean from query
                     if enabled
                         return {"text": "yes"} with 200
                     else
-                        let alias be prefix
+                        let alias as Text be prefix
                         return {"text": tag(tag(alias))} with 200
                     end
                 end
@@ -143,7 +143,7 @@ class StaticAnalysisTest {
                 endpoint GET "/{name}"
                     allow public
                     accepts name as Text from path
-                    let unused be "!"
+                    let unused as Text be "!"
                     return {"name": name} with 200
                 end
                 """);
@@ -166,11 +166,11 @@ class StaticAnalysisTest {
                     allow public
                     accepts enabled as Boolean from query
                     if enabled
-                        let label be "yes"
-                        let suffix be "!"
+                        let label as Text be "yes"
+                        let suffix as Text be "!"
                         return {"label": label + suffix} with 200
                     else
-                        let label be "no"
+                        let label as Text be "no"
                         return {"label": label} with 200
                     end
                 end
@@ -215,7 +215,7 @@ class StaticAnalysisTest {
     @Test
     void rejectsSilentCaptureEvenWhenTheNewProgramTypeChecks() {
         var snapshot = Sources.Snapshot.standalone(Map.of("file", """
-                let prefix be "a"
+                let prefix as Text be "a"
                 function greet returns Text
                     accepts name as Text
                     return prefix + name
@@ -280,7 +280,7 @@ class StaticAnalysisTest {
                                 allow public
                                 accepts enabled as Boolean from query
                                 if enabled
-                                    let title be label("yes")
+                                    let title as Text be label("yes")
                                     return {"label": title, "visible": true} with 200
                                 else
                                     return {"label": "hidden", "visible": false} with 200

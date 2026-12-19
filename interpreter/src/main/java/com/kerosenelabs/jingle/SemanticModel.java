@@ -18,8 +18,8 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         responses = List.copyOf(responses);
     }
 
-    public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL }
-    public enum Relation { READ, CALL, RETURNS, FIELD, PLACEHOLDER }
+    public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL, ITERATOR }
+    public enum Relation { READ, APPEND, CALL, RETURNS, FIELD, PLACEHOLDER }
     public enum Effect { READ_PATH, READ_QUERY, RESPOND }
 
     /** Zero-based UTF-16 position. End positions are exclusive. */
@@ -57,8 +57,8 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         }
 
         static Signature of(Definition function) {
-            return new Signature(function.name().text(), function.type().spelling, function.parameters().stream()
-                    .map(p -> new Parameter(p.name().text(), p.type().spelling)).toList());
+            return new Signature(function.name().text(), function.type().spelling(), function.parameters().stream()
+                    .map(p -> new Parameter(p.name().text(), p.type().spelling())).toList());
         }
     }
 
@@ -132,7 +132,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         void shape(Shape shape) {
             declare(shape.name(), Kind.TYPE, shape.name().text(), shape.end(), null, null);
             for (var field : shape.fields().values()) {
-                declare(field.name(), Kind.FIELD, field.type().spelling, field.name(), at(shape.name()), null);
+                declare(field.name(), Kind.FIELD, field.type().spelling(), field.name(), at(shape.name()), null);
             }
         }
 
@@ -145,11 +145,12 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             for (var definition : scope.definitions()) {
                 var name = definition.name();
                 declare(name, definition.function() ? Kind.FUNCTION : Kind.CONSTANT,
-                        definition.type().spelling, definition.end(), owner, null);
+                        definition.type().spelling(), definition.end(), owner, null);
                 for (var parameter : definition.parameters()) {
-                    declare(parameter.name(), Kind.PARAMETER, parameter.type().spelling, parameter.name(),
+                    declare(parameter.name(), Kind.PARAMETER, parameter.type().spelling(), parameter.name(),
                             at(name), through(parameter.name(), definition.end()));
                 }
+                statements(at(name), definition.statements(), definition.end());
                 expression(at(name), definition.value());
             }
             for (var endpoint : scope.endpoints()) endpoint(endpoint, owner);
@@ -162,7 +163,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                 var effect = input.source() == Source.PATH ? Effect.READ_PATH : Effect.READ_QUERY;
                 if (!effects.contains(effect)) effects.add(effect);
                 var inputAt = at(input.name());
-                symbols.add(new Symbol(input.name().text(), Kind.INPUT, input.type().spelling, inputAt, inputAt,
+                symbols.add(new Symbol(input.name().text(), Kind.INPUT, input.type().spelling(), inputAt, inputAt,
                         origin, through(input.name(), endpoint.end()), List.of(effect)));
                 if (input.source() == Source.PATH) {
                     var placeholder = endpoint.path().parameters().get(input.name().text());
@@ -180,13 +181,31 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             block(origin, endpoint.block(), endpoint.responseType());
         }
 
-        private void block(Span owner, Block block, Shape responseType) {
-            for (var local : block.locals()) {
-                var value = local.expression();
-                var visibility = new Span(owner.file(), at(value.last()).end(), at(block.boundary()).start());
-                declare(local.name(), Kind.LOCAL, value.type().spelling, value.last(), owner, visibility);
-                expression(at(local.name()), value);
+        private void statements(Span owner, List<Statement> statements, Token boundary) {
+            for (var statement : statements) {
+                switch (statement) {
+                    case Local local -> {
+                        var declaration = local.declaration();
+                        var visibility = new Span(owner.file(), at(local.expression().last()).end(), at(boundary).start());
+                        declare(declaration.name(), Kind.LOCAL, declaration.type().spelling(), local.expression().last(), owner, visibility);
+                        expression(at(declaration.name()), local.expression());
+                    }
+                    case Loop loop -> {
+                        var target = at(loop.destination().name());
+                        references.add(new Reference(owner, at(loop.target()), target, Relation.APPEND));
+                        var item = loop.item();
+                        var visibility = new Span(owner.file(), at(loop.source().last()).end(), at(loop.last()).start());
+                        declare(item.name(), Kind.ITERATOR, item.type().spelling(), loop.last(), target, visibility);
+                        expression(at(item.name()), loop.source());
+                        statements(target, loop.statements(), loop.last());
+                        expression(target, loop.body());
+                    }
+                }
             }
+        }
+
+        private void block(Span owner, Block block, Shape responseType) {
+            statements(owner, block.statements(), block.boundary());
             switch (block.result()) {
                 case Branch branch -> {
                     expression(owner, branch.condition());
@@ -219,6 +238,8 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         private void expression(Span owner, Expression value) {
             switch (value) {
                 case Literal ignored -> {}
+                case ArrayLiteral array -> array.elements().forEach(element -> expression(owner, element));
+                case ObjectLiteral object -> object.fields().forEach(field -> expression(owner, field.expression()));
                 case Variable variable -> read(owner, variable.first(), variable.declaration().name());
                 case Shared shared -> read(owner, shared.first(), shared.declaration().name());
                 case Call call -> {

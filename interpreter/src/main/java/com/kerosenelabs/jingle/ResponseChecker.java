@@ -30,13 +30,13 @@ final class ResponseChecker {
         var missing = new LinkedHashMap<>(shape.fields());
         for (var field : response.fields()) {
             var declaration = missing.remove(field.name());
-            String actual = field.expression().type().spelling;
+            String actual = field.expression().type().spelling();
             if (declaration == null) {
                 failures.add(new SourceError(field.key(), type + " has no field " + field.key().text() + " in " + route + ".",
                         new FieldMismatch(route, type, field.name(), Mismatch.UNEXPECTED, null, actual,
                                 SemanticModel.at(shape.name()))));
-            } else if (declaration.type() != field.expression().type()) {
-                String expected = declaration.type().spelling;
+            } else if (!declaration.type().equals(field.expression().type())) {
+                String expected = declaration.type().spelling();
                 failures.add(new SourceError(field.expression().first(),
                         type + "." + field.name() + " expects " + expected + " but " + route + " returned " + actual + ".",
                         new FieldMismatch(route, type, field.name(), Mismatch.WRONG_TYPE, expected, actual,
@@ -45,7 +45,7 @@ final class ResponseChecker {
         }
         for (var declaration : missing.values()) {
             String name = declaration.name().text();
-            String expected = declaration.type().spelling;
+            String expected = declaration.type().spelling();
             failures.add(new SourceError(response.closingBrace(),
                     "Missing " + type + "." + name + " (" + expected + ") in the 200 response from " + route + ".",
                     new FieldMismatch(route, type, name, Mismatch.MISSING, expected, null,

@@ -1,0 +1,5 @@
+endpoint GET "/people"
+    allow public
+    let names as List of Text be ["Ada", 42]
+    return {"items": names} with 200
+end

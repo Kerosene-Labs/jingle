@@ -3,7 +3,7 @@ function welcome returns Text
     return prefix + person
 end
 
-let prefix be "Hello, "
+let prefix as Text be "Hello, "
 
 function greet returns Text
     accepts name as Text
@@ -13,6 +13,6 @@ end
 endpoint GET "/hello/{name}"
     allow public
     accepts name as Text from path
-    let message be greet(name)
+    let message as Text be greet(name)
     return {"message": message} with 200
 end

@@ -19,7 +19,7 @@ class ProgramTest {
                 allow public
                 accepts who as Text from path
                 accepts formal as Boolean from query
-                let suffix be "!" # a comment
+                let suffix as Text be "!" # a comment
                 if formal
                     return {"value": "Welcome " + who + suffix} with 200
                 else
@@ -66,9 +66,9 @@ class ProgramTest {
                 endpoint GET "/{id}"
                     allow public
                     accepts id as Integer from path
-                    let positive be id is greater than 0
+                    let positive as Boolean be id is greater than 0
                     if positive
-                        let found be id is 42
+                        let found as Boolean be id is 42
                         if found
                             return {"id": id, "other": id is not 42} with 200
                         else
@@ -159,10 +159,10 @@ class ProgramTest {
                     allow public
                     accepts expand as Boolean from query
                     if expand
-                        let s0 be "x"
+                        let s0 as Text be "x"
                 """);
         for (int i = 1; i <= 20; i++) {
-            source.append("let s").append(i).append(" be s").append(i - 1).append(" + s").append(i - 1).append('\n');
+            source.append("let s").append(i).append(" as Text be s").append(i - 1).append(" + s").append(i - 1).append("\n");
         }
         for (String fields : new String[]{"\"x\": s20 + s20", "\"x\": s19, \"y\": s19"}) {
             var program = Program.parse(source + "return {" + fields + "} with 200\nelse\nreturn {} with 200\nend\nend");
@@ -173,8 +173,8 @@ class ProgramTest {
 
     @Test
     void consistentlyReservesDeclarationKeywordsInBindingsAndPathParameters() {
-        for (var word : new String[]{"resource", "type", "has", "function", "returns"}) {
-            var declaration = assertThrows(SourceError.class, () -> Program.parse("let " + word + " be 1\n" + HELLO));
+        for (var word : new String[]{"resource", "type", "has", "function", "returns", "for", "each", "in", "add", "to", "List", "of"}) {
+            var declaration = assertThrows(SourceError.class, () -> Program.parse("let " + word + " as Integer be 1\n" + HELLO));
             assertEquals("JGL001", declaration.diagnostic().code());
             var parameter = assertThrows(SourceError.class, () -> Program.parse(HELLO.replace("{who}", "{" + word + "}")));
             assertEquals("JGL101", parameter.diagnostic().code());
@@ -197,7 +197,7 @@ class ProgramTest {
                 HELLO.replace("with 200", "with 201"),
                 HELLO.replace("\"formal\": formal", "\"value\": false"),
                 HELLO.replace("\"formal\": formal", "\"formal\": 9223372036854775808"),
-                HELLO.replace("else", "else\n        let field be neverDeclared")
+                HELLO.replace("else", "else\n        let field as Text be neverDeclared")
         }) {
             assertThrows(SourceError.class, () -> Program.parse(invalid), invalid);
         }

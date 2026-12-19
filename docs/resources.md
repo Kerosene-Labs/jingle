@@ -101,7 +101,7 @@ Expect `isError: true` with JGL204. The field diagnostic identifies the route an
   "files": {
     "resources/reports/types/summary.jgl": "type Summary\n    has label as Text\n    has greeting as Text\nend\n",
     "resources/reports/report.jgl": "resource Report\n    endpoint GET \"/{name}\" returns Summary\n        allow public\n        accepts name as Text from path\n        return {\"label\": label(name), \"greeting\": welcome} with 200\n    end\nend\n",
-    "resources/reports/lib/greeting.jgl": "let welcome be \"hello\"\n"
+    "resources/reports/lib/greeting.jgl": "let welcome as Text be \"hello\"\n"
   }
 }
 ```

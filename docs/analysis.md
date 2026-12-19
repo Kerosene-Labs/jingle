@@ -31,7 +31,7 @@ In [analysis.jgl](examples/analysis.jgl), `greet` calls `welcome`, which reads `
 
 ```sh
 ./jingle analyze docs/examples/analysis.jgl --at docs/examples/analysis.jgl:6:5
-./jingle analyze docs/examples/analysis.jgl --at docs/examples/analysis.jgl:16:20
+./jingle analyze docs/examples/analysis.jgl --at docs/examples/analysis.jgl:16:28
 ./jingle eval docs/examples/analysis.jgl /hello/Ada
 ```
 
@@ -87,6 +87,10 @@ The command exits 1 with four JGL204 findings. The first branch supplies an Inte
 In an editor that supports related diagnostic locations, follow a finding back to its declaration. In the CLI or MCP, `error.field.endpoint` names the affected route and `error.field.declaration` links to the source. For an extra key, the link goes to the type itself. In a copy, change `42` to `"active"`, replace `"extra": true` with `"active": active` and add `"active": active` to the other branch. Recheck the copy to confirm all four findings clear.
 
 If every name resolves and only response fields fail checking, the editor builds a fresh index from that edit. You can still follow a helper call, inspect the new field type or search for the new field. An extra key has no definition. Jingle refuses to execute the program or preview renames until the check passes.
+
+## Trace a loop variable
+
+Run `./jingle analyze docs/examples/arrays.jgl --at docs/examples/arrays.jgl:4:14` to find the Text iterator named `name` and its use at line 5, column 45. The source list is evaluated outside the iterator scope. Rename targets the declaration and reads inside its block. The `APPEND` reference on line 6 links to the list declared on line 3. The analysis reports each call site once regardless of how many elements the loop visits.
 
 ## How the tools share the tree
 

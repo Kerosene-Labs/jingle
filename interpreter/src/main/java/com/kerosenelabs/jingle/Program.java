@@ -14,6 +14,9 @@ import java.util.TreeMap;
 /** A checked Jingle program. All evaluation state belongs to a single request. */
 public final class Program {
     private static final int MAX_TEXT = 1_048_576;
+    private static final int MAX_ITEMS = 10_000;
+    private static final class CollectionLimit extends RuntimeException {}
+    private record TextLength(int units) {}
     private static final class TextLimit extends RuntimeException {}
     private static final class CallLimit extends RuntimeException {}
 
@@ -39,7 +42,7 @@ public final class Program {
     Program(List<Scope> scopes, Map<String, Shape> shapes) {
         tree = new Ast(List.copyOf(scopes), Collections.unmodifiableMap(new LinkedHashMap<>(shapes)));
         endpoints = scopes.stream().flatMap(s -> s.endpoints().stream()).toList();
-        // Checking never materializes user values. Text lengths and call counts suffice for initializers.
+        // Check shared expansion with text lengths in place of generated strings.
         constants(true);
     }
 
@@ -89,6 +92,8 @@ public final class Program {
             return failed(null, 404, new Failure("not_found", null));
         } catch (Request.BadInput e) {
             return failed(matched, 400, e.failure());
+        } catch (CollectionLimit e) {
+            return failed(matched, 500, new Failure("collection_limit", null));
         } catch (CallLimit e) {
             return failed(matched, 500, new Failure("call_limit", null));
         } catch (TextLimit e) {
@@ -130,7 +135,7 @@ public final class Program {
                 try {
                     var evaluation = new Evaluation(values, lengthsOnly);
                     values.put(definition.name(), evaluation.value(definition.value(), Map.of(), 0));
-                } catch (TextLimit | CallLimit e) {
+                } catch (CollectionLimit | TextLimit | CallLimit e) {
                     throw new SourceError(definition.name(), "JGL112", "Shared value exceeds the evaluation limit.");
                 }
             }
@@ -142,36 +147,111 @@ public final class Program {
         private final Map<Token, Object> constants;
         private final boolean lengthsOnly;
         private int remaining = 10_000;
+        private int slots = MAX_ITEMS;
+        private final ValueBudget comparisons = new ValueBudget();
+        private int collectionDepth;
+        private int generatedText = MAX_TEXT;
 
         Evaluation(Map<Token, Object> constants, boolean lengthsOnly) {
             this.constants = constants;
             this.lengthsOnly = lengthsOnly;
         }
 
-        Response execute(Block block, Map<String, Object> locals) {
-            for (Local local : block.locals()) {
-                locals.put(local.name().text(), value(local.expression(), locals, 0));
+        private void execute(List<Statement> statements, Map<String, Object> locals, int depth) {
+            for (var statement : statements) {
+                switch (statement) {
+                    case Local local -> locals.put(local.declaration().name().text(), value(local.expression(), locals, depth));
+                    case Loop loop -> append(loop, locals, depth);
+                }
             }
+        }
+
+        private void append(Loop loop, Map<String, Object> locals, int depth) {
+            if (++collectionDepth > 64) throw new CollectionLimit();
+            var source = (List<?>) value(loop.source(), locals, depth);
+            if (source.isEmpty()) {
+                collectionDepth--;
+                return;
+            }
+            reserve(source.size());
+            String target = loop.target().text();
+            var previous = (List<?>) locals.get(target);
+            // Publish once at end so aliases, including the loop source, retain their original values.
+            var result = new ArrayList<>(previous.size() + source.size());
+            result.addAll(previous);
+            var inner = new HashMap<>(locals);
+            for (var item : source) {
+                inner.put(loop.item().name().text(), item);
+                execute(loop.statements(), inner, depth);
+                result.add(value(loop.body(), inner, depth));
+            }
+            locals.put(target, List.copyOf(result));
+            collectionDepth--;
+        }
+
+        Response execute(Block block, Map<String, Object> locals) {
+            execute(block.statements(), locals, 0);
             if (block.result() instanceof Branch(var condition, var yes, var no)) {
                 return execute((boolean) value(condition, locals, 0) ? yes : no, locals);
             }
             var response = (Return) block.result();
             var body = new LinkedHashMap<String, Object>();
-            int available = MAX_TEXT;
+            var output = new ValueBudget();
             for (Field field : response.fields()) {
                 Object value = value(field.expression(), locals, 0);
-                available -= field.name().length();
-                if (value instanceof String text) available -= text.length();
-                if (available < 0) throw new TextLimit();
+                output.charge(field.name());
+                output.charge(value);
                 body.put(field.name(), value);
             }
             return new Response(Integer.parseInt(response.status().text()), body);
         }
 
+        private void reserve(int count) {
+            if ((slots -= count) < 0) throw new CollectionLimit();
+        }
+
+        // Count repeated references each time a comparison or serialization would visit them.
+        private static final class ValueBudget {
+            private int items = MAX_ITEMS;
+            private int text = MAX_TEXT;
+
+            void charge(Object value) {
+                if (value instanceof String string && (text -= string.length()) < 0) throw new TextLimit();
+                if (value instanceof TextLength length && (text -= length.units()) < 0) throw new TextLimit();
+                if (value instanceof List<?> list) {
+                    if ((items -= list.size()) < 0) throw new CollectionLimit();
+                    for (Object element : list) charge(element);
+                }
+                if (value instanceof Map<?, ?> map) {
+                    if ((items -= map.size()) < 0) throw new CollectionLimit();
+                    for (var field : map.entrySet()) {
+                        charge(field.getKey());
+                        charge(field.getValue());
+                    }
+                }
+            }
+        }
+
         Object value(Expression expression, Map<String, Object> locals, int depth) {
-            return switch (expression) {
+            boolean collection = expression instanceof ArrayLiteral || expression instanceof ObjectLiteral;
+            if (collection && ++collectionDepth > 64) throw new CollectionLimit();
+            Object evaluated = switch (expression) {
+                case ArrayLiteral array -> {
+                    reserve(array.elements().size());
+                    var result = new ArrayList<>();
+                    for (var element : array.elements()) result.add(value(element, locals, depth));
+                    yield List.copyOf(result);
+                }
+                case ObjectLiteral object -> {
+                    reserve(object.fields().size());
+                    var result = new LinkedHashMap<String, Object>();
+                    for (var field : object.fields()) {
+                        result.put(field.name(), value(field.expression(), locals, depth));
+                    }
+                    yield Collections.unmodifiableMap(result);
+                }
                 case Literal literal -> lengthsOnly && literal.value() instanceof String text
-                        ? text.length() : literal.value();
+                        ? new TextLength(text.length()) : literal.value();
                 case Variable variable -> locals.get(variable.declaration().name().text());
                 case Shared shared -> constants.get(shared.declaration().name());
                 case Call call -> {
@@ -181,6 +261,7 @@ public final class Program {
                         String name = call.declaration().parameters().get(i).name().text();
                         parameters.put(name, value(call.arguments().get(i), locals, depth + 1));
                     }
+                    execute(call.declaration().statements(), parameters, depth + 1);
                     yield value(call.declaration().value(), parameters, depth + 1);
                 }
                 case Join join -> {
@@ -188,16 +269,21 @@ public final class Program {
                     int size = 0;
                     for (Expression part : join.parts()) {
                         Object text = value(part, locals, depth);
-                        int length = lengthsOnly ? (int) text : ((String) text).length();
+                        int length = lengthsOnly ? ((TextLength) text).units() : ((String) text).length();
                         if (length > MAX_TEXT - size) throw new TextLimit();
                         size += length;
                         if (!lengthsOnly) result.append(text);
                     }
-                    yield lengthsOnly ? size : result.toString();
+                    if (collectionDepth > 0 && (generatedText -= size) < 0) throw new TextLimit();
+                    yield lengthsOnly ? new TextLength(size) : result.toString();
                 }
                 case Comparison comparison -> {
                     Object a = value(comparison.left(), locals, depth);
                     Object b = value(comparison.right(), locals, depth);
+                    if (a instanceof List<?> || a instanceof Map<?, ?>) {
+                        comparisons.charge(a);
+                        comparisons.charge(b);
+                    }
                     // No control flow in a shared expression depends on a comparison result.
                     if (lengthsOnly) yield false;
                     yield switch (comparison.operator()) {
@@ -208,6 +294,8 @@ public final class Program {
                     };
                 }
             };
+            if (collection) collectionDepth--;
+            return evaluated;
         }
     }
 }

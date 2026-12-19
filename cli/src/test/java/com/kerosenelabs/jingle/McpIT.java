@@ -106,7 +106,7 @@ class McpIT {
             assertEquals(report, failure.at("/structuredContent/file").asText());
             assertEquals("GET /reports/{name}", failure.at("/structuredContent/error/field/endpoint").asText());
             files.put(report, endpoint.replace("label(name)", "label(name), \"greeting\": welcome"));
-            files.put(helper, "let welcome be \"hello\"");
+            files.put(helper, "let welcome as Text be \"hello\"");
             var result = call("check_changes", changes.toString()).path("result");
             assertFalse(result.path("isError").asBoolean(true));
             assertTrue(result.at("/structuredContent/ok").asBoolean());
@@ -206,6 +206,16 @@ class McpIT {
             assertTrue(call("analyze_impact", "{\"symbol\":\"../outside.jgl:1:1\"}").at("/result/isError").asBoolean());
             Path report = project.resolve("resources/reports/report.jgl");
             String source = Files.readString(report);
+            Files.writeString(report, source.replace("return {", "let lines as List of Text be []\n        for each item in [name] as List of Text\n            add label(item) to lines\n        end\n        return {"));
+            var item = call("list_symbols", "{\"query\":\"item\"}").at("/result/structuredContent/symbols/0");
+            assertEquals("ITERATOR", item.path("kind").asText());
+            var rename = CliIT.JSON.createObjectNode().put("symbol", item.path("id").asText()).put("newName", "person");
+            assertEquals(2, call("preview_rename", rename.toString()).at("/result/structuredContent/edits").size());
+            assertTrue(call("preview_rename", rename.put("newName", "name").toString()).at("/result/isError").asBoolean());
+            var lines = call("list_symbols", "{\"query\":\"lines\"}").at("/result/structuredContent/symbols/0");
+            rename.put("symbol", lines.path("id").asText()).put("newName", "captions");
+            var edits = call("preview_rename", rename.toString()).at("/result/structuredContent/edits");
+            assertEquals(2, edits.size(), "The add target is a reference to the declared array");
             Files.writeString(report, source.replace("label(name)", "label(nmae)"));
             var typo = call("check_project", "{}").at("/result/structuredContent/error");
             assertEquals("name", typo.at("/suggestion").asText());

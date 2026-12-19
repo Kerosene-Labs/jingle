@@ -153,7 +153,7 @@ final class TextDocumentService {
             case ENDPOINT -> 6;
             case FUNCTION -> 12;
             case CONSTANT -> 14;
-            case LOCAL, PARAMETER, INPUT -> 13;
+            case ITERATOR, LOCAL, PARAMETER, INPUT -> 13;
         };
     }
 
@@ -226,8 +226,8 @@ final class TextDocumentService {
     private List<?> completion(Position point) {
         String line = document.text().lines().skip(point.line()).findFirst().orElse("");
         String prefix = line.substring(0, Math.min(line.length(), point.character())).stripLeading();
-        if (prefix.matches(".*\\b(as|returns)\\s+\\w*") && !prefix.startsWith("endpoint ")) {
-            return labels(List.of("Text", "Integer", "Boolean"), 7);
+        if (prefix.matches(".*\\b(as|returns|List\\s+of)\\s+\\w*") && !prefix.startsWith("endpoint ")) {
+            return labels(List.of("Text", "Integer", "Boolean", "List of "), 7);
         }
         boolean response = prefix.startsWith("endpoint ") && prefix.matches(".*\\breturns\\s+\\w*");
         for (var error : snapshot.errors) {
@@ -239,7 +239,7 @@ final class TextDocumentService {
         if (prefix.matches(".*\\bfrom\\s+\\w*")) return labels(List.of("path", "query"), 14);
         if (prefix.matches(".*\\ballow\\s+\\w*")) return labels(List.of("public"), 14);
         if (snapshot.tools == null) return labels(List.of("resource", "endpoint", "function", "accepts",
-                "allow", "let", "if", "else", "return", "end"), 14);
+                "allow", "let", "for", "each", "in", "add", "to", "if", "else", "return", "end"), 14);
         return snapshot.tools.complete(document.file(), point, response).stream()
                 .map(c -> Map.of("label", c.name(), "detail", c.detail(), "kind", switch (c.kind()) {
                     case FUNCTION -> 3;

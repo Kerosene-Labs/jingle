@@ -12,15 +12,15 @@ import java.util.Set;
 
 /** One resource's declaration pass, followed by dependency-ordered checking and linking. */
 final class Symbols {
-    private record Declaration(Token name, Map<String, Property> parameters, Type result, Parser body) {}
+    private record Declaration(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {}
 
     private final Map<String, Declaration> declarations = new LinkedHashMap<>();
     private final Map<String, Definition> resolved = new LinkedHashMap<>();
     private final Set<String> resolving = new HashSet<>();
     private int depth;
 
-    void declare(Token name, Map<String, Property> parameters, Type result, Parser body) {
-        var previous = declarations.putIfAbsent(name.text(), new Declaration(name, parameters, result, body));
+    void declare(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {
+        var previous = declarations.putIfAbsent(name.text(), new Declaration(name, parameters, function, result, body));
         if (previous != null) {
             throw new SourceError(name, "JGL110", "Name '" + name.text()
                     + "' was already declared at " + previous.name().location() + ".");
@@ -68,7 +68,8 @@ final class Symbols {
                     + "' declared at " + declaration.name().location() + ".");
         }
         enter(reference);
-        var definition = declaration.body().definition(declaration.name(), declaration.parameters(), declaration.result());
+        var definition = declaration.body().definition(declaration.name(), declaration.parameters(),
+                declaration.function(), declaration.result());
         resolved.put(name, definition);
         resolving.remove(name);
         leave();

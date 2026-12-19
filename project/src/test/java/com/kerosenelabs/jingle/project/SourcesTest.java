@@ -35,7 +35,7 @@ class SourcesTest {
         String text = Files.readString(original);
         String route = "resources/customers/customer.jgl";
         String helper = "resources/customers/lib/new/helper.jgl";
-        var buffers = Map.of(route, text.replace("{}", "{\"name\": label}"), helper, "let label be \"new\"");
+        var buffers = Map.of(route, text.replace("{}", "{\"name\": label}"), helper, "let label as Text be \"new\"");
         var snapshot = Sources.loadProject(project, buffers);
         assertEquals(Map.of("name", "new"), snapshot.program().get("/customers").body());
         assertEquals(buffers, snapshot.texts());
@@ -78,7 +78,7 @@ class SourcesTest {
     @Test
     void sharesTypesButKeepsHelpersPrivate() throws Exception {
         write("resources/reports/types/summary.jgl", "type Summary\nhas label as Text\nend");
-        write("resources/reports/service.jgl", "let label be \"local\"");
+        write("resources/reports/service.jgl", "let label as Text be \"local\"");
         String endpoint = """
                 endpoint GET "/" returns Summary
                     allow public
@@ -89,7 +89,7 @@ class SourcesTest {
         write("resources/reports/report.jgl", "resource Report\n" + endpoint);
         write("resources/accounts/account.jgl", "resource Account\n" + endpoint);
         assertEquals("resources/accounts/account.jgl", fails("JGL108").file());
-        write("resources/accounts/lib/labels.jgl", "let label be \"account\"");
+        write("resources/accounts/lib/labels.jgl", "let label as Text be \"account\"");
         var program = Sources.load(project);
         assertEquals(Map.of("label", "account"), program.get("/accounts").body());
         assertEquals(Map.of("label", "local"), program.get("/reports").body());
@@ -120,7 +120,7 @@ class SourcesTest {
 
     @Test
     void rejectsMisplacedCodeAndNeverSilentlyAcceptsPolicies() throws Exception {
-        var file = write("resources/reports/other.jgl", "let a be 1");
+        var file = write("resources/reports/other.jgl", "let a as Integer be 1");
         assertTrue(fails("JGL202").getMessage().contains("lib/"));
         Files.delete(file);
         fails("JGL202");

@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class HttpsIT {
     @ParameterizedTest
-    @ValueSource(strings = {"greeting.jgl", "catalog"})
+    @ValueSource(strings = {"greeting.jgl", "catalog", "arrays.jgl"})
     void servesTheSameProgramOverVerifiedLoopbackTls(String example, @TempDir Path directory) throws Exception {
         Path source = CliIT.EXAMPLES.resolve(example);
         var program = Sources.load(source);
@@ -48,7 +48,8 @@ class HttpsIT {
             assertEquals("127.0.0.1", origin.getHost());
             assertTrue(origin.getPort() > 0);
             try (var client = clientTrusting(certificate)) {
-                for (String target : List.of("/health", "/reports/Ada", "/missing", "/hello/Ada?visits=3", "/hello/Ada?visits=0",
+                for (String target : List.of("/people?empty=true", "/people?empty=false",
+                        "/health", "/reports/Ada", "/missing", "/hello/Ada?visits=3", "/hello/Ada?visits=0",
                         "/hello/Ren%C3%A9e?visits=1", "/hello/%22A%22?visits=3", "/hello/Ada?visits=-1",
                         "/hello/Ada?visits=1&visits=2", "/hello/Ada?visits=", "/hello/Ada?visits", "/hello/Ada")) {
                     var request = HttpRequest.newBuilder(origin.resolve(target)).timeout(Duration.ofSeconds(4)).build();

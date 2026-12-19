@@ -33,7 +33,7 @@ class LanguageServerIT {
                 send(input, 1, "initialize", Map.of("capabilities", Map.of()));
                 send(input, null, "initialized", Map.of());
                 send(input, null, "textDocument/didOpen", Map.of("textDocument", Map.of(
-                        "uri", uri, "version", 1, "languageId", "jingle", "text", "# hello\r\n  let x be \"👋\" + name")));
+                        "uri", uri, "version", 1, "languageId", "jingle", "text", "# hello\r\n  let x as Text be \"👋\" + name")));
                 send(input, "tokens", "textDocument/semanticTokens/full", target);
                 send(input, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 2),
                         "contentChanges", List.of(Map.of("text", "Text 123 true\n\"unfinished\nfunction f returns Text"))));
@@ -58,11 +58,11 @@ class LanguageServerIT {
             var problem = read(output);
             assertEquals("textDocument/publishDiagnostics", problem.path("method").asText());
             assertEquals("JGL108", problem.at("/params/diagnostics/0/code").asText());
-            assertEquals(18, problem.at("/params/diagnostics/0/range/start/character").asInt());
+            assertEquals(26, problem.at("/params/diagnostics/0/range/start/character").asInt());
             var first = read(output);
             assertEquals("tokens", first.path("id").asText());
             assertEquals(List.of("0:0:7:comment", "1:2:3:keyword", "1:6:1:variable", "1:8:2:keyword",
-                    "1:11:4:string", "1:16:1:operator", "1:18:4:variable"), decode(first, legend));
+                    "1:11:4:type", "1:16:2:keyword", "1:19:4:string", "1:24:1:operator", "1:26:4:variable"), decode(first, legend));
             assertEquals(2, read(output).at("/params/version").asInt());
             assertEquals(List.of("0:0:4:type", "0:5:3:number", "0:9:4:enumMember", "1:0:11:string",
                             "2:0:8:keyword", "2:9:1:variable", "2:11:7:keyword", "2:19:4:type"),
@@ -247,6 +247,17 @@ class LanguageServerIT {
             assertEquals(outer, read(out).path("result"));
             send(in, 7, "workspace/symbol", Map.of("query", ""));
             assertEquals(0, read(out).path("result").size());
+            String arrays = Files.readString(CliIT.EXAMPLES.resolve("arrays.jgl"));
+            send(in, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 3),
+                    "contentChanges", List.of(Map.of("text", arrays))));
+            assertTrue(read(out).at("/params/diagnostics").isEmpty());
+            var loop = arrays.lines().toList().get(3);
+            var item = Map.of("textDocument", doc, "position", Map.of("line", 4,
+                    "character", arrays.lines().toList().get(4).lastIndexOf("name")));
+            send(in, "iterator", "textDocument/definition", item);
+            assertEquals(loop.indexOf("name"), read(out).at("/result/range/start/character").intValue());
+            send(in, "item-type", "textDocument/hover", item);
+            assertTrue(read(out).at("/result/contents/value").asText().contains("for each name (Text)"));
             send(in, 8, "shutdown", null);
             assertTrue(read(out).path("result").isNull());
             send(in, null, "exit", null);
