@@ -1,0 +1,7 @@
+resource Report
+    endpoint GET "/{name}" returns Summary
+        allow public
+        accepts name as Text from path
+        return {"label": label(name)} with 200
+    end
+end

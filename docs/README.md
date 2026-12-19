@@ -4,8 +4,9 @@
 
 1. [Run your first endpoint](getting-started.md) in a terminal and over HTTPS.
 2. [Build a multi-file service](getting-started.md#work-with-multiple-files) or read the [four-line health check](examples/health.jgl) and [greeting service](examples/greeting.jgl).
-3. [Enable highlighting in Zed](zed.md) with `jingle lsp`.
-4. Look up [grammar, request rules, diagnostics and exit codes](reference.md).
+3. [Organize resources and expose types](resources.md) or [connect an MCP client](resources.md#connect-an-agent-over-mcp).
+4. [Enable highlighting in Zed](zed.md) with `jingle lsp`.
+5. Look up [grammar, request rules, diagnostics and exit codes](reference.md).
 
 ## Review an agent’s change
 

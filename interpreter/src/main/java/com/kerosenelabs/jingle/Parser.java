@@ -20,6 +20,8 @@ final class Parser {
     private final List<Token> tokens;
     private final Symbols symbols;
     private int position;
+    private String resource;
+    private Shape responseType;
 
     Parser(String file, String source, Symbols symbols) {
         tokens = Lexer.scan(source, file).stream().filter(token -> token.kind() != Kind.COMMENT).toList();
@@ -30,12 +32,63 @@ final class Parser {
         tokens = source.tokens;
         position = source.position;
         symbols = source.symbols;
+        resource = source.resource;
+    }
+
+    Shape shape() {
+        blankLines();
+        expect("type");
+        Token name = newName(Map.of());
+        if (!name.text().matches("[A-Z][A-Za-z0-9]*")) throw new SourceError(name, "JGL203", "Use a PascalCase type name.");
+        endLine();
+        var fields = new LinkedHashMap<String, Type>();
+        while (take("has")) {
+            Token field = newName(fields);
+            expect("as");
+            fields.put(field.text(), type());
+            endLine();
+        }
+        if (fields.isEmpty()) throw syntax("Declare at least one field with 'has'.");
+        expect("end");
+        endLine();
+        if (!at(Kind.EOF)) throw new SourceError(current(), "JGL203", "Declare exactly one type per file.");
+        return new Shape(name, java.util.Collections.unmodifiableMap(fields));
+    }
+
+    Token resource(List<Parser> endpoints) {
+        blankLines();
+        expect("resource");
+        Token name = newName(Map.of());
+        ResourceNames.validate(name);
+        resource = name.text();
+        endLine();
+        int start = endpoints.size();
+        declarations(endpoints);
+        if (start == endpoints.size()) throw syntax("Declare a GET endpoint in the resource definition.");
+        expect("end");
+        endLine();
+        if (!at(Kind.EOF)) throw syntax("Expected one resource per definition.");
+        return name;
+    }
+
+    void requireEmpty() {
+        blankLines();
+        if (!at(Kind.EOF)) throw new SourceError(current(), "JGL202",
+                "This supporting file is reserved. Put helper declarations in service.jgl or lib/.");
+    }
+
+    void helpers() {
+        var endpoints = new ArrayList<Parser>();
+        declarations(endpoints);
+        if (!endpoints.isEmpty()) throw new SourceError(endpoints.getFirst().current(), "JGL202",
+                "Declare endpoints in the resource definition.");
     }
 
     // Save a cursor at each initializer or function body. Resolve it after all files are indexed.
     void declarations(List<Parser> endpoints) {
         blankLines();
         while (!at(Kind.EOF)) {
+            if (resource != null && current().text().equals("end")) return;
             if (take("endpoint")) {
                 endpoints.add(new Parser(this));
                 skipEndpoint();
@@ -102,10 +155,18 @@ final class Parser {
         return tokens.get(position);
     }
 
-    Endpoint endpoint(Map<Route, Token> routes) {
+    Endpoint endpoint(Map<Route, Token> routes, Map<String, Shape> shapes) {
         expect("GET");
         Token path = current();
-        Route route = Route.parse(path, string());
+        String relative = string();
+        if (!relative.startsWith("/")) throw new SourceError(path, "JGL101", "Start the route with /.");
+        String prefix = resource == null ? "" : "/" + ResourceNames.directory(ResourceNames.stem(resource));
+        Route route = Route.parse(path, !prefix.isEmpty() && relative.equals("/") ? prefix : prefix + relative);
+        if (take("returns")) {
+            Token type = newName(Map.of());
+            responseType = shapes.get(type.text());
+            if (responseType == null) throw new SourceError(type, "JGL203", "Unknown response type '" + type.text() + "'.");
+        }
         for (var earlier : routes.entrySet()) {
             if (route.overlaps(earlier.getKey())) {
                 throw new SourceError(path, "JGL103", "This route overlaps the GET endpoint at "
@@ -114,7 +175,7 @@ final class Parser {
         }
         routes.put(route, path);
         endLine();
-        return endpoint(route);
+        return endpoint(route, path);
     }
 
     private Type type() {
@@ -128,7 +189,7 @@ final class Parser {
         return type;
     }
 
-    private Endpoint endpoint(Route route) {
+    private Endpoint endpoint(Route route, Token path) {
         if (!take("allow") || !take("public")) {
             throw new SourceError(current(), "JGL104", "Declare 'allow public' before the endpoint body.");
         }
@@ -161,7 +222,8 @@ final class Parser {
         Block block = block(scope, 0);
         expect("end");
         endLine();
-        return new Endpoint(route, List.copyOf(inputs), block);
+        return new Endpoint(route, List.copyOf(inputs), block, path, resource,
+                responseType == null ? null : responseType.name().text());
     }
 
     private Block block(Map<String, Type> scope, int depth) {
@@ -221,6 +283,14 @@ final class Parser {
             case "404" -> 404;
             default -> throw syntax("Expected status 200, 400 or 404.");
         };
+        if (status == 200 && responseType != null) {
+            var actual = new LinkedHashMap<String, Type>();
+            for (Field field : fields) actual.put(field.name(), field.expression().type());
+            if (!actual.equals(responseType.fields())) {
+                throw new SourceError(current(), "JGL204", "Expected " + responseType.name().text()
+                        + " " + responseType.fields() + " but got " + actual + ".");
+            }
+        }
         position++;
         endLine();
         return new Return(List.copyOf(fields), status);

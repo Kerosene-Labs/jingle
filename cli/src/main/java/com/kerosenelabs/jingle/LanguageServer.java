@@ -117,7 +117,7 @@ final class LanguageServer {
                 case INTEGER -> "number";
                 case COMMENT -> "comment";
                 case NAME -> switch (token.text()) {
-                    case "function", "returns" -> "keyword";
+                    case "function", "returns", "resource", "type", "has" -> "keyword";
                     default -> "variable";
                 };
                 case SYMBOL -> token.text().equals("+") ? "operator" : null;

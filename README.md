@@ -128,6 +128,19 @@ Try the [deliberately misspelled fixture](fixtures/invalid/unknown-name.jgl). Th
 
 An agent can use the file and span to locate the reference, compare it with the declared input `name`, and fix the typo in a working copy. Checking stops at the first error, so run it again after each repair. The [diagnostic reference](docs/reference.md#diagnostics) lists the codes, position units, and suggested fixes.
 
+## Give an agent a map of the service
+
+Jingle can expose its checked route inventory to an agent through a built-in, read-only MCP server. A reviewer can inspect the same inventory from the terminal.
+
+```sh
+./jingle inspect docs/examples/catalog
+./jingle eval docs/examples/catalog /reports/Ada
+```
+
+The [Report resource](docs/examples/catalog/resources/reports/report.jgl) owns `/reports/{name}`. Its [Summary type](docs/examples/catalog/resources/reports/types/summary.jgl) defines the successful response. A private helper computes the label. The service runs without a database.
+
+[Create a resource project](docs/resources.md) · [Connect Claude or Codex over MCP](docs/resources.md#connect-an-agent-over-mcp)
+
 ## Follow a request across files
 
 For a larger change, start a separate project. This creates a fresh copy of the **original** positive-visits rule, independent of the edited `hello.jgl`.
@@ -152,7 +165,7 @@ Start at [the greeting route](docs/examples/directory/src/routes/greeting.jgl). 
 
 If the rule changes for greetings alone, review every caller before changing `positive`. If other routes still require a positive count, give the greeting its own condition.
 
-Pass the **directory** to check the whole service. Jingle reads `.jgl` files recursively in sorted order under `src/` when present, otherwise under the supplied directory. Files share top-level values and functions. Forward references work, cycles and duplicate names fail. Passing one file checks it in isolation. See [project loading and scope](docs/reference.md#projects-and-shared-declarations).
+Pass the **directory** to check the whole service. In this shared layout, Jingle reads `.jgl` files recursively in sorted order under `src/` when present, otherwise under the supplied directory. Files share top-level values and functions. Forward references work, cycles and duplicate names fail. Passing one file checks it in isolation. See [project loading and scope](docs/reference.md#projects-and-shared-declarations).
 
 ## Serve the same program over HTTPS
 

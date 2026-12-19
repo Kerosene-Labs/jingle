@@ -56,6 +56,7 @@ For a handoff, record the behavior you changed, the commands you ran and a case 
 | [#20 Authorize endpoint actions before invoking application code](https://github.com/Kerosene-Labs/jingle/issues/20) | H2 | [#18](https://github.com/Kerosene-Labs/jingle/issues/18) |
 | [#21 Bind typed JSON bodies for write endpoints](https://github.com/Kerosene-Labs/jingle/issues/21) | H2 | [#17](https://github.com/Kerosene-Labs/jingle/issues/17), [#18](https://github.com/Kerosene-Labs/jingle/issues/18) |
 | [#22 Correlate requests and errors without logging sensitive values](https://github.com/Kerosene-Labs/jingle/issues/22) | H2 | — |
+| [#39 Apply application-wide policies, lifecycle hooks, error handling and middleware across resources](https://github.com/Kerosene-Labs/jingle/issues/39) | H2 | — |
 
 ## Storage and REST
 

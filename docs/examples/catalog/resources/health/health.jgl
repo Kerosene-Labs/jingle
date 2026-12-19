@@ -1,0 +1,6 @@
+resource Health
+    endpoint GET "/" returns Status
+        allow public
+        return {"ready": true} with 200
+    end
+end

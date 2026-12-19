@@ -34,3 +34,13 @@ line        = ? LF, CRLF or CR ? ;
 template    = "/", [ segment, { "/", segment } ] ;
 segment     = "{", name, "}" | literalChar, { literalChar } ;
 literalChar = letter | digit | "-" | "_" ;
+
+(* A resource project has a separate scope per resource. Helper files contain
+   only shared and function declarations. Type files define one response shape. *)
+resourceFile = "resource", name, line, { shared | function | resourceGet },
+               "end", line ;
+resourceGet  = "endpoint", "GET", string, [ "returns", name ], line,
+               "allow", "public", line, { input }, block, "end", line ;
+typeFile     = "type", name, line, typeField, { typeField }, "end", line ;
+typeField    = "has", name, "as", type, line ;
+helperFile   = { shared | function } ;

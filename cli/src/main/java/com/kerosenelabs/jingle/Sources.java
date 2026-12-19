@@ -10,20 +10,33 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** A file stands alone. A project uses src/ when present, otherwise the supplied directory. */
+/** Use the same discovery rules for execution and inspection. Keep inspection paths project-relative. */
 final class Sources {
     private Sources() {}
 
     static Program load(Path input) throws IOException {
-        if (!Files.isDirectory(input)) return Program.parse(read(input));
+        return load(input, false);
+    }
 
+    static Inspection inspect(Path input) throws IOException {
+        return Inspection.of(load(input, true));
+    }
+
+    private static Program load(Path input, boolean relative) throws IOException {
+        if (!Files.isDirectory(input)) {
+            return Program.parseFiles(Map.of(name(relative ? input.getFileName() : input), read(input)));
+        }
+
+        if (Files.exists(input.resolve("resources"), LinkOption.NOFOLLOW_LINKS)) {
+            return new ResourceProject(input).load();
+        }
         Path src = input.resolve("src");
         Path root = Files.isDirectory(src, LinkOption.NOFOLLOW_LINKS) ? src : input;
         Map<String, String> sources = new LinkedHashMap<>();
         try (var files = Files.find(root, Integer.MAX_VALUE,
                 (file, attributes) -> attributes.isRegularFile() && file.toString().endsWith(".jgl"))) {
             for (Path file : files.sorted(Comparator.comparing(Sources::name)).toList()) {
-                sources.put(name(file), read(file));
+                sources.put(name(relative ? input.relativize(file) : file), read(file));
             }
         } catch (UncheckedIOException e) {
             throw e.getCause();
@@ -34,11 +47,11 @@ final class Sources {
         return Program.parseFiles(sources);
     }
 
-    private static String name(Path file) {
+    static String name(Path file) {
         return file.toString().replace(java.io.File.separatorChar, '/');
     }
 
-    private static String read(Path file) throws IOException {
+    static String read(Path file) throws IOException {
         try {
             return Files.readString(file);
         } catch (MalformedInputException e) {

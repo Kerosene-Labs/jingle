@@ -49,6 +49,10 @@ OK hello.jgl
 
 Change `"Hello, "` in your copy and repeat the first `eval`. Try omitting `?visits=2`. The runtime reports `missing_input` for `visits` before entering your code. Quote request targets to keep the shell from interpreting `?` or `&`.
 
+## Organize a service by resource
+
+Use the [resource walkthrough](resources.md) for a directory per resource, private helpers, reusable response types and read-only agent inspection. Start in an empty folder with `jingle add resource Customer`. The following section describes the alternative shared source layout.
+
 ## Work with multiple files
 
 From the checkout, choose an unused directory name. The project starter creates the same service with separate route and helper files.

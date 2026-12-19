@@ -4,13 +4,26 @@ A program comprises one or more UTF-8 source files with at least one GET endpoin
 
 ## Projects and shared declarations
 
-Pass a file or directory to `check`, `eval` or `run`. A file stands alone. For a directory, Jingle uses its `src/` subdirectory if present, otherwise the supplied directory. It recursively reads regular `.jgl` files in ascending path order with `/` separators. Discovery skips symlinks. A directory with no sources yields a tooling error. A helper-only file is valid inside a program that contains an endpoint. A block cannot cross file boundaries.
+Pass a file or directory to `check`, `eval` or `run`. A file stands alone. For a directory containing `resources/`, see [resource projects](#resource-projects). Otherwise Jingle uses its `src/` subdirectory if present, otherwise the supplied directory. It recursively reads regular `.jgl` files in ascending path order with `/` separators. Discovery skips symlinks. A directory with no sources yields a tooling error. A helper-only file is valid inside a program that contains an endpoint. A block cannot cross file boundaries.
 
 All files share one namespace for top-level `let` values and functions. No imports are required. References can point forward, including across files. Jingle checks all declarations before serving requests, including unused helpers. Duplicate names, circular dependencies, recursion and overlapping routes fail checking. The primary diagnostic names the offending file and uses positions local to that file.
 
 A top-level `let` is immutable and evaluated once when the program loads. A function declares its result with `function name returns Type`, takes zero or more `accepts name as Type` lines and ends with a single `return expression` and `end`. Call it with parentheses and comma-separated expressions, for example `greet(name)`. Argument order and types must match. A function sees its own parameters and the shared declarations. It cannot read an endpoint's request or locals. Parameters and local bindings take precedence over project names.
 
 See [shared.jgl](examples/directory/src/shared.jgl) and [its caller](examples/directory/src/routes/greeting.jgl). For Java embedding, `Program.parseFiles(Map<String, String>)` takes source names and their contents. `SourceError.file()` identifies the failing source, or returns null for anonymous `Program.parse(String)` input.
+
+## Resource projects
+
+Pass the project directory to `check`, `inspect`, `eval` or `run`. Each directory immediately below `resources/` requires one singular definition with a matching `resource Name … end` declaration and at least one GET endpoint. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` maps to `/customers/{id}`. All routes require `allow public`. There is no implicit database access or generated CRUD.
+
+- Use PascalCase for resource names, snake_case for the filename stem and pluralize its last word for the directory. For example, `OrderItem` becomes `resources/order_items/order_item.jgl`. The [naming rules](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) handle common suffixes and a small irregular vocabulary, including `people/person.jgl` and `health/health.jgl`. Use `jingle add resource NAME` to apply the same rules automatically.
+- Service, Validation, Policy, Event, Events, Error, Errors, Test and Tests are reserved, even when the corresponding files are absent. Resource roots allow only the definition, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/` and `lib/`. Only comments and blank lines are accepted in reserved supporting files other than `service.jgl`.
+- Put private functions and immutable values in the resource definition, `service.jgl` or recursively under its `lib/`. Each resource has its own helper scope. Resources cannot access each other’s helpers.
+- Put one `type Name … end` per file directly under `types/` or `resources/<plural>/types/`. A type has one or more `has field as Text` declarations using any scalar type. All types are exposed by name throughout the project. Duplicate type names fail even across directories.
+- An optional `returns Name` after the endpoint path checks every 200 response against that type. Field names and types must match exactly, in any order. Explicit error responses keep their own shape.
+- Use ordinary files and directories without symlinks in resource and type trees. The loader rejects mixing `resources/` with `src/`, root-level Jingle files, `application/` or `endpoints/`. A program previously using a directory named `resources/` for arbitrary sources can move those sources under `src/` and remove the old directory.
+
+See the [catalog walkthrough](resources.md) for examples and MCP setup.
 
 ## Source rules
 
@@ -69,13 +82,16 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 | --- | --- |
 | `jingle new --project DIRECTORY` | Create a new directory with a three-file service under `src/`. Refuse an existing destination. |
 | `jingle new FILE` | Copy the starter into an existing directory. Refuse to overwrite. |
+| `jingle add resource NAME` | Scaffold a resource in the current directory. Reserved names fail before any files are created. |
+| `jingle inspect FILE` | Print the checked resource, response type and route inventory as JSON. |
+| `jingle mcp [--project DIR]` | Start the [read-only MCP server](resources.md#connect-an-agent-over-mcp) in the supplied or current directory. Standard output is reserved for the protocol. |
 | `jingle check FILE [--json]` | Parse, check routes, names, types and control flow. No listener or generated files. |
 | `jingle eval FILE TARGET` | Evaluate one GET in memory and print a JSON object with `status` and `body`. |
 | `jingle run FILE [--port N]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. |
 | `jingle lsp` | Provide [syntax highlighting](zed.md) on standard input and output. |
 | `jingle --version`, `jingle --help` | Show the packaged version or usage. No arguments also prints usage. |
 
-For `check`, `eval` and `run`, `FILE` may be a project directory. Arg binds options anywhere after the command. Both `jingle check --json FILE` and `jingle check FILE --json` work. Supply a port as two tokens, such as `--port 8443`. Unknown and repeated options, missing option values and incorrect argument counts fail before the command runs. Use `--` to end option parsing for a filename that begins with two hyphens, for example `jingle check -- --draft.jgl`.
+For `check`, `inspect`, `eval` and `run`, `FILE` may be a project directory. Arg binds options anywhere after the command. Both `jingle check --json FILE` and `jingle check FILE --json` work. Supply a port as two tokens, such as `--port 8443`. Unknown and repeated options, missing option values and incorrect argument counts fail before the command runs. Use `--` to end option parsing for a filename that begins with two hyphens, for example `jingle check -- --draft.jgl`.
 
 Exit 0 means the command succeeded, including `eval` when the request returned an error status. Exit 1 signals a source error. Exit 2 covers usage, file, encoding and startup failures. Normal output goes to stdout, errors to stderr. `check --json` writes its structured source result to stdout. `lsp` reserves stdout for the protocol and exits 1 if closed before shutdown.
 
@@ -113,3 +129,7 @@ Checking stops at the first source error. Positions are one-based. Columns and s
 | JGL111 | Break a cycle between shared values or functions. |
 | JGL112 | Reduce nested calls or references during checking (limit 64), or shorten a shared initializer that exceeds an evaluation limit. |
 | JGL113 | Match the number of arguments to the function's `accepts` declarations. |
+| JGL201 | Choose a non-reserved PascalCase resource name. |
+| JGL202 | Check the resource directory, definition name and placement of supporting files. |
+| JGL203 | Declare one uniquely named response type per file and check references to it. |
+| JGL204 | Match every field and scalar type in the declared successful response. |

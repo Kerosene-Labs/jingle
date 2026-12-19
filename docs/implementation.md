@@ -15,6 +15,8 @@ The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for
 | L2 | Codex | Checked [Program](../interpreter/src/main/java/com/kerosenelabs/jingle/Program.java) with typed inputs, route conflicts, lexical scope, immutable values and branches. `eval` interprets the program using request-local state. |
 | H1 | Claude | One [Kindling dispatcher](../cli/src/main/java/com/kerosenelabs/jingle/LocalServer.java) per CLI process. [HttpsIT](../cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java) compares verified HTTPS and `eval` for successes and errors. Startup and shutdown are tested. Worker drain and protocol hardening are pending. |
 | L3a | Codex | [Directory loading and cross-file references](reference.md#projects-and-shared-declarations) are implemented. [ProjectTest](../interpreter/src/test/java/com/kerosenelabs/jingle/ProjectTest.java) checks forward references, recursion, scope and source locations. [HttpsIT](../cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java) runs both project and file starters. |
+| L3b | Codex | [Resource layout and typed responses](resources.md) with reserved-name checks, private helpers and root or resource types. [ResourceIT](../cli/src/test/java/com/kerosenelabs/jingle/ResourceIT.java) and HttpsIT cover scaffolding, failures and database-free routes. |
+| T1a | Codex | [Read-only MCP and CLI inventory](resources.md#connect-an-agent-over-mcp). [McpIT](../cli/src/test/java/com/kerosenelabs/jingle/McpIT.java) checks protocol output, project edits, recovery and parity with inspection. |
 | E0 | Codex | [`jingle lsp` and Zed](zed.md) support highlighting only. Maven verifies open, unsaved edits, UTF-16 positions, close and shutdown. Built the adapter and observed highlighting in Zed 1.31.0 on macOS. |
 
 **Verification.** Run `./mvnw clean verify` with JDK 21. The CLI suite evaluates an edited file with only `java.base` available and checks the source directory for unexpected output. The [verification workflow](https://github.com/Kerosene-Labs/jingle/actions/workflows/verify.yml) builds from public sources and checks the Zed adapter separately.
@@ -22,6 +24,8 @@ The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for
 **Review path.** Run `./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'` for a 200 response. Run `./jingle check fixtures/invalid/unknown-name.jgl` for JGL108 at 4:22 with exit 1. Try `/hello/Ada?visits=` over HTTPS and expect 400 with `invalid_input`. Keep the server on loopback. Full instructions are in the [guide](getting-started.md).
 
 ## Development priorities
+
+Extend the [resource layout](v1.md#resource-layout) for persistent models without requiring database configuration for computed resources. H2 covers [application-wide rules](https://github.com/Kerosene-Labs/jingle/issues/39). Extend [inspection](v1.md#agent-inspection-through-mcp) when policy sources become available.
 
 Codex continues L3 with a formatter for the current grammar. Verify formatting preserves cross-file references and original source locations in diagnostics. Claude starts K1 with bounded byte reads and TLS fixtures. Agree on the typed model and operation examples before integrating L4, D1 or C1. The first integration milestone is an interpreted model exposed through a single authorized read against a real database. Verify a denied request makes zero calls to storage.
 

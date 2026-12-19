@@ -21,9 +21,17 @@ public final class Program {
         }
     }
 
-    private final List<Endpoint> endpoints;
+    record Shape(Lexer.Token name, Map<String, Type> fields) {}
 
-    Program(List<Endpoint> endpoints) {
+    private final List<Endpoint> endpoints;
+    final Map<String, Shape> shapes;
+
+    List<Endpoint> endpoints() {
+        return endpoints;
+    }
+
+    Program(List<Endpoint> endpoints, Map<String, Shape> shapes) {
+        this.shapes = Collections.unmodifiableMap(new LinkedHashMap<>(shapes));
         this.endpoints = List.copyOf(endpoints);
     }
 
@@ -47,11 +55,11 @@ public final class Program {
         symbols.checkAll();
         var endpoints = new ArrayList<Endpoint>();
         var routes = new LinkedHashMap<Route, Lexer.Token>();
-        for (Parser parser : pending) endpoints.add(parser.endpoint(routes));
+        for (Parser parser : pending) endpoints.add(parser.endpoint(routes, Map.of()));
         if (endpoints.isEmpty()) {
             throw new SourceError(files.getFirst().current(), "JGL001", "Declare at least one GET endpoint.");
         }
-        return new Program(endpoints);
+        return new Program(endpoints, Map.of());
     }
 
     static Literal constant(Lexer.Token name, Expression value) {
@@ -87,7 +95,7 @@ public final class Program {
 
     record Binding(String name, Type type, Source source) {}
 
-    record Endpoint(Route path, List<Binding> inputs, Block block) {
+    record Endpoint(Route path, List<Binding> inputs, Block block, Lexer.Token origin, String resource, String returns) {
         Response execute(Map<String, String> captures, Map<String, String> query) {
             var variables = new Frame();
             int queryCount = 0;

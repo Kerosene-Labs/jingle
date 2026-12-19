@@ -22,10 +22,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class HttpsIT {
     @ParameterizedTest
-    @ValueSource(strings = {"greeting.jgl", "directory"})
+    @ValueSource(strings = {"greeting.jgl", "directory", "catalog"})
     void servesTheSameProgramOverVerifiedLoopbackTls(String example, @TempDir Path directory) throws Exception {
         Path source = CliIT.EXAMPLES.resolve(example);
-        var program = Program.parse(Files.readString(CliIT.EXAMPLES.resolve("greeting.jgl")));
+        var program = example.equals("catalog") ? Sources.load(source)
+                : Program.parse(Files.readString(CliIT.EXAMPLES.resolve("greeting.jgl")));
         Path log = directory.resolve("server.log");
         Process process = CliIT.command("run", source.toString(), "--port", "0")
                 .redirectError(ProcessBuilder.Redirect.INHERIT).redirectOutput(log.toFile()).start();
@@ -44,7 +45,7 @@ class HttpsIT {
             assertEquals("127.0.0.1", origin.getHost());
             assertTrue(origin.getPort() > 0);
             try (var client = clientTrusting(certificate)) {
-                for (String target : List.of("/health", "/missing", "/hello/Ada?visits=3", "/hello/Ada?visits=0",
+                for (String target : List.of("/health", "/reports/Ada", "/missing", "/hello/Ada?visits=3", "/hello/Ada?visits=0",
                         "/hello/Ren%C3%A9e?visits=1", "/hello/%22A%22?visits=3", "/hello/Ada?visits=-1",
                         "/hello/Ada?visits=1&visits=2", "/hello/Ada?visits=", "/hello/Ada?visits", "/hello/Ada")) {
                     var request = HttpRequest.newBuilder(origin.resolve(target)).timeout(Duration.ofSeconds(4)).build();

@@ -29,6 +29,13 @@ public final class Main {
     private Main() throws DuplicateCommandException {
         register("new", "Create a file or a multi-file project", this::create)
                 .argument("PATH").flag("project", "Create a new project directory");
+        register("add", "Create a resource in this directory", this::add)
+                .argument("KIND").argument("NAME");
+        register("inspect", "Print checked resources, types and routes as JSON",
+                input -> System.out.println(JSON.writeValueAsString(Sources.inspect(Path.of(input.argument("FILE")))))).argument("FILE");
+        register("mcp", "Serve read-only project tools over stdio",
+                input -> new McpServer(JSON, Path.of(input.value("project").orElse("."))).listen(System.in, System.out))
+                .option("project", "DIR", "Project directory (default current directory)");
         register("check", "Validate without serving", this::check)
                 .argument("FILE").flag("json", "Write structured diagnostics");
         register("eval", "Evaluate one GET, e.g. '/hello/Ada?visits=2'", this::evaluate)
@@ -63,7 +70,7 @@ public final class Main {
     private void help(PrintStream out) {
         out.println("Jingle — " + parser.getApplicationDescription());
         out.println();
-        out.println("For check, eval and run, FILE may also be a project directory.");
+        out.println("For check, inspect, eval and run, FILE may also be a project directory.");
         out.println();
         for (Command command : parser.getCommands()) {
             out.printf("  jingle %-25s %s%n", command.getUsage(), command.getHelpText());
@@ -93,6 +100,28 @@ public final class Main {
             Thread.currentThread().interrupt();
             exitCode = 130;
         }
+    }
+
+    private void add(Arguments input) throws IOException {
+        if (!"resource".equals(input.argument("KIND"))) throw new UsageException("Expected add resource NAME.");
+        String name = input.argument("NAME");
+        ResourceNames.validate(new Lexer.Token(Lexer.Kind.NAME, name, 0, 0, "NAME"));
+        String stem = ResourceNames.stem(name);
+        Path root = Path.of("resources");
+        ResourceProject.validateRoot(Path.of("."));
+        if (Files.isSymbolicLink(root)) throw new IOException("Expected a local resources directory.");
+        Files.createDirectories(root);
+        Path folder = Files.createDirectory(root.resolve(ResourceNames.directory(stem)));
+        Path file = folder.resolve(stem + ".jgl");
+        Files.writeString(file, """
+                resource %s
+                    endpoint GET "/"
+                        allow public
+                        return {} with 200
+                    end
+                end
+                """.formatted(name), java.nio.file.StandardOpenOption.CREATE_NEW);
+        System.out.println("Created " + file);
     }
 
     private void create(Arguments input) throws IOException {
