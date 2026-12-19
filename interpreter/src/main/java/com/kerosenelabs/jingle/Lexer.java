@@ -6,7 +6,7 @@ import java.util.Set;
 
 /** Tolerant of unfinished source so the editor and interpreter share one tokenization. */
 public final class Lexer {
-    public enum Kind { KEYWORD, TYPE, BOOLEAN, INTEGER, STRING, NAME, SYMBOL, COMMENT, INVALID, NEWLINE, EOF }
+    public enum Kind { KEYWORD, TYPE, BOOLEAN, INTEGER, STRING, NAME, SYMBOL, COMMENT, INVALID, NEWLINE, INDENT, DEDENT, EOF }
 
     /** Positions are zero-based UTF-16 code units. Tokens never cross a line. */
     public record Token(Kind kind, String text, int line, int column, String file) {

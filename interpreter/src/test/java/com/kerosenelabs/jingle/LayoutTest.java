@@ -1,0 +1,64 @@
+package com.kerosenelabs.jingle;
+
+import com.kerosenelabs.jingle.Lexer.Kind;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+final class LayoutTest {
+    private static String shape(String source) {
+        return Layout.of(source, "x.jgl").stream().filter(t -> t.kind() != Kind.EOF)
+                .map(t -> switch (t.kind()) {
+                    case INDENT -> ">";
+                    case DEDENT -> "<";
+                    case NEWLINE -> ";";
+                    default -> t.text();
+                }).collect(Collectors.joining(" "));
+    }
+
+    @Test void marksNestedBlocksAndClosesThemAtEndOfFile() {
+        assertEquals("if a ; > return b ; < else ; > return c ; <", shape("if a\n    return b\nelse\n    return c"));
+    }
+
+    @Test void marksImportJavaAsOpeningABlock() {
+        assertEquals("import java Foo ; > x ; <", shape("import java Foo\n    x"));
+    }
+
+    @Test void ignoresBlankAndCommentLinesAtAnyDepth() {
+        assertEquals("if a ; ; ; > return b ; ; <", shape("if a\n\t\n  # note\n    return b\n \t"));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"\n", "\r\n", "\r"})
+    void acceptsEveryLineEnding(String line) {
+        assertEquals("if a ; > return b ; <", shape("if a" + line + "    return b" + line));
+    }
+
+    @Test void placesDedentsAtTheNextToken() {
+        var dedent = Layout.of("if a\n    return b\n\nelse\n    return c", "x.jgl").stream()
+                .filter(t -> t.kind() == Kind.DEDENT).findFirst().orElseThrow();
+        assertEquals(List.of(3, 0), List.of(dedent.line(), dedent.column()));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            'if a\\n      return b' | 2 | 1 | 6 | Expected 4 spaces before this statement, found 6.
+            'if a\\n        return b' | 2 | 1 | 8 | Expected 4 spaces before this statement, found 8.
+            'if a\\nreturn b' | 2 | 1 | 0 | Expected 4 spaces before this statement, found 0.
+            'let a\\n    let b' | 2 | 1 | 4 | Expected 0 spaces before this statement, found 4.
+            '  let a' | 1 | 1 | 2 | Expected 0 spaces before this statement, found 2.
+            'if a\\n\\treturn b' | 2 | 1 | 1 | Use spaces for indentation, not tabs.
+            'if a' | 1 | 5 | 0 | Add a body indented 4 spaces under this line.
+            """)
+    void rejects(String source, int line, int column, int length, String message) {
+        var error = assertThrows(SourceError.class, () -> Layout.of(source.replace("\\n", "\n").replace("\\t", "\t"),
+                "x.jgl"));
+        assertEquals(new SourceError.Diagnostic("JGL003", line, column, length, message), error.diagnostic());
+    }
+}
