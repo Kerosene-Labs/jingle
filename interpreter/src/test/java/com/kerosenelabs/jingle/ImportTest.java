@@ -1,0 +1,347 @@
+package com.kerosenelabs.jingle;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class ImportTest {
+    private static final String REPORT = "resources/reports/report.jgl";
+    private static final String SERVICE = "resources/reports/service.jgl";
+    private static final String LABELS = "resources/reports/lib/labels.jgl";
+    private static final String SUMMARY = "resources/reports/types/summary.jgl";
+    private static final String ORDER = "resources/orders/order.jgl";
+    private static final String SECRETS = "resources/orders/lib/secrets.jgl";
+    private static final String TOTAL = "resources/orders/types/total.jgl";
+
+    private static final String LABEL = """
+            function label returns Text
+                accepts name as Text
+                return "Report for " + name
+            """;
+    private static final String SUMMARY_TYPE = "type Summary\n    has label as Text\n";
+    private static final String IMPORT_LABEL = "import label from \"./lib/labels\"\n";
+    private static final String ORDERS = """
+            resource Order
+                endpoint GET "/"
+                    allow public
+                    return {} with 200
+            """;
+
+    /** The definition follows the imports, so its endpoint can return any expression and response type. */
+    private static String report(String imports, String returns, String expression) {
+        return imports + """
+                resource Report
+                    endpoint GET "/"%s
+                        allow public
+                        return {"label": %s} with 200
+                """.formatted(returns, expression);
+    }
+
+    /** Alternating paths and sources, registered as the project loader would. */
+    private static Program check(String... files) {
+        var sources = new LinkedHashMap<String, String>();
+        for (int i = 0; i < files.length; i += 2) sources.put(files[i], files[i + 1]);
+        var checker = new ResourceChecker();
+        var scopes = new LinkedHashMap<String, ResourceChecker.Scope>();
+        sources.forEach((file, source) -> {
+            if (file.startsWith("types/") || file.contains("/types/")) {
+                checker.type(file, source);
+                return;
+            }
+            var scope = scopes.computeIfAbsent(file.split("/")[1], key -> checker.newScope());
+            if (file.equals(REPORT) || file.equals(ORDER)) scope.definition(file, source);
+            else scope.helper(file, source);
+        });
+        return checker.check();
+    }
+
+    /** The error covers exactly the first occurrence of the given text on its line. */
+    private static SourceError rejects(String code, String file, int line, String text, String... files) {
+        var error = assertThrows(SourceError.class, () -> check(files));
+        assertEquals(code, error.diagnostic().code(), error::getMessage);
+        assertEquals(file, error.file());
+        assertEquals(line, error.diagnostic().line());
+        String source = null;
+        for (int i = 0; i < files.length; i += 2) if (files[i].equals(file)) source = files[i + 1];
+        assertEquals(source.split("\n")[line - 1].indexOf(text) + 1, error.diagnostic().column());
+        assertEquals(text.length(), error.diagnostic().length());
+        return error;
+    }
+
+    @Test
+    void usesImportedHelpersValuesAliasesAndTypes() {
+        var program = check(
+                REPORT, report("""
+                        # Comments and blank lines may appear among imports.
+                        import label from "./lib/labels"
+
+                        import Summary from "./types/summary"
+                        import suffix from "./service"
+                        import Status from "types/status"
+                        import digits from "./lib/java"
+
+                        """, " returns Summary", "label(digits(42)) + suffix")
+                        + "    endpoint GET \"/ready\" returns Status\n        allow public\n"
+                        + "        return {\"ready\": true} with 200\n",
+                LABELS, LABEL,
+                SERVICE, "let suffix as Text be \"!\"",
+                "resources/reports/lib/java.jgl", """
+                        import java "java.lang.Long.toString" as digits
+                            accepts value as Integer
+                            returns Text
+                        """,
+                SUMMARY, SUMMARY_TYPE,
+                "types/status.jgl", "type Status\n    has ready as Boolean");
+        assertEquals(new Program.Response(200, Map.of("label", "Report for 42!")), program.get("/api/reports"));
+        assertEquals(new Program.Response(200, Map.of("ready", true)), program.get("/api/reports/ready"));
+    }
+
+    @Test
+    void importsTypesOwnedByAnotherResource() {
+        // The owner is registered later, so types must be linked after every resource is loaded.
+        var program = check(
+                REPORT, report("import Total from \"resources/orders/types/total\"\n", " returns Total", "\"x\""),
+                ORDER, ORDERS,
+                TOTAL, "type Total\n    has label as Text");
+        assertEquals(200, program.get("/api/reports").status());
+    }
+
+    @Test
+    void importsHelpersFromAFileInAnotherDirectoryOfTheResource() {
+        var program = check(
+                REPORT, report(IMPORT_LABEL, "", "label(\"a\")"),
+                LABELS, "import prefix from \"resources/reports/service\"\n" + LABEL.replace("\"Report for \"", "prefix"),
+                SERVICE, "let prefix as Text be \"> \"");
+        assertEquals(Map.of("label", "> a"), program.get("/api/reports").body());
+    }
+
+    @Test
+    void suggestsTheLineForAnUnimportedHelper() {
+        var error = rejects("JGL108", REPORT, 4, "label", LABELS, LABEL,
+                REPORT, report("", "", "label(\"a\")").replace("\"label\":", "\"text\":"));
+        assertEquals("import label from \"./lib/labels\"", error.importLine());
+        assertTrue(error.getMessage().contains(error.importLine()));
+        assertFalse(error.candidates().contains("label"));
+    }
+
+    @Test
+    void requiresEachFileToImportForItself() {
+        var error = rejects("JGL108", SERVICE, 1, "label", LABELS, LABEL,
+                SERVICE, "let greeting as Text be label(\"a\")",
+                REPORT, report(IMPORT_LABEL, "", "label(\"a\")"));
+        assertEquals("import label from \"./lib/labels\"", error.importLine());
+    }
+
+    @Test
+    void suggestsTheLineForAnUnimportedType() {
+        var error = rejects("JGL203", REPORT, 2, "Summary", SUMMARY, SUMMARY_TYPE,
+                REPORT, report("", " returns Summary", "\"a\""));
+        assertEquals("import Summary from \"./types/summary\"", error.importLine());
+        assertTrue(error.getMessage().contains(error.importLine()));
+        assertEquals(List.of(), error.candidates());
+    }
+
+    @Test
+    void offersOnlyVisibleTypesAsCandidates() {
+        var error = rejects("JGL203", REPORT, 3, "Sumary", SUMMARY, SUMMARY_TYPE,
+                "types/status.jgl", "type Status\n    has ready as Boolean",
+                REPORT, report("import Summary from \"./types/summary\"\n", " returns Sumary", "\"a\""));
+        assertEquals(List.of("Summary"), error.candidates());
+        assertNull(error.importLine());
+    }
+
+    @Test
+    void neverRevealsAnotherResourcesHelper() {
+        var error = rejects("JGL108", REPORT, 4, "secret", ORDER, ORDERS,
+                SECRETS, "let secret as Text be \"x\"", REPORT, report("", "", "secret"));
+        assertNull(error.importLine());
+        assertFalse(error.candidates().contains("secret"));
+        assertEquals("Unknown name 'secret'.", error.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"lib/secrets", "lib/absent", "service", "order"})
+    void rejectsImportingAnotherResourcesHelper(String file) {
+        for (String name : List.of("secret", "absent", "label")) {
+            String path = "\"resources/orders/" + file + "\"";
+            var error = rejects("JGL205", REPORT, 1, path, ORDER, ORDERS, LABELS, LABEL,
+                    SECRETS, "let secret as Text be \"x\"",
+                    REPORT, report("import " + name + " from " + path + "\n", "", "\"a\""));
+            assertEquals("Helpers are private to their resource.", error.getMessage());
+            assertNull(error.importLine());
+            assertEquals(List.of(), error.candidates());
+        }
+    }
+
+    @Test
+    void neverHintsAtAPrivateHelperFromAWrongPath() {
+        var error = rejects("JGL205", REPORT, 1, "\"./lib/secrets\"", ORDER, ORDERS,
+                SECRETS, "let secret as Text be \"x\"",
+                REPORT, report("import secret from \"./lib/secrets\"\n", "", "\"a\""));
+        assertNull(error.importLine());
+        assertFalse(error.getMessage().contains("orders"));
+    }
+
+    @Test
+    void rejectsMissingFilesAndNames() {
+        var file = rejects("JGL205", REPORT, 1, "\"./lib/absent\"", LABELS, LABEL,
+                REPORT, report("import other from \"./lib/absent\"\n", "", "\"a\""));
+        assertNull(file.importLine());
+        var name = rejects("JGL205", REPORT, 1, "other", LABELS, LABEL,
+                REPORT, report("import other from \"./lib/labels\"\n", "", "\"a\""));
+        assertTrue(name.getMessage().contains(LABELS));
+        assertNull(name.importLine());
+    }
+
+    @Test
+    void givesTheCorrectLineWhenTheNameIsImportableFromAnotherFile() {
+        for (String path : List.of("./lib/absent", "../lib/labels", "resources/reports/lib/labels", "labels")) {
+            var error = rejects("JGL205", REPORT, 1, '"' + path + '"', LABELS, LABEL,
+                    REPORT, report("import label from \"" + path + "\"\n", "", "label(\"a\")"));
+            assertEquals("import label from \"./lib/labels\"", error.importLine());
+            assertTrue(error.getMessage().contains(error.importLine()));
+        }
+        var type = rejects("JGL205", REPORT, 1, "Summary", LABELS, LABEL, SUMMARY, SUMMARY_TYPE,
+                REPORT, report("import Summary from \"./lib/labels\"\n", " returns Summary", "\"a\""));
+        assertEquals("import Summary from \"./types/summary\"", type.importLine());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"./lib/Labels", "./Lib/labels", "resources/Reports/lib/labels"})
+    void correctsLetterCase(String path) {
+        var error = rejects("JGL205", REPORT, 1, '"' + path + '"', LABELS, LABEL,
+                REPORT, report("import label from \"" + path + "\"\n", "", "label(\"a\")"));
+        assertTrue(error.getMessage().contains("\"./lib/labels\""), error::getMessage);
+    }
+
+    @Test
+    void rejectsImportingAnImportedName() {
+        var error = rejects("JGL205", REPORT, 1, "label", LABELS, LABEL,
+                SERVICE, IMPORT_LABEL + "let greeting as Text be label(\"a\")",
+                REPORT, report("import label from \"./service\"\n", "", "label(\"a\")"));
+        assertTrue(error.getMessage().contains(LABELS), error::getMessage);
+        assertEquals("import label from \"./lib/labels\"", error.importLine());
+    }
+
+    @Test
+    void rejectsImportingAResource() {
+        var error = rejects("JGL205", LABELS, 1, "Report",
+                LABELS, "import Report from \"resources/reports/report\"\n" + LABEL,
+                REPORT, report("", "", "\"a\""));
+        assertNull(error.importLine());
+    }
+
+    @Test
+    void rejectsDuplicateImportsAndLocalCollisions() {
+        var duplicate = rejects("JGL110", REPORT, 2, "label", LABELS, LABEL,
+                REPORT, report(IMPORT_LABEL + IMPORT_LABEL, "", "label(\"a\")"));
+        assertTrue(duplicate.getMessage().contains(REPORT + ":1:8"), duplicate::getMessage);
+        var collision = rejects("JGL110", SERVICE, 1, "Summary", SUMMARY, SUMMARY_TYPE,
+                SERVICE, "import Summary from \"./types/summary\"\nlet Summary as Text be \"a\"",
+                REPORT, report("", "", "\"a\""));
+        assertTrue(collision.getMessage().contains(SERVICE + ":2:5"), collision::getMessage);
+    }
+
+    @Test
+    void allowsATypeNamedLikeItsResource() {
+        var program = check("types/report.jgl", "type Report\n    has label as Text",
+                REPORT, report("import Report from \"types/report\"\n", " returns Report", "\"a\""));
+        assertEquals(200, program.get("/api/reports").status());
+    }
+
+    @Test
+    void rejectsImportsAfterADeclarationOrInsideAResource() {
+        String message = "Put imports before the first declaration.";
+        assertEquals(message, rejects("JGL001", SERVICE, 2, "import", LABELS, LABEL,
+                SERVICE, "let a as Text be \"a\"\n" + IMPORT_LABEL).getMessage());
+        assertEquals(message, rejects("JGL001", REPORT, 2, "import", LABELS, LABEL,
+                REPORT, "resource Report\n    " + IMPORT_LABEL).getMessage());
+        assertEquals(message, rejects("JGL001", REPORT, 5, "import", LABELS, LABEL,
+                REPORT, report("", "", "\"a\"") + IMPORT_LABEL).getMessage());
+        assertEquals(message, rejects("JGL001", SERVICE, 4, "import", LABELS, LABEL, SERVICE, """
+                import java "java.lang.String.valueOf" as text
+                    accepts value as Integer
+                    returns Text
+                import label from "./lib/labels"
+                """).getMessage());
+    }
+
+    @Test
+    void rejectsImportsInTypeFiles() {
+        for (String source : List.of(IMPORT_LABEL + SUMMARY_TYPE, SUMMARY_TYPE + IMPORT_LABEL)) {
+            int line = source.startsWith("import") ? 1 : 3;
+            assertEquals("Type files cannot import names.",
+                    rejects("JGL001", SUMMARY, line, "import", SUMMARY, source).getMessage());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"import label\n", "import label from\n", "import label from ./lib/labels\n",
+            "import label, other from \"./lib/labels\"\n", "import label from \"./lib/labels\" as other\n",
+            "import from \"./lib/labels\"\n"})
+    void rejectsOtherImportSyntax(String line) {
+        var error = assertThrows(SourceError.class, () -> check(LABELS, LABEL, REPORT, report(line, "", "\"a\"")));
+        assertEquals("JGL001", error.diagnostic().code());
+        assertEquals(1, error.diagnostic().line());
+    }
+
+    @Test
+    void allowsFilesToImportFromEachOther() {
+        var program = check(
+                LABELS, "import prefix from \"resources/reports/service\"\n" + LABEL.replace("\"Report for \"", "prefix"),
+                SERVICE, IMPORT_LABEL + "let prefix as Text be \"> \"\nlet greeting as Text be label(\"Ada\")",
+                REPORT, report("import greeting from \"./service\"\n", "", "greeting"));
+        assertEquals(Map.of("label", "> Ada"), program.get("/api/reports").body());
+    }
+
+    @Test
+    void stillRejectsCircularValues() {
+        rejects("JGL111", SERVICE, 2, "second",
+                LABELS, "import first from \"resources/reports/service\"\nlet second as Text be first",
+                SERVICE, "import second from \"./lib/labels\"\nlet first as Text be second",
+                REPORT, report("", "", "\"a\""));
+    }
+
+    @Test
+    void letsLocalsShadowImports() {
+        var program = check(LABELS, LABEL, REPORT, report(IMPORT_LABEL, "", "label")
+                .replace("        return", "        let label as Text be \"local\"\n        return"));
+        assertEquals(Map.of("label", "local"), program.get("/api/reports").body());
+    }
+
+    @Test
+    void rejectsImportsInStandaloneSource() {
+        String helpers = IMPORT_LABEL + "endpoint GET \"/\"\n    allow public\n    return {} with 200";
+        for (String source : List.of(report(IMPORT_LABEL, "", "\"a\""), helpers)) {
+            for (String file : new String[]{null, "/tmp/draft.jgl", "file:///tmp/draft.jgl", "draft.jgl"}) {
+                var error = assertThrows(SourceError.class, () -> {
+                    if (file == null) Program.parse(source);
+                    else Program.parseFiles(Map.of(file, source));
+                });
+                assertEquals("JGL205", error.diagnostic().code());
+                assertEquals(file, error.file());
+                assertEquals(1, error.diagnostic().line());
+                assertEquals(19, error.diagnostic().column());
+                assertEquals("\"./lib/labels\"".length(), error.diagnostic().length());
+                assertNull(error.importLine());
+            }
+        }
+    }
+
+    @Test
+    void appliesTheSameRulesToNamedSources() {
+        String endpoint = "endpoint GET \"/\"\n    allow public\n    return {\"value\": suffix} with 200";
+        var sources = new LinkedHashMap<>(Map.of("a.jgl", endpoint, "lib/b.jgl", "let suffix as Text be \"!\""));
+        var error = assertThrows(SourceError.class, () -> Program.parseFiles(sources));
+        assertEquals("JGL108", error.diagnostic().code());
+        assertEquals("import suffix from \"./lib/b\"", error.importLine());
+        sources.put("a.jgl", error.importLine() + "\n" + endpoint);
+        assertEquals(Map.of("value", "!"), Program.parseFiles(sources).get("/api").body());
+    }
+}

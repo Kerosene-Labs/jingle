@@ -8,12 +8,21 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 
 /** One resource's declaration pass, followed by dependency-ordered checking and linking. */
 final class Symbols {
     private record Declaration(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {}
 
+    private record RequestedImport(Import statement, String path) {}
+    /** The imported name at its import line and at its declaration. */
+    private record LinkedImport(Token name, Token declaration) {}
+
+    private final List<RequestedImport> requests = new ArrayList<>();
+    /** Linked imports by importing file, then by name. */
+    private final Map<String, Map<String, LinkedImport>> imports = new LinkedHashMap<>();
     private final Map<String, Token> names = new LinkedHashMap<>();
     private final Map<String, Declaration> declarations = new LinkedHashMap<>();
     private final Map<String, Definition> resolved = new LinkedHashMap<>();
@@ -32,10 +41,66 @@ final class Symbols {
 
     private void register(Token name) {
         var previous = names.putIfAbsent(name.text(), name);
-        if (previous != null) {
-            throw new SourceError(name, "JGL110", "Name '" + name.text()
-                    + "' was already declared at " + previous.location() + ".");
+        if (previous != null) throw alreadyDeclared(name, previous);
+    }
+
+    private static SourceError alreadyDeclared(Token name, Token previous) {
+        return new SourceError(name, "JGL110", "Name '" + name.text()
+                + "' was already declared at " + previous.location() + ".");
+    }
+
+    void requestImport(Import statement, String path) {
+        requests.add(new RequestedImport(statement, path));
+    }
+
+    /** Link every import against the loaded files. Standalone source has none to import from. */
+    void linkImports(Set<String> files, Map<String, Shape> shapes) {
+        imports.clear();
+        for (var request : requests) {
+            Token name = request.statement().name();
+            Token declaration = declarationOf(request, files, shapes);
+            Token local = names.get(name.text());
+            if (local != null && local.file().equals(name.file())) throw alreadyDeclared(name, local);
+            var previous = imports.computeIfAbsent(name.file(), file -> new LinkedHashMap<>())
+                    .putIfAbsent(name.text(), new LinkedImport(name, declaration));
+            if (previous != null) throw alreadyDeclared(name, previous.name());
         }
+    }
+
+    private Token declarationOf(RequestedImport request, Set<String> files, Map<String, Shape> shapes) {
+        Token name = request.statement().name();
+        Token path = request.statement().path();
+        if (files.isEmpty()) {
+            throw new SourceError(path, "JGL205", "Imports need a project. This source was checked on its own.");
+        }
+        Token helper = names.get(name.text());
+        Token type = shapes.containsKey(name.text()) ? shapes.get(name.text()).name() : null;
+        Token importable = importable(helper, name.file()) ? helper : importable(type, name.file()) ? type : null;
+        String target;
+        try {
+            target = ImportPath.resolve(path, request.path(), name.file());
+        } catch (SourceError invalid) {
+            throw wrongImport(path, invalid.getMessage(), importable);
+        }
+        // Answer from the path alone, so the error never says whether a private file or name exists.
+        if (ImportPath.isPrivate(name.file(), target)) {
+            throw new SourceError(path, "JGL205", "Helpers are private to their resource.");
+        }
+        if (!files.contains(target)) throw wrongImport(path, "There is no " + target + " in this project.", importable);
+        if (helper != null && helper.file().equals(target)) return helper;
+        if (type != null && type.file().equals(target)) return type;
+        throw wrongImport(name, "No type or helper named '" + name.text() + "' is declared in " + target + ".", importable);
+    }
+
+    private static boolean importable(Token declaration, String file) {
+        return declaration != null && !declaration.file().equals(file) && !ImportPath.isPrivate(file, declaration.file());
+    }
+
+    private static SourceError wrongImport(Token token, String problem, Token importable) {
+        if (importable == null) return new SourceError(token, "JGL205", problem);
+        String line = ImportPath.line(token.file(), importable);
+        return SourceError.wrongImport(token, problem + " '" + importable.text() + "' is declared in "
+                + importable.file() + ". Use '" + line + "'.", line);
     }
 
     void checkAll() {
@@ -60,20 +125,44 @@ final class Symbols {
         return new Scope(resource, web, end, List.copyOf(resolved.values()), List.copyOf(endpoints));
     }
 
-    Set<String> visible(Set<String> locals) {
-        var visible = new java.util.TreeSet<>(locals);
-        visible.addAll(names.keySet());
+    /** Locals, then the helpers this file declares or imports. */
+    Set<String> visible(Set<String> locals, String file) {
+        var visible = new TreeSet<>(locals);
+        for (var name : names.values()) if (isVisible(name, file)) visible.add(name.text());
         return visible;
+    }
+
+    Set<String> visibleTypes(Map<String, Shape> shapes, String file) {
+        var visible = new TreeSet<String>();
+        for (var shape : shapes.values()) if (isVisible(shape.name(), file)) visible.add(shape.name().text());
+        return visible;
+    }
+
+    private boolean isVisible(Token declaration, String file) {
+        if (Objects.equals(declaration.file(), file)) return true;
+        var linked = imports.getOrDefault(file, Map.of()).get(declaration.text());
+        return linked != null && linked.declaration().equals(declaration);
+    }
+
+    Shape responseType(Token reference, Map<String, Shape> shapes) {
+        String file = reference.file();
+        var shape = shapes.get(reference.text());
+        if (shape != null && isVisible(shape.name(), file)) return shape;
+        throw SourceError.unknownType(reference, visibleTypes(shapes, file),
+                shape == null ? null : ImportPath.line(file, shape.name()));
     }
 
     Definition resolve(Token reference, Set<String> locals) {
         String name = reference.text();
+        String file = reference.file();
+        var declared = names.get(name);
+        if (declared == null || !isVisible(declared, file)) {
+            throw SourceError.unknown(reference, visible(locals, file),
+                    importable(declared, file) ? ImportPath.line(file, declared) : null);
+        }
         var known = resolved.get(name);
         if (known != null) return known;
         var declaration = declarations.get(name);
-        if (declaration == null) {
-            throw SourceError.unknown(reference, visible(locals));
-        }
         if (!resolving.add(name)) {
             throw new SourceError(reference, "JGL111", "Circular reference to '" + name
                     + "' declared at " + declaration.name().location() + ".");

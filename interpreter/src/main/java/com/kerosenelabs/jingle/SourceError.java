@@ -20,11 +20,30 @@ public final class SourceError extends IllegalArgumentException {
     private final String file;
     private final String token;
     private final List<String> candidates;
+    private final String importLine;
     private final List<SourceError> failures;
     private final SemanticModel linkedModel;
 
     static SourceError unknown(Lexer.Token token, Set<String> visible) {
-        return new SourceError(token, "JGL108", "Unknown name '" + token.text() + "'.", List.copyOf(visible));
+        return unknown(token, visible, null);
+    }
+
+    static SourceError unknown(Lexer.Token token, Set<String> visible, String importLine) {
+        return missing(token, "JGL108", "Unknown name '" + token.text() + "'.", visible, importLine);
+    }
+
+    static SourceError unknownType(Lexer.Token token, Set<String> visible, String importLine) {
+        return missing(token, "JGL203", "Unknown response type '" + token.text() + "'.", visible, importLine);
+    }
+
+    private static SourceError missing(Lexer.Token token, String code, String message, Set<String> visible, String importLine) {
+        return new SourceError(token, code, importLine == null ? message : message + " Add '" + importLine + "'.",
+                List.copyOf(visible), null, importLine);
+    }
+
+    /** The name can be imported, but not as written. */
+    static SourceError wrongImport(Lexer.Token token, String message, String importLine) {
+        return new SourceError(token, "JGL205", message, List.of(), null, importLine);
     }
 
     public static SourceError layout(String file, String message) {
@@ -36,15 +55,17 @@ public final class SourceError extends IllegalArgumentException {
     }
 
     SourceError(Lexer.Token token, String code, String message, List<String> candidates) {
-        this(token, code, message, candidates, null);
+        this(token, code, message, candidates, null, null);
     }
 
     SourceError(Lexer.Token token, String message, FieldMismatch field) {
-        this(token, "JGL204", message, List.of(), field);
+        this(token, "JGL204", message, List.of(), field, null);
     }
 
-    private SourceError(Lexer.Token token, String code, String message, List<String> candidates, FieldMismatch field) {
+    private SourceError(Lexer.Token token, String code, String message, List<String> candidates, FieldMismatch field,
+                        String importLine) {
         super(message);
+        this.importLine = importLine;
         this.field = field;
         this.call = null;
         this.failures = List.of();
@@ -62,6 +83,7 @@ public final class SourceError extends IllegalArgumentException {
         this.call = call;
         diagnostic = primary.diagnostic;
         field = primary.field;
+        importLine = primary.importLine;
         file = primary.file;
         token = primary.token;
         candidates = primary.candidates;
@@ -102,6 +124,9 @@ public final class SourceError extends IllegalArgumentException {
 
     /** Visible names at an unresolved reference. Never include sibling scopes. */
     public List<String> candidates() { return candidates; }
+
+    /** The complete import line that makes this name available, or null when there is none. */
+    public String importLine() { return importLine; }
 
     public Diagnostic diagnostic() {
         return diagnostic;

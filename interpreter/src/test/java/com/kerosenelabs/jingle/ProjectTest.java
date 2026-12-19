@@ -20,9 +20,10 @@ class ProjectTest {
     @Test
     void resolvesLaterDefinitionsAcrossFilesAndIsolatesCalls() {
         var program = Program.parseFiles(Map.of(
-                "a.jgl", ROUTE,
-                "b.jgl", "let suffix as Text be ending()",
+                "a.jgl", "import decorate from \"./c\"\nimport suffix from \"./b\"\n" + ROUTE,
+                "b.jgl", "import ending from \"./d\"\nlet suffix as Text be ending()",
                 "c.jgl", """
+                        import welcome from "./d"
                         function decorate returns Text
                             accepts first as Text
                             accepts second as Text
@@ -73,16 +74,18 @@ class ProjectTest {
         assertEquals("JGL110", duplicate.diagnostic().code());
         assertTrue(duplicate.getMessage().contains("a.jgl:1:5"));
         var cycle = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "a.jgl", "let value as Text be loop()", "b.jgl", "function loop returns Text\n    return value")));
+                "a.jgl", "import loop from \"./b\"\nlet value as Text be loop()",
+                "b.jgl", "import value from \"./a\"\nfunction loop returns Text\n    return value")));
         assertEquals("b.jgl", cycle.file());
         assertEquals("JGL111", cycle.diagnostic().code());
-        assertEquals(2, cycle.diagnostic().line());
+        assertEquals(3, cycle.diagnostic().line());
     }
 
     @Test
     void reportsTheOriginalFileAndLineOfACalledHelper() {
         var error = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "a.jgl", "let s as Text be label()", "z.jgl", "# helper\r\nfunction label returns Text\r\n    return missing")));
+                "a.jgl", "import label from \"./z\"\nlet s as Text be label()",
+                "z.jgl", "# helper\r\nfunction label returns Text\r\n    return missing")));
         assertEquals("z.jgl", error.file());
         assertEquals("JGL108", error.diagnostic().code());
         assertEquals(3, error.diagnostic().line());
@@ -93,7 +96,7 @@ class ProjectTest {
     @ValueSource(strings = {"join()", "join(true)", "join(1, 2)", "join", "join(join(42))"})
     void rejectsWrongArgumentTypesOrArity(String expression) {
         var problem = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "route.jgl", ROUTE.replace("decorate(who, suffix)", expression),
+                "route.jgl", "import join from \"./fn\"\n" + ROUTE.replace("decorate(who, suffix)", expression),
                 "fn.jgl", "function join returns Text\n    accepts count as Integer\n    return \"ok\"")));
         assertEquals("route.jgl", problem.file());
         assertEquals(switch (expression) {

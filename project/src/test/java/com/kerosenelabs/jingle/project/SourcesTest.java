@@ -45,7 +45,8 @@ class SourcesTest {
         String text = Files.readString(original);
         String route = "resources/customers/customer.jgl";
         String helper = "resources/customers/lib/new/helper.jgl";
-        var buffers = Map.of(route, text.replace("{}", "{\"name\": label}"), helper, "let label as Text be \"new\"");
+        var buffers = Map.of(route, "import label from \"./lib/new/helper\"\n\n"
+                + text.replace("{}", "{\"name\": label}"), helper, "let label as Text be \"new\"");
         var snapshot = Sources.loadProject(project, buffers);
         assertEquals(Map.of("name", "new"), snapshot.program().get("/api/customers").body());
         assertEquals(buffers, snapshot.texts());
@@ -62,6 +63,50 @@ class SourcesTest {
         assertThrows(SourceError.class, () -> Sources.loadProject(project, buffers));
         assertTrue(Sources.projectRoot(project, project.resolve(helper)).isEmpty());
         assertTrue(Sources.projectRoot(project, other.resolve("file.jgl")).isEmpty());
+    }
+
+    @Test
+    void importsUnsavedHelpersFromBuffers() throws Exception {
+        Path original = Sources.addResource(project, "Customer");
+        String imported = "import label from \"./lib/labels\"\n\n"
+                + Files.readString(original).replace("{}", "{\"name\": label}");
+        Files.writeString(original, imported);
+        var missing = fails("JGL205");
+        assertEquals("resources/customers/customer.jgl", missing.file());
+        String helper = "resources/customers/lib/labels.jgl";
+        var snapshot = Sources.loadProject(project, Map.of(helper, "let label as Text be \"unsaved\""));
+        assertEquals(Map.of("name", "unsaved"), snapshot.program().get("/api/customers").body());
+        write(helper, "let label as Text be \"saved\"");
+        // A buffer that drops the declaration wins over the saved file.
+        var dropped = assertThrows(SourceError.class,
+                () -> Sources.loadProject(project, Map.of(helper, "let other as Text be \"unsaved\"")));
+        assertEquals("JGL205", dropped.diagnostic().code());
+        assertEquals(Map.of("name", "saved"), Sources.load(project).get("/api/customers").body());
+    }
+
+    @Test
+    void neverImportsThroughASymlink(@TempDir Path other) throws Exception {
+        Path original = Sources.addResource(project, "Customer");
+        Files.writeString(original, "import label from \"./lib/labels\"\n\n"
+                + Files.readString(original).replace("{}", "{\"name\": label}"));
+        Path target = Files.writeString(other.resolve("labels.jgl"), "let label as Text be \"outside\"");
+        String helper = "resources/customers/lib/labels.jgl";
+        Path link = project.resolve(helper);
+        Files.createDirectories(link.getParent());
+        Files.createSymbolicLink(link, target);
+        assertEquals(helper, fails("JGL202").file());
+        var buffered = assertThrows(SourceError.class,
+                () -> Sources.loadProject(project, Map.of(helper, "let label as Text be \"unsaved\"")));
+        assertEquals("JGL202", buffered.diagnostic().code());
+    }
+
+    @Test
+    void rejectsImportsInAFileOutsideAProject() throws Exception {
+        Path alone = write("drafts/draft.jgl", "import label from \"./labels\"\nendpoint GET \"/\"\n"
+                + "    allow public\n    return {\"label\": label} with 200");
+        write("drafts/labels.jgl", "let label as Text be \"never read\"");
+        var error = assertThrows(SourceError.class, () -> Sources.check(alone));
+        assertEquals("JGL205", error.diagnostic().code());
     }
 
     @ParameterizedTest
@@ -94,10 +139,16 @@ class SourcesTest {
                         allow public
                         return {"label": label} with 200
                 """;
-        write("resources/reports/report.jgl", "resource Report\n" + endpoint);
-        write("resources/accounts/account.jgl", "resource Account\n" + endpoint);
+        write("resources/reports/report.jgl", """
+                import Summary from "./types/summary"
+                import label from "./service"
+                resource Report
+                """ + endpoint);
+        String account = "import Summary from \"resources/reports/types/summary\"\nresource Account\n" + endpoint;
+        write("resources/accounts/account.jgl", account);
         assertEquals("resources/accounts/account.jgl", fails("JGL108").file());
         write("resources/accounts/lib/labels.jgl", "let label as Text be \"account\"");
+        write("resources/accounts/account.jgl", "import label from \"./lib/labels\"\n" + account);
         var program = Sources.load(project);
         assertEquals(Map.of("label", "account"), program.get("/api/accounts").body());
         assertEquals(Map.of("label", "local"), program.get("/api/reports").body());
@@ -110,6 +161,7 @@ class SourcesTest {
         String type = "type Status\n    has ready as Boolean\n";
         write("types/status.jgl", type + type);
         write("resources/health/health.jgl", """
+                import Status from "types/status"
                 resource Health
                     endpoint GET "/" returns Status
                         allow public
@@ -120,7 +172,7 @@ class SourcesTest {
                 """);
         assertEquals(3, fails("JGL203").diagnostic().line());
         write("types/status.jgl", type);
-        assertEquals(7, fails("JGL204").diagnostic().line());
+        assertEquals(8, fails("JGL204").diagnostic().line());
     }
 
     @Test

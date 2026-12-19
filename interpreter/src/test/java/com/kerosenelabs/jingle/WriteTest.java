@@ -50,6 +50,7 @@ class WriteTest {
         var checker = new ResourceChecker();
         checker.type("Result.jgl", "type Result\n    has saved as Boolean\n");
         String source = """
+                import Result from "Result"
                 resource Item
                     endpoint POST "/" returns Result
                         allow public

@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /** A checked Jingle program. All evaluation state belongs to a single request. */
@@ -69,7 +70,7 @@ public final class Program {
     private static Program single(String name, String source) {
         var symbols = new Symbols();
         var parser = new Parser(name, source, symbols);
-        return parser.startsResource() ? new ResourceChecker().single(name, source) : link(List.of(parser), symbols);
+        return parser.startsResource() ? new ResourceChecker().single(name, source) : link(List.of(parser), symbols, Set.of());
     }
 
     /** Check a set of named sources as one program, in stable file name order. */
@@ -82,12 +83,13 @@ public final class Program {
         var symbols = new Symbols();
         var files = new ArrayList<Parser>();
         new TreeMap<>(sources).forEach((name, source) -> files.add(new Parser(name, source, symbols)));
-        return link(files, symbols);
+        return link(files, symbols, sources.keySet());
     }
 
-    private static Program link(List<Parser> files, Symbols symbols) {
+    private static Program link(List<Parser> files, Symbols symbols, Set<String> importable) {
         var pending = new ArrayList<Parser>();
-        for (Parser file : files) file.declarations(pending);
+        for (Parser file : files) file.source(pending);
+        symbols.linkImports(importable, Map.of());
         symbols.checkAll();
         if (pending.isEmpty()) {
             throw new SourceError(files.getFirst().current(), "JGL001", "Declare at least one endpoint.");

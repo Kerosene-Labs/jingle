@@ -1,3 +1,6 @@
+import label from "./lib/labels"
+import Summary from "./types/summary"
+
 web resource Report
     endpoint GET "/{name}" returns Summary
         allow public

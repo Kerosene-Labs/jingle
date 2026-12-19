@@ -60,13 +60,21 @@ class JavaBindingTest {
         String text = example();
         String library = text.substring(0, text.indexOf("endpoint"));
         String route = text.substring(text.indexOf("endpoint"));
-        assertEquals(13L, Program.parseFiles(Map.of("a.jgl", route, "z.jgl", library))
+        assertEquals(13L, Program.parseFiles(Map.of("a.jgl", """
+                        import parseInteger from "./z"
+                        import maximum from "./z"
+                        """ + route, "z.jgl", library))
                 .get("/api/numbers/13").body().get("value"));
         var checker = new ResourceChecker();
         checker.type("types/value.jgl", "type Value\n    has value as Integer");
         var scope = checker.newScope();
         scope.helper("lib/number.jgl", library);
-        scope.definition("report.jgl", "resource Report\n" + route.indent(4).replace("{raw}\"", "{raw}\" returns Value")
+        scope.definition("report.jgl", """
+                import Value from "./types/value"
+                import parseInteger from "./lib/number"
+                import maximum from "./lib/number"
+                resource Report
+                """ + route.indent(4).replace("{raw}\"", "{raw}\" returns Value")
                 .replace("with 400", "with 200"));
         var error = assertThrows(SourceError.class, checker::check);
         assertEquals("JGL204", error.diagnostic().code());

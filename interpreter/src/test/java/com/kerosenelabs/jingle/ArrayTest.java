@@ -156,7 +156,7 @@ class ArrayTest {
     void enforcesListContractsOnResourceResponsesAndKeepsRequestInputsScalar() {
         var checker = new ResourceChecker();
         checker.type("types/page.jgl", "type Page\n    has items as List of Integer");
-        String resource = "resource Report\n    endpoint GET \"/\" returns Page\n        allow public\n"
+        String resource = "import Page from \"./types/page\"\nresource Report\n    endpoint GET \"/\" returns Page\n        allow public\n"
                 + "        return {\"items\": [1, 2] as List of Integer} with 200";
         checker.newScope().definition("report.jgl", resource);
         assertEquals("List of Integer", Inspection.of(checker.check()).types().getFirst().fields().get("items"));

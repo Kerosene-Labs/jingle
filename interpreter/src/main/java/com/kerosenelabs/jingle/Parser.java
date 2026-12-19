@@ -18,6 +18,7 @@ import java.util.Set;
 /** Check scopes and types while building a source-bearing tree for declarations and endpoints. */
 final class Parser {
     private static final JsonFactory JSON = new JsonFactory();
+    private static final String LATE_IMPORT = "Put imports before the first declaration.";
     private final List<Token> tokens;
     private final Symbols symbols;
     private final ClassLoader libraries;
@@ -47,6 +48,7 @@ final class Parser {
 
     Shape shape() {
         blankLines();
+        rejectImport("Type files cannot import names.");
         expect("type");
         Token name = newName(Map.of());
         if (!name.text().matches("[A-Z][A-Za-z0-9]*")) throw new SourceError(name, "JGL203", "Use a PascalCase type name.");
@@ -61,17 +63,43 @@ final class Parser {
         }
         if (fields.isEmpty()) throw syntax("Declare at least one field with 'has'.");
         close();
+        rejectImport("Type files cannot import names.");
         if (!at(Kind.EOF)) throw new SourceError(current(), "JGL203", "Declare exactly one type per file.");
         return new Shape(name, java.util.Collections.unmodifiableMap(fields), previousLineEnd());
     }
 
+    /** Look past the imports without reading them. */
     boolean startsResource() {
+        var ahead = new Parser(this);
+        ahead.blankLines();
+        while (ahead.atImport()) ahead.skipLine();
+        String first = ahead.current().text();
+        return first.equals("resource") || first.equals("web");
+    }
+
+    /** An import from another Jingle file. A Java import is a declaration. */
+    private boolean atImport() {
+        return current().text().equals("import") && !tokens.get(position + 1).text().equals("java");
+    }
+
+    private void rejectImport(String message) {
+        if (atImport()) throw syntax(message);
+    }
+
+    private void imports() {
         blankLines();
-        return current().text().equals("resource") || current().text().equals("web");
+        while (atImport()) {
+            expect("import");
+            Token name = newName(Map.of());
+            expect("from");
+            Token path = current();
+            symbols.requestImport(new Import(name, path), string());
+            endLine();
+        }
     }
 
     Token resource(List<Parser> endpoints) {
-        blankLines();
+        imports();
         web = take("web");
         expect("resource");
         Token name = current();
@@ -84,6 +112,7 @@ final class Parser {
         declarations(endpoints);
         if (start == endpoints.size()) throw syntax("Declare an endpoint in the resource definition.");
         close();
+        rejectImport(LATE_IMPORT);
         if (!at(Kind.EOF)) throw syntax("Expected one resource per definition.");
         return name;
     }
@@ -100,14 +129,19 @@ final class Parser {
 
     void helpers() {
         var endpoints = new ArrayList<Parser>();
-        declarations(endpoints);
+        source(endpoints);
         if (!endpoints.isEmpty()) throw new SourceError(endpoints.getFirst().current(), "JGL202",
                 "Declare endpoints in the resource definition.");
     }
 
+    /** A complete file of imports and declarations, without a resource around them. */
+    void source(List<Parser> endpoints) {
+        imports();
+        declarations(endpoints);
+    }
+
     // Save a cursor at each initializer or function body. Resolve it after all files are indexed.
-    void declarations(List<Parser> endpoints) {
-        blankLines();
+    private void declarations(List<Parser> endpoints) {
         while (!at(Kind.EOF) && !at(Kind.DEDENT)) {
             if (take("endpoint")) {
                 endpoints.add(new Parser(this));
@@ -116,6 +150,7 @@ final class Parser {
                 skipBody();
                 continue;
             }
+            rejectImport(LATE_IMPORT);
             if (take("import")) {
                 javaImport();
                 continue;
@@ -266,11 +301,9 @@ final class Parser {
         Shape responseType = null;
         if (take("returns")) {
             if (!at(Kind.NAME)) throw new SourceError(current(), "JGL001", "Expected a response type.",
-                    List.copyOf(shapes.keySet()));
+                    List.copyOf(symbols.visibleTypes(shapes, current().file())));
             returns = newName(Map.of());
-            responseType = shapes.get(returns.text());
-            if (responseType == null) throw new SourceError(returns, "JGL203",
-                    "Unknown response type '" + returns.text() + "'.", List.copyOf(shapes.keySet()));
+            responseType = symbols.responseType(returns, shapes);
         }
         for (var earlier : routes.entrySet()) {
             if (route.overlaps(earlier.getKey())) {
@@ -642,7 +675,7 @@ final class Parser {
                 yield call(token, definition, scope);
             }
             default -> throw new SourceError(current(), "JGL001", "Expected a value or a declared name.",
-                    List.copyOf(symbols.visible(scope.keySet())));
+                    List.copyOf(symbols.visible(scope.keySet(), token.file())));
         };
     }
 

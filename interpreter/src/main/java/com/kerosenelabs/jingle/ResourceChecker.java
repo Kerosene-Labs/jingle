@@ -3,14 +3,18 @@ package com.kerosenelabs.jingle;
 import com.kerosenelabs.jingle.Lexer.Token;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Collect named source text in discovery order, then resolve endpoints against all exposed types. */
 public final class ResourceChecker {
     private final Map<String, Ast.Shape> shapes = new LinkedHashMap<>();
     private final List<Scope> scopes = new ArrayList<>();
+    /** Every loaded project file. An import can only name one of these. */
+    private final Set<String> files = new HashSet<>();
 
     private final ClassLoader libraries;
 
@@ -23,6 +27,7 @@ public final class ResourceChecker {
     }
 
     public void type(String file, String source) {
+        files.add(file);
         var shape = new Parser(file, source, new Symbols()).shape();
         var previous = shapes.putIfAbsent(shape.name().text(), shape);
         if (previous != null) throw new SourceError(shape.name(), "JGL203",
@@ -49,10 +54,12 @@ public final class ResourceChecker {
         private Scope() {}
 
         public void helper(String file, String source) {
+            files.add(file);
             new Parser(file, source, symbols, libraries).helpers();
         }
 
         public void definition(String file, String source) {
+            files.add(file);
             definition(file, source, true);
         }
 
@@ -65,18 +72,22 @@ public final class ResourceChecker {
             if (named && !file.endsWith("/" + expected) && !file.equals(expected)) {
                 throw new SourceError(resource, "JGL202", "Expected definition file " + expected + ".");
             }
-            symbols.checkAll();
             scopes.add(this);
         }
     }
 
     public void reserved(String file, String source) {
+        files.add(file);
         new Parser(file, source, new Symbols()).requireEmpty();
     }
 
     public Program check() {
         if (scopes.isEmpty()) {
             throw SourceError.layout("resources", "Create a resource directory with a singular definition file.");
+        }
+        for (var scope : scopes) {
+            scope.symbols.linkImports(files, shapes);
+            scope.symbols.checkAll();
         }
         var routes = new LinkedHashMap<Route, Token>();
         var failures = new ArrayList<SourceError>();
