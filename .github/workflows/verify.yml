@@ -32,7 +32,7 @@ jobs:
         run: |
           ./mvnw -B -ntp clean verify
           ./jingle check docs/examples/greeting.jgl
-          ./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'
+          ./jingle eval docs/examples/greeting.jgl '/api/hello/Ada?visits=2'
 
   zed:
     runs-on: ubuntu-latest

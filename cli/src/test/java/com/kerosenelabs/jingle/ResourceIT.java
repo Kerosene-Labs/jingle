@@ -58,8 +58,9 @@ class ResourceIT {
         assertEquals(2, add("Person"));
         assertTrue(Files.readString(file).contains("# keep"));
         var program = Sources.load(project);
-        assertEquals(200, program.get("/people").status());
-        assertEquals(200, program.get("/order_items").status());
+        assertEquals(200, program.get("/api/people").status());
+        assertEquals(200, program.get("/api/order_items").status());
+        assertEquals(404, program.get("/api").status());
         assertEquals(404, program.get("/").status());
     }
 

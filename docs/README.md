@@ -3,10 +3,11 @@
 ## Write and review a service
 
 1. [Run your first endpoint](getting-started.md) in a terminal and over HTTPS.
-2. [Build a multi-file service](getting-started.md#work-with-multiple-files) or read the [four-line health check](examples/health.jgl) and [greeting service](examples/greeting.jgl).
-3. [Organize resources and expose types](resources.md) or [connect an MCP client](resources.md#connect-an-agent-over-mcp).
-4. [Enable language tools in Zed](zed.md) with `jingle lsp`.
-5. Look up [grammar, request rules, diagnostics and exit codes](reference.md).
+2. [Explore your API in the browser](ui.md) with the built-in `/web` UI.
+3. [Build a multi-file service](getting-started.md#work-with-multiple-files) or read the [four-line health check](examples/health.jgl) and [greeting service](examples/greeting.jgl).
+4. [Organize resources and expose types](resources.md) or [connect an MCP client](resources.md#connect-an-agent-over-mcp).
+5. [Enable language tools in Zed](zed.md) with `jingle lsp`.
+6. Look up [grammar, request rules, diagnostics and exit codes](reference.md).
 
 [Build an array with a loop](getting-started.md#build-an-array-with-a-loop) and check the [type and iteration rules](reference.md#arrays-and-loops) or [grammar](../spec/v0.ebnf).
 

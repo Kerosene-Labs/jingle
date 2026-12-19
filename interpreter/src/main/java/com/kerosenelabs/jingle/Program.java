@@ -13,6 +13,11 @@ import java.util.TreeMap;
 
 /** A checked Jingle program. All evaluation state belongs to a single request. */
 public final class Program {
+    /** URL prefix where declared JSON API endpoints are mounted at runtime and in inspection output. */
+    public static final String API_PREFIX = "/api";
+    /** URL prefix reserved for the built-in web UI. */
+    public static final String WEB_PREFIX = "/web";
+    private static final String API_SEGMENT = "api";
     private static final int MAX_TEXT = 1_048_576;
     private static final int MAX_ITEMS = 10_000;
     private static final class CollectionLimit extends RuntimeException {}
@@ -28,7 +33,8 @@ public final class Program {
 
     /**
      * One evaluated request. The endpoint is its declared template, such as GET /hello/{name}, or null when none matched.
-     * A failure is a response produced by the runtime. Responses returned by Jingle source carry no failure.
+     * Runtime requests are mounted under {@link #API_PREFIX}. A failure is a response produced by the runtime.
+     * Responses returned by Jingle source carry no failure.
      */
     public record Outcome(String endpoint, Failure failure, Response response, List<Method> allowed) {
         public Outcome(String endpoint, Failure failure, Response response) {
@@ -82,12 +88,12 @@ public final class Program {
         return new Program(List.of(scope), Map.of());
     }
 
-    /** Evaluate a GET request target such as /hello/Ada?visits=2 without opening a socket. */
+    /** Evaluate a GET request target such as /api/hello/Ada?visits=2 without opening a socket. */
     public Response get(String target) {
         return evaluate(target).response();
     }
 
-    /** Evaluate a GET and identify what handled it, without exposing the raw target. */
+    /** Evaluate a GET under {@link #API_PREFIX} and identify what handled it, without exposing the raw target. */
     public Outcome evaluate(String target) {
         return evaluate(new Input(Method.GET, target, null, null));
     }
@@ -96,9 +102,13 @@ public final class Program {
         String matched = null;
         try {
             var request = Request.parse(input.target());
+            if (request.segments().isEmpty() || !request.segments().getFirst().equals(API_SEGMENT)) {
+                return failed(null, 404, new Failure("not_found", null));
+            }
+            var routeSegments = request.segments().subList(1, request.segments().size());
             var allowed = java.util.EnumSet.noneOf(Method.class);
             for (Endpoint endpoint : endpoints) {
-                var captures = endpoint.path().match(request.segments());
+                var captures = endpoint.path().match(routeSegments);
                 if (captures == null) continue;
                 if (endpoint.path().method() != input.method()) {
                     allowed.add(endpoint.path().method());

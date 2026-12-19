@@ -14,7 +14,7 @@ See [labels.jgl](examples/catalog/resources/reports/lib/labels.jgl) and [its cal
 
 ## Resource projects
 
-Pass the project directory to `check`, `analyze`, `inspect`, `eval` or `run`. Each directory immediately below `resources/` requires one singular definition with a matching `resource Name … end` declaration and at least one endpoint. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` maps to `/customers/{id}`. All routes require `allow public`. There is no implicit database access or generated CRUD.
+Pass the project directory to `check`, `analyze`, `inspect`, `eval` or `run`. Each directory immediately below `resources/` requires one singular definition with a matching `resource Name … end` declaration and at least one endpoint. Place endpoints inside that declaration. The local path `/` maps to the resource prefix itself. The local path `/{id}` in `resources/customers/customer.jgl` declares `/customers/{id}` and mounts at `/api/customers/{id}` at runtime. All routes require `allow public`. There is no implicit database access or generated CRUD.
 
 - Use PascalCase for resource names, snake_case for the filename stem and pluralize its last word for the directory. For example, `OrderItem` becomes `resources/order_items/order_item.jgl`. The [naming rules](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) handle common suffixes and a small irregular vocabulary, including `people/person.jgl` and `health/health.jgl`. Use `jingle add resource NAME` to apply the same rules automatically.
 - Service, Validation, Policy, Event, Events, Error, Errors, Test and Tests are reserved, even when the corresponding files are absent. The scaffolder also rejects `Text`, `Integer`, `Boolean`, `List` and `GET` before creating any files. Resource roots allow only the definition, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/` and `lib/`. Only comments and blank lines are accepted in reserved supporting files other than `service.jgl`.
@@ -107,7 +107,9 @@ Use `match alias(arguments)` for an import with failure mappings. This is a term
 
 ## Request handling
 
-`eval` takes a request target such as `/hello/Ren%C3%A9e?visits=2`. Use the same target with `run`. The interpreter splits the raw path from the query at the first `?`, separates segments and pairs, then decodes percent-encoded UTF-8 once. A literal `+` stays a plus in a path and becomes a space in a query. Use `%2B` to send a query plus.
+All JSON API endpoints mount under `/api` (`Program.API_PREFIX = "/api"`). Resource and file declarations stay unprefixed in source (for example, `endpoint GET "/hello/{name}"` mounts at `/api/hello/{name}`, and a declared root endpoint `/` mounts at `/api`). Targets outside `/api` return 404 `not_found` on the API evaluator. Malformed targets are still rejected before matching. When running `jingle run`, `/`, `/web` and `/web/...` are served by the built-in [web UI](ui.md).
+
+`eval` takes a request target such as `/api/hello/Ren%C3%A9e?visits=2`. Use the same target with `run`. The interpreter splits the raw path from the query at the first `?`, separates segments and pairs, then decodes percent-encoded UTF-8 once. A literal `+` stays a plus in a path and becomes a space in a query. Use `%2B` to send a query plus.
 
 Request parsing happens before matching. A matched route converts inputs in declaration order, checks for extra query keys and evaluates the body in a new scope. Errors use a JSON `code` and add `field` for missing or invalid declared inputs. Over HTTPS they also carry `requestId`, described under [server log](#server-log). A program's explicit `return` controls its own response body.
 
@@ -161,12 +163,12 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 | `jingle add resource NAME` | Scaffold a resource in the current directory. Reserved names fail before any files are created. |
 | `jingle install [GROUP:ARTIFACT:VERSION]` | Restore [project dependencies](#project-dependencies) or add or replace one direct dependency. |
 | `jingle remove GROUP:ARTIFACT` | Remove a direct dependency and resolve the remaining classpath. |
-| `jingle inspect FILE` | Print the checked resource, response type and route inventory as JSON. |
+| `jingle inspect FILE` | Print the checked resource, response type and mounted `/api` route inventory as JSON. |
 | `jingle mcp [--project DIR]` | Start the [read-only MCP server](resources.md#connect-an-agent-over-mcp) with an absolute `project` argument required on every tool call. Supply `--project DIR` to restrict all calls to that directory and disallow overrides. [Check proposed file contents](resources.md#try-a-field-change-without-writing-files) without saving. Standard output is reserved for the protocol. |
 | `jingle analyze FILE [--at FILE:LINE:COLUMN]` | Print [symbol, reference, call and effect data](analysis.md#how-to-read-a-report) as JSON. Select a declaration or use with `--at` for direct references, outgoing calls and transitive impact. Unknown positions exit 2. |
 | `jingle check FILE [--json]` | Parse, check routes, names, types and control flow. No listener or generated files. |
-| `jingle eval FILE TARGET [--method METHOD] [--body JSON]` | Evaluate one request in memory and print a JSON object with `status` and `body`. The method defaults to GET. `--body` sends the JSON text as `application/json`. |
-| `jingle run FILE [--port N] [--log-format FORMAT]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. Write the [server log](#server-log) to stderr as `text` (default) or `json`. |
+| `jingle eval FILE TARGET [--method METHOD] [--body JSON]` | Evaluate one `/api` request in memory and print a JSON object with `status` and `body`. The method defaults to GET. `--body` sends the JSON text as `application/json`. |
+| `jingle run FILE [--port N] [--log-format FORMAT]` | Check once, then serve HTTPS on `127.0.0.1` until interrupted. Default 8443. Use 0 for an available port. JSON endpoints mount under `/api`, and the built-in [web UI](ui.md) is served at `/web` (and `/`). Write the [server log](#server-log) to stderr as `text` (default) or `json`. |
 | `jingle lsp` | Serve [editor tools](zed.md) on standard input and output. |
 | `jingle --version`, `jingle --help` | Show the packaged version or usage. No arguments also prints usage. |
 
@@ -176,7 +178,7 @@ Exit 0 means the command succeeded, including `eval` when the request returned a
 
 ## Server log
 
-`jingle run` writes one line per event to stderr. Stdout carries only the certificate path and URL. Every response Jingle produces has an `X-Request-Id` header with an ID generated by the server. Runtime errors repeat it as `requestId` in the body. A body returned by your program is never changed. Search the log for the ID to find the request.
+`jingle run` writes one line per event to stderr. Stdout carries only the certificate path, the server URL and the web UI URL. Every response Jingle produces has an `X-Request-Id` header with an ID generated by the server. Runtime errors repeat it as `requestId` in the body. A body returned by your program is never changed. Search the log for the ID to find the request.
 
 ```text
 2026-12-18T15:04:05.123Z WARN  request id=0f3c… method=GET route=/hello/{name} status=400 duration_ms=0.214 code=invalid_input field=visits
@@ -187,7 +189,7 @@ With `--log-format json` each line is an object with `time`, `level`, `event` an
 | Event | Level | Fields |
 | --- | --- | --- |
 | `server_started` | INFO | `address` |
-| `request` | INFO, WARN for 4xx, ERROR for 5xx | `id`, `method`, `status`, `duration_ms`. `route` is the declared template, absent when nothing matched. `code` and `field` appear for [runtime errors](#request-handling) only. An `internal_error` adds `error` and `at`, the exception type and code location. |
+| `request` | INFO, WARN for 4xx, ERROR for 5xx | `id`, `method`, `status`, `duration_ms`. `route` is the declared template, absent when nothing matched. [Web UI](ui.md) requests use a fixed route such as `/web/routes/{index}/run`. `code` and `field` appear for [runtime errors](#request-handling) only. An `internal_error` adds `error` and `at`, the exception type and code location. |
 | `connection_failed` | WARN, INFO for a client that closes without sending a complete request | `id`, `phase`, `error`, `at`. No response was delivered. The phase is `handshake`, `read` or `write`. An untrusted certificate fails in `handshake`. A `write` failure shares its ID with the `request` that finished before it. |
 | `malformed_request` | WARN | `id`, `status`, `error`, `at`. Kindling could not parse the request, so there is no method or route. |
 | `worker_failed` | ERROR | `id`, `status`, `code`, `error`, `at`. A JVM error such as exhausted memory ended the request. |
@@ -215,7 +217,7 @@ Layout, parsing or declaration failures can block further checking. Once declara
 }
 ```
 
-For JGL204, `error.field` carries `endpoint` (the GET route template), `type`, `name`, `reason`, `expected`, `actual` and the `declaration` location. The reason is `MISSING` when `actual` is null, `UNEXPECTED` when `expected` is null and `WRONG_TYPE` when the two types differ. The source span selects the closing brace for a missing field, the extra key for an unexpected field or the start of the mistyped expression.
+For JGL204, `error.field` carries `endpoint` (the declared route template, without `/api`), `type`, `name`, `reason`, `expected`, `actual` and the `declaration` location. The reason is `MISSING` when `actual` is null, `UNEXPECTED` when `expected` is null and `WRONG_TYPE` when the two types differ. The source span selects the closing brace for a missing field, the extra key for an unexpected field or the start of the mistyped expression.
 
 | Code | Repair |
 | --- | --- |

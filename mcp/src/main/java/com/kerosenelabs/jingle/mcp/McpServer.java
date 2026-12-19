@@ -31,7 +31,7 @@ public final class McpServer {
     private static final Argument PROJECT = Argument.text("project",
             "Absolute local path to the Jingle application directory containing resources/. Supply it on every call.", true);
     private static final Argument NAME = Argument.text("name", "Resource name, such as Report.", true);
-    private static final Argument PATH = Argument.text("path", "Route template, such as /reports/{name}.", true);
+    private static final Argument PATH = Argument.text("path", "Mounted route template, such as /api/reports/{name}.", true);
     private static final Argument METHOD = Argument.text("method", "HTTP method, default GET.", false);
     private static final Argument QUERY = Argument.text("query", "Case-sensitive substring of a declaration name.", false);
     private static final Argument SYMBOL = Argument.text("symbol", "Exact declaration id from list_symbols.", true);
@@ -47,7 +47,7 @@ public final class McpServer {
             new Tool("check_changes", "Check proposed additions or replacements in memory. No files are written.", FILES),
             new Tool("list_resources", "List resources, exposed types and checked routes."),
             new Tool("inspect_resource", "Show a resource by name, including routes and owned types.", NAME),
-            new Tool("explain_route", "Look up a method and route template, including source and inputs.", PATH, METHOD),
+            new Tool("explain_route", "Look up a method and mounted route template, including source and inputs.", PATH, METHOD),
             new Tool("list_symbols", "Find declarations by optional case-sensitive name substring. Use the returned id as symbol.", QUERY),
             new Tool("analyze_project", "List checked symbols, signatures, effects, references, calls and unused declarations."),
             new Tool("analyze_impact", "Show a symbol's direct references, execution constraints and transitive dependents.", SYMBOL),

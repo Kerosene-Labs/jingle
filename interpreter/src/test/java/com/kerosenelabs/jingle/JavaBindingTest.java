@@ -23,10 +23,10 @@ class JavaBindingTest {
     @Test
     void matchesTheDeclaredExceptionAndUsesTheExactLongOverload() throws Exception {
         var program = Program.parse(example());
-        assertEquals(new Program.Response(200, Map.of("value", Long.MAX_VALUE)), program.get("/numbers/" + Long.MAX_VALUE));
-        assertEquals(0L, program.get("/numbers/-7").body().get("value"));
-        assertEquals(new Program.Response(400, Map.of("error", "Invalid integer")), program.get("/numbers/oops"));
-        assertNull(program.evaluate("/numbers/oops").failure());
+        assertEquals(new Program.Response(200, Map.of("value", Long.MAX_VALUE)), program.get("/api/numbers/" + Long.MAX_VALUE));
+        assertEquals(0L, program.get("/api/numbers/-7").body().get("value"));
+        assertEquals(new Program.Response(400, Map.of("error", "Invalid integer")), program.get("/api/numbers/oops"));
+        assertNull(program.evaluate("/api/numbers/oops").failure());
         var model = SemanticModel.of(program);
         assertEquals(2, model.symbols().stream().filter(s -> s.effects().contains(SemanticModel.Effect.JAVA)).count());
         assertEquals("success", model.calls().getLast().guards().getFirst().variant());
@@ -53,7 +53,7 @@ class JavaBindingTest {
         String library = text.substring(0, text.indexOf("endpoint"));
         String route = text.substring(text.indexOf("endpoint"));
         assertEquals(13L, Program.parseFiles(Map.of("a.jgl", route, "z.jgl", library))
-                .get("/numbers/13").body().get("value"));
+                .get("/api/numbers/13").body().get("value"));
         var checker = new ResourceChecker();
         checker.type("types/value.jgl", "type Value\nhas value as Integer\nend");
         var scope = checker.newScope();
@@ -103,6 +103,6 @@ class JavaBindingTest {
                     return {"results": results} with 200
                 end
                 """);
-        assertEquals(java.util.List.of("true", "false"), program.get("/").body().get("results"));
+        assertEquals(java.util.List.of("true", "false"), program.get("/api").body().get("results"));
     }
 }

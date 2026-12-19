@@ -78,7 +78,7 @@ class CapacityIT {
         int warmup = Integer.getInteger("jingle.capacity.warmup", 3);
         long p99Limit = Integer.getInteger("jingle.capacity.p99Millis", 250) * 1_000_000L;
         int minimum = Integer.getInteger("jingle.capacity.minimum", 100);
-        String path = System.getProperty("jingle.capacity.path", "/reports/Ada");
+        String path = System.getProperty("jingle.capacity.path", "/api/reports/Ada");
 
         Path source = CliIT.EXAMPLES.resolve("catalog");
         Path log = directory.resolve("server.log");

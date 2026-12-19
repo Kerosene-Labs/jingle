@@ -18,11 +18,15 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
                             List<Input> inputs, String responseType, Location source) {}
 
     public static Inspection of(Program program) {
-        var routes = program.tree.scopes().stream().flatMap(scope -> scope.endpoints().stream().map(endpoint -> new Operation(
-                scope.resource() == null ? null : scope.resource().text(), endpoint.path().method().name(),
-                endpoint.path().template(), "public", endpoint.inputs().stream()
-                        .map(b -> new Input(b.name().text(), b.type() instanceof Ast.Scalar scalar ? scalar.name() : b.type().spelling(), b.source().name())).toList(),
-                endpoint.returns() == null ? null : endpoint.returns().text(), new Location(endpoint.origin())))).toList();
+        var routes = program.tree.scopes().stream().flatMap(scope -> scope.endpoints().stream().map(endpoint -> {
+            String template = endpoint.path().template();
+            String path = Program.API_PREFIX + (template.equals("/") ? "" : template);
+            return new Operation(
+                    scope.resource() == null ? null : scope.resource().text(), endpoint.path().method().name(),
+                    path, "public", endpoint.inputs().stream()
+                            .map(b -> new Input(b.name().text(), b.type() instanceof Ast.Scalar scalar ? scalar.name() : b.type().spelling(), b.source().name())).toList(),
+                    endpoint.returns() == null ? null : endpoint.returns().text(), new Location(endpoint.origin()));
+        })).toList();
         var types = program.tree.shapes().values().stream().map(shape -> {
             var fields = new LinkedHashMap<String, String>();
             shape.fields().forEach((name, type) -> fields.put(name, type.type() instanceof Ast.Scalar scalar

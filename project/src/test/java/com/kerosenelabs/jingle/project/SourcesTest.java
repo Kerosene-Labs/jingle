@@ -37,7 +37,7 @@ class SourcesTest {
         String helper = "resources/customers/lib/new/helper.jgl";
         var buffers = Map.of(route, text.replace("{}", "{\"name\": label}"), helper, "let label as Text be \"new\"");
         var snapshot = Sources.loadProject(project, buffers);
-        assertEquals(Map.of("name", "new"), snapshot.program().get("/customers").body());
+        assertEquals(Map.of("name", "new"), snapshot.program().get("/api/customers").body());
         assertEquals(buffers, snapshot.texts());
         assertFalse(Files.exists(project.resolve(helper)));
         assertEquals(text, Files.readString(original));
@@ -62,7 +62,7 @@ class SourcesTest {
         Sources.addResource(project, "Customer");
         write("README.md", "Notes");
         write(".zed/settings.json", "{}");
-        assertEquals(200, Sources.load(project).get("/customers").status());
+        assertEquals(200, Sources.load(project).get("/api/customers").status());
         write(path, "# misplaced");
         assertEquals(path, fails("JGL202").file());
         assertEquals(path, assertThrows(SourceError.class, () -> Sources.inspect(project)).file());
@@ -91,8 +91,8 @@ class SourcesTest {
         assertEquals("resources/accounts/account.jgl", fails("JGL108").file());
         write("resources/accounts/lib/labels.jgl", "let label as Text be \"account\"");
         var program = Sources.load(project);
-        assertEquals(Map.of("label", "account"), program.get("/accounts").body());
-        assertEquals(Map.of("label", "local"), program.get("/reports").body());
+        assertEquals(Map.of("label", "account"), program.get("/api/accounts").body());
+        assertEquals(Map.of("label", "local"), program.get("/api/reports").body());
         write("types/conflict.jgl", "type Summary\nhas label as Text\nend");
         assertTrue(fails("JGL203").getMessage().contains("types/conflict.jgl"));
     }

@@ -7,6 +7,7 @@ import com.kerosenelabs.jingle.dependencies.Dependencies;
 import com.kerosenelabs.jingle.lsp.LanguageServer;
 import com.kerosenelabs.jingle.mcp.McpServer;
 import com.kerosenelabs.jingle.project.Sources;
+import com.kerosenelabs.jingle.ui.WebUi;
 import io.kerosenelabs.arg.ArgumentParser;
 import io.kerosenelabs.arg.Arguments;
 import io.kerosenelabs.arg.Command;
@@ -239,7 +240,7 @@ public final class Main {
             default -> throw new UsageException("Log format must be text or json.");
         };
         var program = load(input);
-        new LocalServer(program::evaluate, JSON, new ServerLog(System.err, format, JSON))
+        new LocalServer(program::evaluate, new WebUi(program), JSON, new ServerLog(System.err, format, JSON))
                 .serve(Integer.parseInt(port), System.out);
     }
 }

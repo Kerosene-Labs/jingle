@@ -72,7 +72,7 @@ class McpIT {
             var linked = CliIT.JSON.createObjectNode().put("project", link.toString());
             assertTrue(call("check_project", linked.toString()).at("/result/isError").asBoolean());
             assertTrue(call("check_project", second.toString()).at("/result/structuredContent/ok").asBoolean());
-            first.put("path", "/reports/{name}");
+            first.put("path", "/api/reports/{name}");
             assertEquals("Summary", call("explain_route", first.toString()).at("/result/structuredContent/responseType").asText());
             input.close();
             assertTrue(server.waitFor(5, TimeUnit.SECONDS));
@@ -166,7 +166,7 @@ class McpIT {
             assertEquals(CliIT.JSON.readTree(cli.getInputStream()), inventory);
             assertEquals("Summary", call("inspect_resource", "{\"name\":\"Report\"}")
                     .at("/result/structuredContent/types/0/name").asText());
-            assertEquals("resources/health/health.jgl", call("explain_route", "{\"path\":\"/health\"}")
+            assertEquals("resources/health/health.jgl", call("explain_route", "{\"path\":\"/api/health\"}")
                     .at("/result/structuredContent/source/file").asText());
             var analysis = call("analyze_project", "{}").at("/result/structuredContent");
             var analyze = CliIT.command("analyze", project.toString()).start();

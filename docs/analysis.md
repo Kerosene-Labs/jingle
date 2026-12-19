@@ -32,7 +32,7 @@ In [analysis.jgl](examples/analysis.jgl), `greet` calls `welcome`, which reads `
 ```sh
 ./jingle analyze docs/examples/analysis.jgl --at docs/examples/analysis.jgl:6:5
 ./jingle analyze docs/examples/analysis.jgl --at docs/examples/analysis.jgl:16:28
-./jingle eval docs/examples/analysis.jgl /hello/Ada
+./jingle eval docs/examples/analysis.jgl /api/hello/Ada
 ```
 
 The first query finds the direct read in `welcome` and the transitive impact on `greet`, `message` and the endpoint. The second selects `greet`. Its execution classification is `REQUIRES_CONSTANTS`, with `prefix` in `captures`. Only the last command runs a request. It returns `{"status":200,"body":{"message":"Hello, Ada!"}}`.
@@ -43,8 +43,8 @@ The first query finds the direct read in `welcome` and the transitive impact on 
 
 ```sh
 ./jingle analyze docs/examples/calls.jgl --at docs/examples/calls.jgl:17:14
-./jingle eval docs/examples/calls.jgl '/tags?left=one&right=two'
-./jingle eval docs/examples/calls.jgl '/tags?left=&right=two'
+./jingle eval docs/examples/calls.jgl '/api/tags?left=one&right=two'
+./jingle eval docs/examples/calls.jgl '/api/tags?left=&right=two'
 ```
 
 | Call | What must happen first |

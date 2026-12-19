@@ -1,6 +1,8 @@
 package com.kerosenelabs.jingle;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kerosenelabs.jingle.ui.WebResponse;
+import com.kerosenelabs.jingle.ui.WebUi;
 import com.kerosenelabs.kindling.HttpRequest;
 import com.kerosenelabs.kindling.HttpResponse;
 import com.kerosenelabs.kindling.KindlingServer;
@@ -27,12 +29,18 @@ import java.util.function.Function;
 final class LocalServer extends RequestHandler {
     static final String REQUEST_ID = "X-Request-Id";
     private final Function<Program.Input, Program.Outcome> service;
+    private final WebUi webUi;
     private final ObjectMapper json;
     private final ServerLog log;
     private final AtomicLong requests = new AtomicLong();
 
     LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
+        this(service, null, json, log);
+    }
+
+    LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log) {
         this.service = service;
+        this.webUi = webUi;
         this.json = json;
         this.log = log;
     }
@@ -49,6 +57,9 @@ final class LocalServer extends RequestHandler {
                 .createServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))) {
             out.println("Certificate: " + tls.certificate());
             out.println("Listening on https://127.0.0.1:" + listener.getLocalPort());
+            if (webUi != null) {
+                out.println("Web UI: https://127.0.0.1:" + listener.getLocalPort() + Program.WEB_PREFIX);
+            }
             out.flush();
             serveLogged(server, listener);
         } catch (BindException e) {
@@ -107,9 +118,13 @@ final class LocalServer extends RequestHandler {
         requests.incrementAndGet();
         String id = workerId(Thread.currentThread());
         String method = request.getHttpMethod().name();
+        String target = request.getResource();
+        if (webUi != null && webUi.handles(target)) {
+            return handleWeb(id, method, target, request, started);
+        }
         Program.Outcome outcome = null;
         try {
-            outcome = service.apply(new Program.Input(Program.Method.valueOf(method), request.getResource(),
+            outcome = service.apply(new Program.Input(Program.Method.valueOf(method), target,
                     request.getContent(), request.getHeader("Content-Type")));
             var headers = new HashMap<>(Map.of(REQUEST_ID, id));
             if (!outcome.allowed().isEmpty()) {
@@ -127,6 +142,66 @@ final class LocalServer extends RequestHandler {
             log.requestFailed(id, method, endpoint, e, System.nanoTime() - started);
             return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
         }
+    }
+
+    private HttpResponse handleWeb(String id, String method, String target, HttpRequest request, long started) {
+        String route = webRoute(target);
+        // HTML forms can post across sites without a CORS preflight, which the JSON-only API routes require.
+        if (!method.equals("GET") && crossSite(request.getHeader("Sec-Fetch-Site"))) {
+            log.webRequest(id, method, route, 403, System.nanoTime() - started);
+            return failure(id, HttpStatus.FORBIDDEN, "cross_site_request");
+        }
+        try {
+            boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
+            WebResponse web = webUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest);
+            var headers = new HashMap<String, String>(web.headers());
+            headers.keySet().removeIf(name -> name.equalsIgnoreCase("Content-Type"));
+            if (web.status() != 204 && web.contentType() != null) {
+                headers.put("Content-Type", web.contentType());
+            }
+            headers.put(REQUEST_ID, id);
+            var builder = new HttpResponse.Builder().headers(headers).status(status(web.status()));
+            if (web.status() != 204 && web.body() != null) {
+                builder.content(web.body());
+            }
+            var response = builder.build();
+            log.webRequest(id, method, route, web.status(), System.nanoTime() - started);
+            return response;
+        } catch (Exception e) {
+            log.requestFailed(id, method, route, e, System.nanoTime() - started);
+            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
+        }
+    }
+
+    /** Browsers always send this header to HTTPS origins. Other clients omit it and are not subject to CSRF. */
+    private static boolean crossSite(String fetchSite) {
+        return fetchSite != null && !fetchSite.equals("same-origin") && !fetchSite.equals("none");
+    }
+
+    /** Maps a web UI request target to a static category so raw paths, parameters and queries never enter logs. */
+    private static String webRoute(String target) {
+        if (target == null) return "/web/*";
+        int query = target.indexOf('?');
+        String path = query >= 0 ? target.substring(0, query) : target;
+        if (path.equals("/")) return "/";
+        if (path.equals(Program.WEB_PREFIX) || path.equals(Program.WEB_PREFIX + "/")) return Program.WEB_PREFIX;
+        if (path.equals(Program.WEB_PREFIX + "/_assets/htmx.min.js")) return "/web/_assets/htmx.min.js";
+        if (path.equals(Program.WEB_PREFIX + "/_assets/styles.css")) return "/web/_assets/styles.css";
+        if (path.startsWith(Program.WEB_PREFIX + "/_assets/")) return "/web/_assets";
+        if (path.startsWith(Program.WEB_PREFIX + "/resources/")) {
+            String rest = path.substring((Program.WEB_PREFIX + "/resources/").length());
+            return !rest.isEmpty() && rest.indexOf('/') < 0 ? "/web/resources/{name}" : "/web/*";
+        }
+        if (path.startsWith(Program.WEB_PREFIX + "/types/")) {
+            String rest = path.substring((Program.WEB_PREFIX + "/types/").length());
+            return !rest.isEmpty() && rest.indexOf('/') < 0 ? "/web/types/{name}" : "/web/*";
+        }
+        if (path.startsWith(Program.WEB_PREFIX + "/routes/")) {
+            String rest = path.substring((Program.WEB_PREFIX + "/routes/").length());
+            if (rest.matches("[0-9]+")) return "/web/routes/{index}";
+            if (rest.matches("[0-9]+/run")) return "/web/routes/{index}/run";
+        }
+        return "/web/*";
     }
 
     /** Runtime failures carry the ID in the body. A body returned by Jingle source stays exactly as written. */

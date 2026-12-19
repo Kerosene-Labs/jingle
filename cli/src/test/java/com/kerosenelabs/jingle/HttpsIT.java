@@ -3,6 +3,7 @@ package com.kerosenelabs.jingle;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.kerosenelabs.jingle.project.Sources;
+import com.kerosenelabs.jingle.ui.WebUi;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,6 +26,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -44,13 +47,13 @@ class HttpsIT {
             record Case(String method, String path, String body, int status) {}
             try (var client = clientTrusting(cert)) {
                 for (var test : List.of(
-                        new Case("POST", "/items", "{\"title\":\"café\",\"quantity\":2}", 201),
-                        new Case("PUT", "/items/3", "{\"title\":\"Ada\",\"active\":true}", 200),
-                        new Case("PATCH", "/items/3", "{\"active\":false}", 200),
-                        new Case("DELETE", "/items/3", "", 204),
-                        new Case("GET", "/items/3", "", 405),
-                        new Case("PATCH", "/missing", "{}", 404),
-                        new Case("POST", "/items", "{\"title\":\"sentinel\",\"title\":\"bad\"}", 400))) {
+                        new Case("POST", "/api/items", "{\"title\":\"café\",\"quantity\":2}", 201),
+                        new Case("PUT", "/api/items/3", "{\"title\":\"Ada\",\"active\":true}", 200),
+                        new Case("PATCH", "/api/items/3", "{\"active\":false}", 200),
+                        new Case("DELETE", "/api/items/3", "", 204),
+                        new Case("GET", "/api/items/3", "", 405),
+                        new Case("PATCH", "/api/missing", "{}", 404),
+                        new Case("POST", "/api/items", "{\"title\":\"sentinel\",\"title\":\"bad\"}", 400))) {
                     var request = HttpRequest.newBuilder(origin.resolve(test.path())).timeout(Duration.ofSeconds(5))
                             .header("Content-Type", "application/json")
                             .method(test.method(), HttpRequest.BodyPublishers.ofString(test.body())).build();
@@ -74,9 +77,12 @@ class HttpsIT {
                     }
                     if (test.status() == 405) assertEquals("PUT, PATCH, DELETE", reply.headers().firstValue("Allow").orElseThrow());
                 }
+                var unprefixed = client.send(HttpRequest.newBuilder(origin.resolve("/items"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(404, unprefixed.statusCode(), unprefixed.body());
             }
             var context = contextTrusting(cert);
-            String head = "POST /items HTTP/1.1\r\nHost: localhost\r\n";
+            String head = "POST /api/items HTTP/1.1\r\nHost: localhost\r\n";
             int port = origin.getPort();
             assertTrue(exchange(context, port, head + "Content-Length: 2\r\n\r\n{}").startsWith("HTTP/1.1 415 "));
             assertTrue(exchange(context, port, head + "\r\n").startsWith("HTTP/1.1 411 "));
@@ -120,11 +126,11 @@ class HttpsIT {
             assertEquals("127.0.0.1", origin.getHost());
             assertTrue(origin.getPort() > 0);
             try (var client = clientTrusting(certificate)) {
-                for (String target : List.of("/numbers/-7", "/numbers/oops", "/numbers/44",
-                        "/people?empty=true", "/people?empty=false",
-                        "/health", "/reports/Ada", "/missing", "/hello/Ada?visits=3", "/hello/Ada?visits=0",
-                        "/hello/Ren%C3%A9e?visits=1", "/hello/%22A%22?visits=3", "/hello/Ada?visits=-1",
-                        "/hello/Ada?visits=1&visits=2", "/hello/Ada?visits=", "/hello/Ada?visits", "/hello/Ada")) {
+                for (String target : List.of("/api/numbers/-7", "/api/numbers/oops", "/api/numbers/44",
+                        "/api/people?empty=true", "/api/people?empty=false",
+                        "/api/health", "/api/reports/Ada", "/api/missing", "/api/hello/Ada?visits=3", "/api/hello/Ada?visits=0",
+                        "/api/hello/Ren%C3%A9e?visits=1", "/api/hello/%22A%22?visits=3", "/api/hello/Ada?visits=-1",
+                        "/api/hello/Ada?visits=1&visits=2", "/api/hello/Ada?visits=", "/api/hello/Ada?visits", "/api/hello/Ada")) {
                     var request = HttpRequest.newBuilder(origin.resolve(target)).timeout(Duration.ofSeconds(4)).build();
                     var response = client.send(request, HttpResponse.BodyHandlers.ofString());
                     var expected = program.get(target);
@@ -166,10 +172,10 @@ class HttpsIT {
             int port = URI.create(lines.get(1).substring("Listening on ".length())).getPort();
             String headers = " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer sentinel\r\n";
             for (String request : List.of(
-                    "GET /hello/sentinel?visits=sentinel" + headers + "\r\n",
-                    "GET /hello/sentinel?visits=1&sentinel=sentinel" + headers + "\r\n",
-                    "GET /sentinel?token=sentinel" + headers + "\r\n",
-                    "POST /hello/sentinel" + headers + "Content-Length: 8\r\n\r\nsentinel")) {
+                    "GET /api/hello/sentinel?visits=sentinel" + headers + "\r\n",
+                    "GET /api/hello/sentinel?visits=1&sentinel=sentinel" + headers + "\r\n",
+                    "GET /api/sentinel?token=sentinel" + headers + "\r\n",
+                    "POST /api/hello/sentinel" + headers + "Content-Length: 8\r\n\r\nsentinel")) {
                 String response = exchange(context, port, request);
                 assertFalse(response.contains("sentinel"), response);
                 assertTrue(response.contains("requestId"), response);
@@ -180,8 +186,8 @@ class HttpsIT {
             assertTrue(unsupported.contains("\"not_implemented\""), unsupported);
             assertFalse(unsupported.contains("sentinel"), unsupported);
             for (String request : List.of(
-                    "GET /hello/Ada?visits=%zzsentinel" + headers + "\r\n",
-                    "GET /health" + headers + "Content-Length: sentinel\r\n\r\n")) {
+                    "GET /api/hello/Ada?visits=%zzsentinel" + headers + "\r\n",
+                    "GET /api/health" + headers + "Content-Length: sentinel\r\n\r\n")) {
                 String response = exchange(context, port, request);
                 assertTrue(response.startsWith("HTTP/1.1 400 "), response);
                 assertTrue(response.contains("X-Request-Id: ") && response.contains("\"malformed_request\""), response);
@@ -211,6 +217,122 @@ class HttpsIT {
         var stopped = entries(events, 10).getLast();
         assertEquals("server_stopped", stopped.path("event").asText());
         assertEquals(4, stopped.path("requests").asInt());
+    }
+
+    @Test
+    void servesWebUiAndAssetsWithCspOverTls(@TempDir Path directory) throws Exception {
+        Path source = CliIT.EXAMPLES.resolve("catalog");
+        Path log = directory.resolve("server.log");
+        Path errors = directory.resolve("events.log");
+        Process process = CliIT.command("run", source.toString(), "--port", "0", "--log-format", "json")
+                .redirectError(errors.toFile()).redirectOutput(log.toFile()).start();
+        try {
+            awaitReady(process, log);
+            var lines = Files.readAllLines(log);
+            Path cert = Path.of(lines.getFirst().substring("Certificate: ".length()));
+            URI origin = URI.create(lines.get(1).substring("Listening on ".length()));
+            assertEquals("Web UI: " + origin + "/web", lines.get(2));
+            try (var client = clientTrusting(cert)) {
+                var root = client.send(HttpRequest.newBuilder(origin.resolve("/"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, root.statusCode());
+                assertEquals("text/html; charset=utf-8", root.headers().firstValue("Content-Type").orElseThrow());
+                assertEquals(WebUi.CSP, root.headers().firstValue("Content-Security-Policy").orElseThrow());
+                assertEquals("nosniff", root.headers().firstValue("X-Content-Type-Options").orElseThrow());
+                assertEquals("no-store", root.headers().firstValue("Cache-Control").orElseThrow());
+                assertTrue(root.body().contains("/api/reports/{name}"), root.body());
+                assertFalse(root.body().toLowerCase().contains("<style"), root.body());
+
+                var web = client.send(HttpRequest.newBuilder(origin.resolve("/web"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, web.statusCode());
+                assertEquals("text/html; charset=utf-8", web.headers().firstValue("Content-Type").orElseThrow());
+                assertEquals(WebUi.CSP, web.headers().firstValue("Content-Security-Policy").orElseThrow());
+
+                var css = client.send(HttpRequest.newBuilder(origin.resolve("/web/_assets/styles.css"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, css.statusCode());
+                assertEquals("text/css; charset=utf-8", css.headers().firstValue("Content-Type").orElseThrow());
+                assertEquals("public, max-age=3600", css.headers().firstValue("Cache-Control").orElseThrow());
+                assertEquals("nosniff", css.headers().firstValue("X-Content-Type-Options").orElseThrow());
+                assertFalse(css.body().isBlank());
+
+                var js = client.send(HttpRequest.newBuilder(origin.resolve("/web/_assets/htmx.min.js"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, js.statusCode());
+                assertEquals("text/javascript; charset=utf-8", js.headers().firstValue("Content-Type").orElseThrow());
+                assertEquals("public, max-age=3600", js.headers().firstValue("Cache-Control").orElseThrow());
+                assertEquals("nosniff", js.headers().firstValue("X-Content-Type-Options").orElseThrow());
+                assertFalse(js.body().isBlank());
+
+                String reportRoutePath = findRoutePath(client, origin, web.body(), "/api/reports/{name}");
+                var routePage = client.send(HttpRequest.newBuilder(origin.resolve(reportRoutePath))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, routePage.statusCode());
+                assertTrue(routePage.body().contains("hx-post=\"" + reportRoutePath + "/run\""), routePage.body());
+
+                var runRequest = HttpRequest.newBuilder(origin.resolve(reportRoutePath + "/run"))
+                        .timeout(Duration.ofSeconds(5))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .header("HX-Request", "true")
+                        .POST(HttpRequest.BodyPublishers.ofString("path.name=sentinel-%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E"))
+                        .build();
+                var fragment = client.send(runRequest, HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, fragment.statusCode(), fragment.body());
+                assertEquals("text/html; charset=utf-8", fragment.headers().firstValue("Content-Type").orElseThrow());
+                assertEquals(WebUi.CSP, fragment.headers().firstValue("Content-Security-Policy").orElseThrow());
+                assertFalse(fragment.body().toLowerCase().contains("<!doctype"), fragment.body());
+                assertFalse(fragment.body().contains("<img src=x onerror=alert(1)>"), fragment.body());
+                assertTrue(fragment.body().contains("&lt;img src=x onerror=alert(1)&gt;"), fragment.body());
+
+                var crossSite = client.send(HttpRequest.newBuilder(origin.resolve(reportRoutePath + "/run"))
+                        .timeout(Duration.ofSeconds(5))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .header("Sec-Fetch-Site", "cross-site")
+                        .POST(HttpRequest.BodyPublishers.ofString("path.name=Ada")).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(403, crossSite.statusCode(), crossSite.body());
+                assertTrue(crossSite.body().contains("\"cross_site_request\""), crossSite.body());
+
+                var unprefixed = client.send(HttpRequest.newBuilder(origin.resolve("/hello/Ada"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(404, unprefixed.statusCode(), unprefixed.body());
+                assertEquals("application/json", unprefixed.headers().firstValue("Content-Type").orElseThrow());
+
+                var unprefixedReport = client.send(HttpRequest.newBuilder(origin.resolve("/reports/Ada"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(404, unprefixedReport.statusCode(), unprefixedReport.body());
+
+                var api = client.send(HttpRequest.newBuilder(origin.resolve("/api/reports/Ada"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, api.statusCode(), api.body());
+            }
+            var logged = entries(errors, 10);
+            String rawEvents = Files.readString(errors);
+            assertFalse(rawEvents.contains("sentinel"), rawEvents);
+            assertFalse(rawEvents.contains("alert(1)"), rawEvents);
+            assertTrue(logged.stream().anyMatch(entry -> "/web/routes/{index}/run".equals(entry.path("route").asText())), rawEvents);
+        } finally {
+            process.destroy();
+            if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                process.destroyForcibly().waitFor();
+            }
+        }
+    }
+
+    private static String findRoutePath(HttpClient client, URI origin, String overviewHtml, String apiPath) throws Exception {
+        Matcher matcher = Pattern.compile("/web/routes/[0-9]+").matcher(overviewHtml);
+        List<String> seen = new ArrayList<>();
+        while (matcher.find()) {
+            String candidate = matcher.group();
+            if (seen.contains(candidate)) continue;
+            seen.add(candidate);
+            var page = client.send(HttpRequest.newBuilder(origin.resolve(candidate))
+                    .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+            if (page.statusCode() == 200 && page.body().contains(apiPath)) {
+                return candidate;
+            }
+        }
+        throw new AssertionError("No web route link found for " + apiPath + " in " + seen);
     }
 
     static void awaitReady(Process process, Path log) throws Exception {

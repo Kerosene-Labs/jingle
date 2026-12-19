@@ -8,8 +8,8 @@ After the [Java 21 build](getting-started.md#build-once), run the [numbers servi
 
 ```sh
 ./jingle check docs/examples/java.jgl
-./jingle eval docs/examples/java.jgl /numbers/-7
-./jingle eval docs/examples/java.jgl /numbers/oops
+./jingle eval docs/examples/java.jgl /api/numbers/-7
+./jingle eval docs/examples/java.jgl /api/numbers/oops
 ```
 
 The first request calls `Long.parseLong` and then `Math.max`. It returns status 200 and `{"value":0}`. The second takes the declared `InvalidInteger` arm and returns status 400 and `{"error":"Invalid integer"}`.
@@ -37,7 +37,7 @@ Use the [reverse project](examples/reverse/) to call Commons Lang. From the repo
     jingle install
     export JINGLE_JAVA_ALLOW='org.apache.commons.lang3.StringUtils.reverse(Text):Text'
     jingle check .
-    jingle eval . /reversals/reverse/Ada
+    jingle eval . /api/reversals/reverse/Ada
 )
 ```
 
@@ -67,8 +67,8 @@ jar --create --file cli/target/names.jar -C cli/target/java-example .
     export JINGLE_JAVA_CLASSPATH="$PWD/cli/target/names.jar"
     export JINGLE_JAVA_ALLOW='example.Names.uppercase(List of Text):List of Text;example.Names.lookup(Text):Text!java.util.concurrent.TimeoutException'
     ./jingle check docs/examples/java-library/names.jgl
-    ./jingle eval docs/examples/java-library/names.jgl /names/Ada
-    ./jingle eval docs/examples/java-library/names.jgl /names/slow
+    ./jingle eval docs/examples/java-library/names.jgl /api/names/Ada
+    ./jingle eval docs/examples/java-library/names.jgl /api/names/slow
 )
 ```
 

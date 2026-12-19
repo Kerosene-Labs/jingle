@@ -11,7 +11,7 @@ jingle new --project store
 cd store
 jingle add resource Customer
 jingle check .
-jingle eval . /customers
+jingle eval . /api/customers
 jingle inspect .
 ```
 
@@ -23,8 +23,8 @@ From the Jingle repository root, try [the catalog](examples/catalog/).
 
 ```sh
 ./jingle check docs/examples/catalog
-./jingle eval docs/examples/catalog /health
-./jingle eval docs/examples/catalog /reports/Ada
+./jingle eval docs/examples/catalog /api/health
+./jingle eval docs/examples/catalog /api/reports/Ada
 ./jingle inspect docs/examples/catalog
 ```
 
@@ -56,7 +56,7 @@ Register `jingle mcp` once. When the launcher is on the client's PATH, this conf
 Every tool requires a `project` argument in this mode. Use the absolute path of the application containing `resources/` on the machine running the server. The agent supplies this path for each call. There is no current project carried over from a previous call. For example, pass the following to `explain_route` after replacing the sample directory with your catalog path.
 
 ```json
-{"project":"/work/store","path":"/reports/{name}"}
+{"project":"/work/store","path":"/api/reports/{name}"}
 ```
 
 The server can inspect any local Jingle project readable by its process. To limit access to one application, launch `jingle mcp --project /work/store` instead. In that mode the tools omit `project` from their input schemas and reject overrides. The examples below use this restricted mode. For a shared registration add `project` to each argument object, alongside `files` for `check_changes`.
@@ -67,7 +67,7 @@ The client starts a local process using [MCP standard I/O](https://modelcontextp
 | --- | --- | --- |
 | `list_resources` | `{}` | Same inventory as `jingle inspect .` |
 | `inspect_resource` | `{"name":"Report"}` | Resource routes, storage flag and types owned by the resource |
-| `explain_route` | `{"path":"/reports/{name}"}` | Exact template, access, inputs, declared response type and source location |
+| `explain_route` | `{"path":"/api/reports/{name}"}` | Exact mounted path, access, inputs, declared response type and source location |
 | `check_project` | `{}` | Successful check with any warnings, or [source diagnostics](reference.md#diagnostics) |
 | `check_changes` | A `files` object with paths and full source text | [Check proposed files together](#try-a-field-change-without-writing-files) against saved siblings |
 | `list_symbols` | `{}` or `{"query":"label"}` | Declarations with IDs, optionally filtered by case-sensitive name substring |

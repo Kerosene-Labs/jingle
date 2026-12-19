@@ -41,7 +41,7 @@ class ProjectTest {
                         let prefix as Text be "Hi "
                         """));
         IntStream.range(0, 200).parallel().forEach(i ->
-                assertEquals(Map.of("value", "Hi " + i + "!"), program.get("/" + i).body()));
+                assertEquals(Map.of("value", "Hi " + i + "!"), program.get("/api/" + i).body()));
     }
 
     @Test
@@ -54,7 +54,7 @@ class ProjectTest {
                 end
                 let suffix as Text be "!"
                 """);
-        assertEquals("Ada!", program.get("/Ada").body().get("value"));
+        assertEquals("Ada!", program.get("/api/Ada").body().get("value"));
     }
 
     @Test
@@ -135,7 +135,7 @@ class ProjectTest {
                 end
                 """;
         var program = Program.parse(source);
-        assertEquals(Map.of("a", true, "b", false, "c", true, "text", "x"), program.get("/").body());
+        assertEquals(Map.of("a", true, "b", false, "c", true, "text", "x"), program.get("/api").body());
         var growing = new StringBuilder(source);
         for (int i = 1; i <= 21; i++) {
             growing.append("let s").append(i).append(" as Text be twice(s").append(i - 1).append(")\n");
@@ -154,6 +154,6 @@ class ProjectTest {
                     .append(previous).append(" + ").append(previous).append("\nend\n");
         }
         var program = Program.parse(source + ROUTE.replace("decorate(who, suffix)", "f14()"));
-        assertEquals(new Program.Response(500, Map.of("code", "call_limit")), program.get("/x"));
+        assertEquals(new Program.Response(500, Map.of("code", "call_limit")), program.get("/api/x"));
     }
 }

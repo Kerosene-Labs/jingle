@@ -24,11 +24,11 @@ class ArrayTest {
     @Test
     void runsTheGuideAndRejectsTheMixedElementAtItsSource() throws Exception {
         var app = Program.parse(Files.readString(Path.of("../docs/examples/arrays.jgl")));
-        assertEquals(List.of(), app.get("/people?empty=true").body().get("items"));
+        assertEquals(List.of(), app.get("/api/people?empty=true").body().get("items"));
         var itemsType = SemanticModel.of(app).symbols().stream().filter(s -> s.name().equals("items"))
                 .findFirst().orElseThrow().type();
         assertEquals("List of {\"message\": Text}", itemsType);
-        var items = (List<?>) app.get("/people?empty=false").body().get("items");
+        var items = (List<?>) app.get("/api/people?empty=false").body().get("items");
         assertEquals(List.of(Map.of("message", "Hello, Ada"), Map.of("message", "Hello, Lin")), items);
         assertThrows(UnsupportedOperationException.class, items::clear);
         assertThrows(UnsupportedOperationException.class, ((Map<?, ?>) items.getFirst())::clear);
@@ -46,7 +46,7 @@ class ArrayTest {
     void checksDirectArrayInitializersAgainstTheLeadingType() {
         String declaration = "let names as List of Text be [\"Ada\", \"Lin\"]";
         for (String program : List.of(declaration + "\n" + endpoint("names"), withLoop(declaration, "names"))) {
-            assertEquals(List.of("Ada", "Lin"), Program.parse(program).get("/").body().get("value"));
+            assertEquals(List.of("Ada", "Lin"), Program.parse(program).get("/api").body().get("value"));
             var error = assertThrows(SourceError.class, () -> Program.parse(program.replace("\"Lin\"", "42")));
             assertEquals("JGL109", error.diagnostic().code());
             assertEquals("42", error.token());
@@ -72,7 +72,7 @@ class ArrayTest {
                 let data as List of List of Integer be [empty, [2, 1, 2] as List of Integer, empty]
                 let result as List of List of Boolean be compare(data)
                 """ + endpoint("result"));
-        assertEquals(List.of(List.of(), List.of(true, false, true), List.of()), app.get("/").body().get("value"));
+        assertEquals(List.of(List.of(), List.of(true, false, true), List.of()), app.get("/api").body().get("value"));
     }
 
     @Test
@@ -94,7 +94,7 @@ class ArrayTest {
                 """);
         for (int i = 0; i < 2; i++) {
             assertEquals(Map.of("names", List.of("a", "a!"), "before", List.of("a"), "seed", List.of("a")),
-                    app.get("/").body());
+                    app.get("/api").body());
         }
     }
 
@@ -173,7 +173,7 @@ class ArrayTest {
     void comparesArraysInOrderAndObjectsByKey() {
         var app = Program.parse(endpoint("""
                 [[1, 2] as List of Integer is not [2, 1] as List of Integer, [] as List of Integer is [1] as List of Integer, {"a": 1, "b": 2} is {"b": 2, "a": 1}] as List of Boolean"""));
-        assertEquals(List.of(true, false, true), app.get("/").body().get("value"));
+        assertEquals(List.of(true, false, true), app.get("/api").body().get("value"));
     }
 
     @Test
@@ -192,15 +192,15 @@ class ArrayTest {
                 end
                 """;
         var limit = new Program.Response(500, Map.of("code", "collection_limit"));
-        assertEquals(limit, Program.parse(values + withLoop(large, "rows")).get("/"));
+        assertEquals(limit, Program.parse(values + withLoop(large, "rows")).get("/api"));
         String repeatedRows = "let rows as List of List of Integer be []\nfor each x in xs\nadd xs to rows\nend";
-        assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "rows")).get("/"));
-        assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "[] as List of List of Integer is rows")).get("/"));
+        assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "rows")).get("/api"));
+        assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "[] as List of List of Integer is rows")).get("/api"));
         String shared = values + "function build returns List of List of Boolean\n" + large
                 + "return rows\nend\nlet big as List of List of Boolean be build()\n" + endpoint("big");
         assertEquals("JGL112", assertThrows(SourceError.class, () -> Program.parse(shared)).diagnostic().code());
         var repeated = Program.parse("let text as Text be \"" + "a".repeat(11_000) + "\"\n" + values
                 + withLoop("let rows as List of {\"label\": Text} be []\nfor each x in xs\nadd {\"label\": text} to rows\nend", "rows"));
-        assertEquals("text_limit", repeated.get("/").body().get("code"));
+        assertEquals("text_limit", repeated.get("/api").body().get("code"));
     }
 }

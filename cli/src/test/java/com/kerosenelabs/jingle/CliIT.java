@@ -75,7 +75,7 @@ class CliIT {
         denied.environment().remove("JINGLE_JAVA_ALLOW");
         assertTrue(invoke(1, denied).contains("JGL114"));
         assertEquals("OK .", invoke(0, libraryCommand(project, "check", ".")));
-        assertEquals("adA", JSON.readTree(invoke(0, libraryCommand(project, "eval", ".", "/reversals/reverse/Ada")))
+        assertEquals("adA", JSON.readTree(invoke(0, libraryCommand(project, "eval", ".", "/api/reversals/reverse/Ada")))
                 .at("/body/value").asText());
         invoke(0, libraryCommand(project, "remove", "org.apache.commons:commons-lang3"));
         assertTrue(invoke(1, libraryCommand(project, "check", ".")).contains("JGL114"));
@@ -92,8 +92,8 @@ class CliIT {
     @Test
     void evaluatesEmptyAndPopulatedArrays() throws Exception {
         String source = EXAMPLES.resolve("arrays.jgl").toString();
-        assertEquals("{\"status\":200,\"body\":{\"items\":[]}}", invoke(0, "eval", source, "/people?empty=true"));
-        var items = JSON.readTree(invoke(0, "eval", source, "/people?empty=false")).at("/body/items");
+        assertEquals("{\"status\":200,\"body\":{\"items\":[]}}", invoke(0, "eval", source, "/api/people?empty=true"));
+        var items = JSON.readTree(invoke(0, "eval", source, "/api/people?empty=false")).at("/body/items");
         assertEquals(2, items.size());
         assertEquals("Hello, Ada", items.at("/0/message").asText());
         assertEquals("Hello, Lin", items.at("/1/message").asText());
@@ -106,7 +106,7 @@ class CliIT {
         Path file = project.resolve("app.jgl");
         String source = Files.readString(EXAMPLES.resolve("health.jgl"));
         Files.writeString(file, source);
-        var eval = command("eval", "app.jgl", "/health").directory(project.toFile());
+        var eval = command("eval", "app.jgl", "/api/health").directory(project.toFile());
         eval.command().add(1, "--limit-modules=java.base");
         eval.environment().put("PATH", "");
         assertEquals("{\"status\":200,\"body\":{\"ready\":true}}", invoke(0, eval));
@@ -123,7 +123,7 @@ class CliIT {
         assertEquals("Created " + source, invoke(0, "new", source.toString()));
         assertEquals(Files.readString(EXAMPLES.resolve("greeting.jgl")), Files.readString(source));
         assertEquals("OK " + source, invoke(0, "check", source.toString()));
-        var result = JSON.readTree(invoke(0, "eval", source.toString(), "/hello/Ada?visits=2"));
+        var result = JSON.readTree(invoke(0, "eval", source.toString(), "/api/hello/Ada?visits=2"));
         assertEquals(200, result.path("status").asInt());
         assertEquals("Hello, Ada", result.path("body").path("message").asText());
         assertEquals(2, result.path("body").path("visits").asInt());
@@ -175,7 +175,7 @@ class CliIT {
             assertEquals(i == 1 ? 6 : 8, missing.path("line").asInt());
         }
         assertTrue(invoke(1, "check", project).contains("See types/summary.jgl:3:9."));
-        assertTrue(invoke(1, "eval", project, "/reports?active=true").contains("JGL204"));
+        assertTrue(invoke(1, "eval", project, "/api/reports?active=true").contains("JGL204"));
     }
 
     @Test
@@ -189,7 +189,7 @@ class CliIT {
         assertEquals("prefix", detail.at("/symbol/captures/0/name").asText());
         assertEquals("GET /hello/{name}", detail.at("/affected/0/name").asText());
         assertEquals("CALL", detail.at("/references/0/relation").asText());
-        assertEquals("Hello, Ada!", JSON.readTree(invoke(0, "eval", file, "/hello/Ada")).at("/body/message").asText());
+        assertEquals("Hello, Ada!", JSON.readTree(invoke(0, "eval", file, "/api/hello/Ada")).at("/body/message").asText());
         assertTrue(invoke(2, "analyze", file, "--at", file + ":1:1").contains("No declaration"));
         assertTrue(invoke(2, "analyze", file, "--at", "invalid").contains("--at"));
         var impact = JSON.readTree(invoke(0, "analyze", EXAMPLES.resolve("catalog").toString(),
@@ -223,7 +223,7 @@ class CliIT {
         assertEquals(file.toString(), check.path("file").asText());
         assertEquals("OK --starter.jgl", invoke(0, command("check", "--", "--starter.jgl")
                 .directory(directory.toFile())));
-        var reply = JSON.readTree(invoke(0, "eval", file.toString(), "/hello/A--B?visits=2"));
+        var reply = JSON.readTree(invoke(0, "eval", file.toString(), "/api/hello/A--B?visits=2"));
         assertEquals("Hello, A--B", reply.path("body").path("message").asText());
     }
 
@@ -257,11 +257,11 @@ class CliIT {
         }
         invoke(0, command("add", "resource", "Customer").directory(project.toFile()));
         assertTrue(Files.exists(project.resolve("resources/customers/customer.jgl")));
-        assertEquals(200, JSON.readTree(invoke(0, "eval", project.toString(), "/customers")).path("status").asInt());
+        assertEquals(200, JSON.readTree(invoke(0, "eval", project.toString(), "/api/customers")).path("status").asInt());
         var helper = project.resolve("resources/reports/lib/labels.jgl");
         Files.writeString(helper, Files.readString(helper).replace("Report for", "Summary for"));
         assertTrue(invoke(2, "new", "--project", project.toString()).contains("already exists"));
-        String reply = invoke(0, command("eval", ".", "/reports/Ada").directory(project.toFile()));
+        String reply = invoke(0, command("eval", ".", "/api/reports/Ada").directory(project.toFile()));
         assertEquals("Summary for Ada", JSON.readTree(reply).path("body").path("label").asText());
     }
 
@@ -274,7 +274,7 @@ class CliIT {
             assertEquals("JGL202", error.at("/error/code").asText());
         }
         assertTrue(invoke(1, "inspect", legacy.toString()).contains("JGL202"));
-        assertTrue(invoke(1, "eval", legacy.toString(), "/health").contains("JGL202"));
+        assertTrue(invoke(1, "eval", legacy.toString(), "/api/health").contains("JGL202"));
         assertTrue(invoke(1, "run", legacy.toString()).contains("JGL202"));
         String route = legacy.resolve("src/routes/greeting.jgl").toString();
         assertTrue(invoke(1, "check", route).contains("JGL108"));

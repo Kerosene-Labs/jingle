@@ -32,32 +32,37 @@ class ProgramTest {
     void runsBothDocumentedPrograms() throws Exception {
         var health = Program.parse(Files.readString(EXAMPLES.resolve("health.jgl")));
         var greeting = Program.parse(Files.readString(EXAMPLES.resolve("greeting.jgl")));
-        assertEquals(new Program.Response(200, Map.of("ready", true)), health.get("/health"));
-        assertEquals(health.get("/health"), greeting.get("/health"));
+        assertEquals(new Program.Response(200, Map.of("ready", true)), health.get("/api/health"));
+        assertEquals(health.get("/api/health"), greeting.get("/api/health"));
         assertEquals(new Program.Response(200, Map.of("message", "Hello, Ada", "visits", 2L)),
-                greeting.get("/hello/Ada?visits=2"));
+                greeting.get("/api/hello/Ada?visits=2"));
         assertEquals(new Program.Response(400, Map.of("error", "Visits must be positive")),
-                greeting.get("/hello/Ada?visits=-1"));
-        assertEquals(404, greeting.get("/hello").status());
-        assertEquals(404, greeting.get("/not-here").status());
+                greeting.get("/api/hello/Ada?visits=-1"));
+        assertEquals(404, greeting.get("/api/hello").status());
+        assertEquals(404, greeting.get("/api/not-here").status());
+        assertEquals(404, greeting.get("/health").status());
+        assertEquals(404, greeting.get("/hello/Ada?visits=2").status());
+        assertEquals(404, greeting.get("/").status());
     }
 
     @Test
     void decodesOnlyOnceAndKeepsPathPlusLiteral() {
         var app = Program.parse(HELLO.replace("\n", "\r\n"));
-        assertEquals(Map.of("value", "Welcome é+%2F!"), app.get("/hello/%C3%A9+%252F?formal=true").body());
-        assertEquals(Map.of("value", "Hi A B", "formal", false), app.get("/hello/A%20B?formal=false").body());
+        assertEquals(Map.of("value", "Welcome é+%2F!"), app.get("/api/hello/%C3%A9+%252F?formal=true").body());
+        assertEquals(Map.of("value", "Hi A B", "formal", false), app.get("/api/hello/A%20B?formal=false").body());
         var echo = Program.parse("""
                 endpoint GET "/"
                     allow public
                     accepts q as Text from query
                     return {"q": q} with 200
                 end""");
-        assertEquals("a b+c&d", echo.get("/?q=a+b%2Bc%26d").body().get("q"));
-        assertEquals("x=y?z", echo.get("/?q=x=y?z").body().get("q"));
-        assertEquals("", echo.get("/?q=").body().get("q"));
-        assertEquals("invalid_query", echo.get("/?q").body().get("code"));
-        assertEquals("duplicate_query", echo.get("/?q=1&%71=2").body().get("code"));
+        assertEquals("a b+c&d", echo.get("/api?q=a+b%2Bc%26d").body().get("q"));
+        assertEquals("x=y?z", echo.get("/api?q=x=y?z").body().get("q"));
+        assertEquals("", echo.get("/api?q=").body().get("q"));
+        assertEquals("invalid_query", echo.get("/api?q").body().get("code"));
+        assertEquals("duplicate_query", echo.get("/api?q=1&%71=2").body().get("code"));
+        assertEquals(404, echo.get("/?q=test").status());
+        assertEquals(400, echo.get("/api/").status());
     }
 
     @Test
@@ -79,11 +84,11 @@ class ProgramTest {
                     end
                 end
                 """);
-        assertEquals(Map.of("id", 42L, "other", false), app.get("/42").body());
-        assertEquals(404, app.get("/9223372036854775807").status());
-        assertEquals(400, app.get("/-9223372036854775808").status());
-        assertEquals("invalid_input", app.get("/9223372036854775808").body().get("code"));
-        assertEquals(400, app.get("/+1").status());
+        assertEquals(Map.of("id", 42L, "other", false), app.get("/api/42").body());
+        assertEquals(404, app.get("/api/9223372036854775807").status());
+        assertEquals(400, app.get("/api/-9223372036854775808").status());
+        assertEquals("invalid_input", app.get("/api/9223372036854775808").body().get("code"));
+        assertEquals(400, app.get("/api/+1").status());
     }
 
     @Test
@@ -95,26 +100,30 @@ class ProgramTest {
                     allow public # comment
                     return {"greeting":"hi \\"猫\\" # \\n 👋","ok":true} with 200
                 end""");
-        assertEquals("hi \"猫\" # \n 👋", app.get("/").body().get("greeting"));
+        assertEquals("hi \"猫\" # \n 👋", app.get("/api").body().get("greeting"));
+        assertEquals("/api", Inspection.of(app).routes().getFirst().path());
+        assertEquals("/api/hello/{who}", Inspection.of(Program.parse(HELLO)).routes().getFirst().path());
     }
 
     @ParameterizedTest
     @CsvSource({
-            "/hello/A,missing_input",
-            "/hello/A?formal=yes,invalid_input",
-            "/hello/A?formal=true&formal=false,duplicate_query",
-            "/hello/A?formal=true&other=no,unknown_query",
-            "/hello/A?formal,invalid_query",
-            "/hello/A?formal=,invalid_input",
+            "/api/hello/A,missing_input",
+            "/api/hello/A?formal=yes,invalid_input",
+            "/api/hello/A?formal=true&formal=false,duplicate_query",
+            "/api/hello/A?formal=true&other=no,unknown_query",
+            "/api/hello/A?formal,invalid_query",
+            "/api/hello/A?formal=,invalid_input",
             "/hello/A B?formal=true,invalid_target",
+            "/api/hello/A B?formal=true,invalid_target",
             "/hello/A?formal=true#fragment,invalid_target",
-            "/hello/%４１?formal=true,invalid_encoding",
-            "/hello/%5C?formal=true,invalid_path",
-            "/hello/%2F?formal=true,invalid_path",
-            "/hello/%2e%2E?formal=true,invalid_path",
-            "/hello/%FF?formal=true,invalid_encoding",
-            "/hello/%?formal=true,invalid_encoding",
-            "/hello/%xz?formal=true,invalid_encoding"
+            "/api/hello/A?formal=true#fragment,invalid_target",
+            "/api/hello/%４１?formal=true,invalid_encoding",
+            "/api/hello/%5C?formal=true,invalid_path",
+            "/api/hello/%2F?formal=true,invalid_path",
+            "/api/hello/%2e%2E?formal=true,invalid_path",
+            "/api/hello/%FF?formal=true,invalid_encoding",
+            "/api/hello/%?formal=true,invalid_encoding",
+            "/api/hello/%xz?formal=true,invalid_encoding"
     })
     void rejectsBadRequests(String target, String code) {
         var result = Program.parse(HELLO).get(target);
@@ -166,8 +175,8 @@ class ProgramTest {
         }
         for (String fields : new String[]{"\"x\": s20 + s20", "\"x\": s19, \"y\": s19"}) {
             var program = Program.parse(source + "return {" + fields + "} with 200\nelse\nreturn {} with 200\nend\nend");
-            assertEquals(new Program.Response(500, Map.of("code", "text_limit")), program.get("/?expand=true"));
-            assertEquals(new Program.Response(200, Map.of()), program.get("/?expand=false"));
+            assertEquals(new Program.Response(500, Map.of("code", "text_limit")), program.get("/api?expand=true"));
+            assertEquals(new Program.Response(200, Map.of()), program.get("/api?expand=false"));
         }
     }
 
@@ -207,7 +216,7 @@ class ProgramTest {
     void isolatesVariablesBetweenConcurrentRequests() {
         var app = Program.parse(HELLO);
         IntStream.range(0, 200).parallel().forEach(i -> {
-            var result = app.get("/hello/" + i + "?formal=" + (i % 2 == 0));
+            var result = app.get("/api/hello/" + i + "?formal=" + (i % 2 == 0));
             assertEquals(i % 2 == 0 ? "Welcome " + i + "!" : "Hi " + i, result.body().get("value"));
         });
     }
@@ -222,15 +231,19 @@ class ProgramTest {
                     return {"code": name} with 400
                 end
                 """);
-        var returned = program.evaluate("/hello/private?visits=1");
+        var returned = program.evaluate("/api/hello/private?visits=1");
         assertEquals("GET /hello/{name}", returned.endpoint());
         assertNull(returned.failure());
         assertEquals(400, returned.response().status());
-        var invalid = program.evaluate("/hello/private?visits=private");
+        var invalid = program.evaluate("/api/hello/private?visits=private");
         assertEquals("GET /hello/{name}", invalid.endpoint());
         assertEquals(new Program.Failure("invalid_input", "visits"), invalid.failure());
-        var missing = program.evaluate("/private");
+        var missing = program.evaluate("/api/private");
         assertNull(missing.endpoint());
         assertEquals(new Program.Failure("not_found", null), missing.failure());
+        var unprefixed = program.evaluate("/hello/private?visits=1");
+        assertNull(unprefixed.endpoint());
+        assertEquals(404, unprefixed.response().status());
+        assertEquals(new Program.Failure("not_found", null), unprefixed.failure());
     }
 }

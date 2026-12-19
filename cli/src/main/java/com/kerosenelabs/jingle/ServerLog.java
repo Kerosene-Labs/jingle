@@ -55,6 +55,17 @@ final class ServerLog {
         write(status >= 500 ? Level.ERROR : status >= 400 ? Level.WARN : Level.INFO, "request", fields);
     }
 
+    /** Logs a built-in web UI request using a safe static route category. */
+    void webRequest(String id, String method, String route, int status, long nanos) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("id", id);
+        fields.put("method", method);
+        if (route != null) fields.put("route", route);
+        fields.put("status", status);
+        fields.put("duration_ms", Math.round(nanos / 1_000.0) / 1_000.0);
+        write(status >= 500 ? Level.ERROR : status >= 400 ? Level.WARN : Level.INFO, "request", fields);
+    }
+
     void requestFailed(String id, String method, String endpoint, Throwable error, long nanos) {
         var fields = requestFields(id, method, endpoint, 500, nanos);
         fields.put("code", "internal_error");

@@ -21,12 +21,12 @@ class WriteTest {
 
     @Test void dispatchesByMethodAndPath() throws Exception {
         var program = Program.parse(Files.readString(Path.of("../docs/examples/writes.jgl")));
-        var wrong = program.evaluate("/items/7");
+        var wrong = program.evaluate("/api/items/7");
         assertEquals(405, wrong.response().status());
         assertEquals(List.of(PUT, PATCH, DELETE), wrong.allowed());
-        assertEquals(404, program.get("/elsewhere").status());
-        assertEquals(204, program.evaluate(new Program.Input(DELETE, "/items/7", null, null)).response().status());
-        assertEquals(400, program.evaluate(new Program.Input(DELETE, "/items/invalid", null, null)).response().status());
+        assertEquals(404, program.get("/api/elsewhere").status());
+        assertEquals(204, program.evaluate(new Program.Input(DELETE, "/api/items/7", null, null)).response().status());
+        assertEquals(400, program.evaluate(new Program.Input(DELETE, "/api/items/invalid", null, null)).response().status());
         assertEquals("JGL103", assertThrows(SourceError.class, () -> Program.parse(CREATE + CREATE)).diagnostic().code());
         assertThrows(SourceError.class, () -> Program.parse(CREATE.replace("201", "204")));
         assertThrows(SourceError.class, () -> Program.parse(CREATE.replace("POST", "TRACE")));
@@ -39,11 +39,11 @@ class WriteTest {
                 "{\"quantity\":null}", "{\"quantity\":true}", "{\"quantity\":1.5}",
                 "{\"quantity\":\"1\"}", "{\"quantity\":9223372036854775808}",
                 "{\"quantity\":1,\"quantity\":2}", "{\"quantity\":1,\"other\":0}")) {
-            assertEquals(400, program.evaluate(new Program.Input(POST, "/items", body, "application/json"))
+            assertEquals(400, program.evaluate(new Program.Input(POST, "/api/items", body, "application/json"))
                     .response().status(), body);
         }
-        assertEquals(415, program.evaluate(new Program.Input(POST, "/items", "{}", "text/plain")).response().status());
-        assertEquals(413, program.evaluate(new Program.Input(POST, "/items", "é".repeat(524289),
+        assertEquals(415, program.evaluate(new Program.Input(POST, "/api/items", "{}", "text/plain")).response().status());
+        assertEquals(413, program.evaluate(new Program.Input(POST, "/api/items", "é".repeat(524289),
                 "application/json")).response().status());
     }
 
@@ -62,9 +62,9 @@ class WriteTest {
                 """;
         checker.newScope().definition("items/item.jgl", source);
         var app = checker.check();
-        assertEquals(Map.of("saved", true), app.evaluate(new Program.Input(POST, "/items?save=true",
+        assertEquals(Map.of("saved", true), app.evaluate(new Program.Input(POST, "/api/items?save=true",
                 "{\"rows\":[{\"name\":\"Ada\"}]}", "Application/JSON; charset=UTF-8")).response().body());
-        assertEquals(400, app.evaluate(new Program.Input(POST, "/items?save=true",
+        assertEquals(400, app.evaluate(new Program.Input(POST, "/api/items?save=true",
                 "{\"rows\":[{\"name\":42}]}", "application/json")).response().status());
         var broken = new ResourceChecker();
         broken.type("Result.jgl", "type Result\n has saved as Text\nend\n");

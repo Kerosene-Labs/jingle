@@ -97,8 +97,8 @@ class StaticAnalysisTest {
             assertEquals(i == 0 ? "first" : "second", join.parameter().name());
             assertEquals(List.of(incoming.get(i).source()), join.requiredCalls());
         }
-        assertEquals(Map.of("tags", "[one] [two]"), program.get("/tags?left=one&right=two").body());
-        assertEquals(400, program.get("/tags?left=&right=two").status());
+        assertEquals(Map.of("tags", "[one] [two]"), program.get("/api/tags?left=one&right=two").body());
+        assertEquals(400, program.get("/api/tags?left=&right=two").status());
     }
 
     @Test
@@ -209,7 +209,7 @@ class StaticAnalysisTest {
         assertEquals(3, edits.size());
         var text = Rename.apply(snapshot.texts().get("route"), edits);
         assertTrue(text.contains("\\u007bperson\\u007d/{id}"));
-        assertEquals("Ada", Program.parse(text).get("/api/Ada/1").body().get("name"));
+        assertEquals("Ada", Program.parse(text).get("/api/api/Ada/1").body().get("name"));
     }
 
     @Test

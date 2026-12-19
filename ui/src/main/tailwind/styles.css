@@ -1,0 +1,7 @@
+/* Source for assets/styles.css. Rebuild it after changing a class in HtmlRenderer: see docs/ui.md. */
+@import "tailwindcss" source(none);
+@source "../java/com/kerosenelabs/jingle/ui/HtmlRenderer.java";
+
+/* htmx injects these rules itself by default, which the Content-Security-Policy forbids. */
+.htmx-indicator { visibility: hidden; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { visibility: visible; }

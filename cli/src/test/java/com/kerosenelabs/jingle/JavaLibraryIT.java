@@ -57,9 +57,9 @@ class JavaLibraryIT {
         assertTrue(run(jar, "", 1, "check", source).contains("JGL114"));
         assertEquals("OK " + source, run(jar, grants, 0, "check", source));
         assertEquals("{\"status\":200,\"body\":{\"names\":[\"ADA\",\"LIN\"]}}",
-                run(jar, grants, 0, "eval", source, "/names/Ada"));
+                run(jar, grants, 0, "eval", source, "/api/names/Ada"));
         assertEquals("{\"status\":400,\"body\":{\"error\":\"Lookup timed out\"}}",
-                run(jar, grants, 0, "eval", source, "/names/slow"));
+                run(jar, grants, 0, "eval", source, "/api/names/slow"));
         String text = Files.readString(Path.of(source));
         Path missing = temp.resolve("missing.jgl");
         Files.writeString(missing, text.substring(0, text.indexOf("on Timeout")) + "end\nend\n");
@@ -117,14 +117,14 @@ class JavaLibraryIT {
         String grant = "example.Fixture.convert(Text):Text";
         assertEquals("OK " + file, run(jar, grant, 0, "check", file.toString()));
         assertEquals("{\"status\":200,\"body\":{\"value\":\"Ada1\"}}",
-                run(jar, grant, 0, "eval", file.toString(), "/Ada"));
+                run(jar, grant, 0, "eval", file.toString(), "/api/Ada"));
         String sanitized = "{\"status\":500,\"body\":{\"code\":\"java_failure\"}}";
-        for (String target : List.of("/bad", "/null", "/invalid")) {
+        for (String target : List.of("/api/bad", "/api/null", "/api/invalid")) {
             assertEquals(sanitized, run(jar, grant, 0, "eval", file.toString(), target));
         }
         Files.writeString(file, source.replace("Fixture.convert", "Fixture.malformed").replace("returns Text", "returns List of Text"));
-        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", file.toString(), "/Ada"));
-        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", file.toString(), "/lazy"));
+        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", file.toString(), "/api/Ada"));
+        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", file.toString(), "/api/lazy"));
         Files.writeString(file, source.replace("returns Text", "returns Integer"));
         assertTrue(run(jar, "example.Fixture.convert(Text):Integer", 1, "check", file.toString()).contains("JGL114"));
         for (String method : List.of("hidden", "instance", "missing")) {
