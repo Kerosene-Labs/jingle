@@ -33,7 +33,7 @@ OK store
 {"status":200,"body":{"ready":true}}
 ```
 
-`new` copies the [catalog](examples/catalog/) from the JAR and refuses to overwrite an existing directory. Each directory under `resources/` holds one resource. At runtime Jingle mounts every endpoint under `/api`. `eval` runs one request in memory without opening a port.
+`new` copies the [catalog](examples/catalog/) from the JAR and refuses to overwrite an existing directory. Each directory under `resources/` holds one resource. The report file starts with `import` lines for the helper and the type it uses from other files. At runtime Jingle mounts every endpoint under `/api`. `eval` runs one request in memory without opening a port.
 
 Change `"Report for "` in `store/resources/reports/lib/labels.jgl` and repeat the first `eval`. Run `jingle add resource Customer` inside the directory to [add a resource](resources.md).
 
@@ -97,7 +97,7 @@ Run `./jingle eval docs/examples/numbers /api/numbers/-7` to parse a number and 
 ./jingle check docs/examples/catalog/resources/reports/report.jgl
 ```
 
-A file inside a project is checked together with that project, because it can use the project's types and helpers. An error in another file therefore fails the check too. A file outside a project is checked alone.
+A file inside a project is checked together with that project, because its imports point at the project's other files. An error in another file therefore fails the check too. A file outside a project is checked alone, so it can't import anything. See [imports](reference.md#imports).
 
 Use `jingle check --json .` inside a project to locate a misplaced source or a response that disagrees with its declared type. If you have an older `src/routes/` project, [migrate its routes and helpers](reference.md#resource-projects) first.
 

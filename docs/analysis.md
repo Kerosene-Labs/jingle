@@ -16,14 +16,14 @@ The first command lists declarations and references. The second selects the `lab
 The expression `{"label": label(name)}` contains two different uses of the same word. Try the function call instead.
 
 ```sh
-./jingle analyze docs/examples/catalog --at resources/reports/report.jgl:5:26
+./jingle analyze docs/examples/catalog --at resources/reports/report.jgl:8:26
 ```
 
-The definition now points to the private [label function](examples/catalog/resources/reports/lib/labels.jgl). It accepts a Text parameter and returns Text. Changing the helper can affect the report without changing the response contract.
+The definition now points to the private [label function](examples/catalog/resources/reports/lib/labels.jgl). It accepts a Text parameter and returns Text. Changing the helper can affect the report without changing the response contract. The references list the `import label` line on line 1 with the relation `IMPORT`, then the call on line 8. An `IMPORT` reference shows where a file brings a name in. It is not a call or a dependency, so it adds nothing to `calls`, `affected` or `effects`.
 
-In either query, `responses` connects the typed field to the expression that supplies its value. The report names `GET /reports/{name}`, points to `label(name)` on line 5 and identifies the input `name` and the helper it calls. If a condition selects between responses, `guards` explains the path to each. A helper used for only one field in a branch selects that field. Changing the condition can affect every field in both branches. This information covers declared 200 responses. Error payloads have independent shapes.
+In either query, `responses` connects the typed field to the expression that supplies its value. The report names `GET /reports/{name}`, points to `label(name)` on line 8 and identifies the input `name` and the helper it calls. If a condition selects between responses, `guards` explains the path to each. A helper used for only one field in a branch selects that field. Changing the condition can affect every field in both branches. This information covers declared 200 responses. Error payloads have independent shapes.
 
-In an editor, use **Go to Definition** on each occurrence. **Find References** follows the selected declaration across files. Rename previews update checked uses, including path placeholders and typed success keys. A replacement must be a [valid identifier](reference.md#source-rules) and preserve the binding of every other use. Error payload keys and unrelated strings stay unchanged. Renaming a query input or response field can change the public API. Review callers outside this project separately.
+In an editor, use **Go to Definition** on each occurrence. **Find References** follows the selected declaration across files. Rename previews update checked uses, including import lines, path placeholders and typed success keys. Import paths stay the same. Rename is unavailable until the project checks without errors, so an unused import blocks it until you remove the line. A replacement must be a [valid identifier](reference.md#source-rules) and preserve the binding of every other use. Error payload keys and unrelated strings stay unchanged. Renaming a query input or response field can change the public API. Review callers outside this project separately.
 
 ## Which functions depend on shared state?
 
@@ -59,7 +59,7 @@ Each `calls` entry names the caller, target and source location. The `arguments`
 
 ## How to read a report
 
-- `symbols` lists declarations in source order, each with a definition, signature, effects, execution classification and captured constants. `references` lists direct uses with `source`, `from`, `target` and a relation of `READ`, `APPEND`, `CALL`, `RETURNS`, `FIELD` or `PLACEHOLDER`. `warnings` lists non-blocking findings.
+- `symbols` lists declarations in source order, each with a definition, signature, effects, execution classification and captured constants. `references` lists direct uses with `source`, `from`, `target` and a relation of `READ`, `APPEND`, `CALL`, `RETURNS`, `FIELD`, `PLACEHOLDER` or `IMPORT`. `warnings` lists non-blocking findings.
 - An ID has the form `file:line:column`. Pass the exact ID or a reference location to `--at`. Paths are relative to the project. Line and column are one-based. Columns and lengths use UTF-16 code units. IDs can move after an edit.
 - With `--at`, the result contains the selected `symbol`, direct `references`, outgoing `calls` and transitively `affected` declarations. Dependencies include both branches of a condition, local initializers, inputs and declared response fields. The report describes potential impact. It cannot know which callers outside Jingle use the service.
 - `effects` lists request reads (`READ_PATH`, `READ_QUERY`) and `RESPOND` for producing a response. The `JAVA` effect marks imported methods and their callers as `LOCAL_ONLY`. The tools resolve imports without executing them. They cannot describe side effects inside a trusted library. `ARGUMENTS_ONLY` describes a pure function whose dependency tree needs no shared values. `REQUIRES_CONSTANTS` also requires the named immutable values. Other declarations are `LOCAL_ONLY`. All execution remains local. These facts say nothing about transfer cost, deployment compatibility or retry safety.

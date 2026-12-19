@@ -21,7 +21,7 @@ import java "java.lang.Long.parseLong" as parseInteger
     fails with InvalidInteger on "java.lang.NumberFormatException"
 ```
 
-Use the alias like any other function when the import declares no failures. For a fallible import, use `match` in the endpoint. The example binds `number` only in the success arm. A failure arm receives no Java exception or message.
+Use the alias like any other function when the import declares no failures. For a fallible import, use `match` in the endpoint. The example binds `number` only in the success arm. A failure arm receives no Java exception or message. `import java` is its own declaration, so it stays in the file that declares it. Other files in the same resource bring the alias in with a normal [import line](reference.md#imports), such as `import parseInteger from "./lib/numbers"`.
 
 Run `./jingle check fixtures/invalid/missing-java-case.jgl`. It exits 1 with JGL115 at the call on line 9. Restore the missing `on InvalidInteger` arm as shown in [number.jgl](examples/numbers/resources/numbers/number.jgl). Every case must return a response on every path.
 

@@ -1,6 +1,6 @@
 # Indentation blocks and explicit imports
 
-**Status:** approved by the maintainer on 2026-12-19. Not yet implemented.
+**Status:** approved by the maintainer on 2026-12-19. Implemented.
 
 ## Intent
 

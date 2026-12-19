@@ -34,9 +34,32 @@ OK docs/examples/catalog
 {"status":200,"body":{"label":"Report for Ada"}}
 ```
 
-The [health definition](examples/catalog/resources/health/health.jgl) declares `returns Status`. Its [Status type](examples/catalog/types/status.jgl) lives at project scope. Health is API only. The report resource starts with `web`, so it also appears in the [web console](ui.md#choose-what-people-see). The [report definition](examples/catalog/resources/reports/report.jgl) uses a [private helper](examples/catalog/resources/reports/lib/labels.jgl) and exposes [Summary](examples/catalog/resources/reports/types/summary.jgl) to the project.
+The [health definition](examples/catalog/resources/health/health.jgl) imports `Status` from `types/status` and declares `returns Status`. Its [Status type](examples/catalog/types/status.jgl) lives at project scope. Health is API only. The report resource starts with `web`, so it also appears in the [web console](ui.md#choose-what-people-see). The [report definition](examples/catalog/resources/reports/report.jgl) imports a [private helper](examples/catalog/resources/reports/lib/labels.jgl) and the [Summary](examples/catalog/resources/reports/types/summary.jgl) type. Another resource can import `Summary` too, but not the helper.
 
 In a copy, replace `true` in the health response with `42`. Checking the directory reports JGL204 because the successful response must contain a Boolean. Restore `true` and check again. The [reference](reference.md#resource-projects) covers placement, naming and type checking.
+
+## Import what a file uses
+
+A file sees only the names it declares or imports. The [report definition](examples/catalog/resources/reports/report.jgl) starts with two lines for the names it takes from other files.
+
+```jingle
+import label from "./lib/labels"
+import Summary from "./types/summary"
+```
+
+`./` means a file in or below the importing file's directory. A file elsewhere, such as the Status type that Health imports, uses a path from the project root: `import Status from "types/status"`. A helper can be imported only within its resource, while a type can be imported from anywhere in the project. Type files cannot import. The [reference](reference.md#imports) has every rule.
+
+In a copy of the catalog, delete the first line of `resources/reports/report.jgl` and check the project.
+
+```sh
+jingle check .
+```
+
+```text
+resources/reports/report.jgl:7:26 [JGL108] Unknown name 'label'. Add 'import label from "./lib/labels"'.
+```
+
+Put the line back and check again. The project passes. In an editor, the quick fix **Import 'label' from './lib/labels'** adds it for you. If you change an import to a wrong path such as `./lib/Labels`, the JGL205 error names the right one. An import that nothing uses is JGL206. Delete it.
 
 ## Connect an agent over MCP
 
@@ -76,7 +99,7 @@ The client starts a local process using [MCP standard I/O](https://modelcontextp
 | `call_hierarchy` | `{"symbol":"resources/reports/lib/labels.jgl:1:10"}` | Direct incoming and outgoing calls with [argument and branch dependencies](analysis.md#which-calls-need-another-result-first) |
 | `preview_rename` | `{"symbol":"resources/reports/lib/labels.jgl:1:10","newName":"heading"}` | Validated replacement spans with new text, or a reason the rename was rejected |
 
-In the catalog, `list_symbols` with query `label` returns both a function and a field. Use the function’s ID with `call_hierarchy` to find `GET /reports/{name}`. Preview renaming it to `heading`. Expect edits in the helper and report definition. The JSON key and the field in Summary stay unchanged. [Trace the same change in the CLI](analysis.md).
+In the catalog, `list_symbols` with query `label` returns both a function and a field. Use the function’s ID with `call_hierarchy` to find `GET /reports/{name}`. Preview renaming it to `heading`. Expect edits in the helper, the import line and the call in the report definition. The JSON key and the field in Summary stay unchanged. [Trace the same change in the CLI](analysis.md).
 
 Use the exact ID of a declaration from the current inventory. The server compares IDs to declarations in the selected project and never opens a path supplied as an ID. IDs use one-based UTF-16 source positions. Refresh them after changes. A rename preview contains proposed replacements only. Apply them in a separate editor workflow and check the result.
 
@@ -94,13 +117,13 @@ Run against the catalog. Send these arguments to `check_changes` to add a requir
 }
 ```
 
-Expect `isError: true` with JGL204. The field diagnostic identifies the route and the new declaration. Its `field.endpoint` is `GET /reports/{name}` and `field.declaration` points to `greeting` on line 3 of the proposed type. Its missing value is in `resources/reports/report.jgl`. Now send all three files together.
+Expect `isError: true` with JGL204. The field diagnostic identifies the route and the new declaration. Its `field.endpoint` is `GET /reports/{name}` and `field.declaration` points to `greeting` on line 3 of the proposed type. Its missing value is in `resources/reports/report.jgl`. Now send all three files together. The report imports `welcome` from the new helper file.
 
 ```json
 {
   "files": {
     "resources/reports/types/summary.jgl": "type Summary\n    has label as Text\n    has greeting as Text\n",
-    "resources/reports/report.jgl": "resource Report\n    endpoint GET \"/{name}\" returns Summary\n        allow public\n        accepts name as Text from path\n        return {\"label\": label(name), \"greeting\": welcome} with 200\n",
+    "resources/reports/report.jgl": "import label from \"./lib/labels\"\nimport Summary from \"./types/summary\"\nimport welcome from \"./lib/greeting\"\n\nresource Report\n    endpoint GET \"/{name}\" returns Summary\n        allow public\n        accepts name as Text from path\n        return {\"label\": label(name), \"greeting\": welcome} with 200\n",
     "resources/reports/lib/greeting.jgl": "let welcome as Text be \"hello\"\n"
   }
 }

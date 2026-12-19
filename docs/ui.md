@@ -17,6 +17,9 @@ Open the `Web UI:` URL from the startup output. Your browser will warn about the
 Put `web` before `resource` to show it in the console. A plain `resource` is API only, and its console address returns 404.
 
 ```jingle
+import label from "./lib/labels"
+import Summary from "./types/summary"
+
 web resource Report
     endpoint GET "/{name}" returns Summary
         allow public

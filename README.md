@@ -10,6 +10,9 @@ Jingle is a statically typed, interpreted language for REST APIs. Routes, reques
 Here's the [Report resource](docs/examples/catalog/resources/reports/report.jgl) from the catalog example. It declares `GET /reports/{name}` and mounts it at `GET /api/reports/{name}` at runtime.
 
 ```jingle
+import label from "./lib/labels"
+import Summary from "./types/summary"
+
 web resource Report
     endpoint GET "/{name}" returns Summary
         allow public
@@ -17,7 +20,7 @@ web resource Report
         return {"label": label(name)} with 200
 ```
 
-The [private function](docs/examples/catalog/resources/reports/lib/labels.jgl) decides how to format the label. The [response type](docs/examples/catalog/resources/reports/types/summary.jgl) defines what callers receive.
+The [private function](docs/examples/catalog/resources/reports/lib/labels.jgl) decides how to format the label. The [response type](docs/examples/catalog/resources/reports/types/summary.jgl) defines what callers receive. Each file [imports](docs/reference.md#imports) the names it uses from other files.
 
 ```jingle
 type Summary
@@ -27,7 +30,7 @@ type Summary
 Add `has count as Integer` to `Summary` and run the checker. It catches the missing field at the return statement.
 
 ```text
-resources/reports/report.jgl:5:37 [JGL204] Missing Summary.count (Integer) in the 200 response from GET /reports/{name}. See resources/reports/types/summary.jgl:3:9.
+resources/reports/report.jgl:8:37 [JGL204] Missing Summary.count (Integer) in the 200 response from GET /reports/{name}. See resources/reports/types/summary.jgl:3:9.
 ```
 
 Jingle [checks every success branch](docs/analysis.md#what-did-a-new-field-break) against the updated type, even branches your tests never reach.

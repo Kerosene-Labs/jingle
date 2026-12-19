@@ -7,7 +7,10 @@
 
 (* A single file passed to check. It can also be a resourceFile. At least one endpoint
    is required. Only resource projects can run. *)
-file        = { shared | function | javaImport | endpoint } ;
+file        = { jingleImport }, { shared | function | javaImport | endpoint } ;
+(* One name per line, before any declaration. The path has no ".jgl". A standalone
+   file has nothing to import from, and type files cannot import. *)
+jingleImport = "import", name, "from", string, line ;
 (* The declared list type covers a direct array initializer. Other array
    literals, including nested ones, carry their own type annotation. *)
 shared      = "let", name, "as", type, "be", initializer, line ;
@@ -67,10 +70,10 @@ literalChar = letter | digit | "-" | "_" ;
 
 (* A resource project has a separate scope per resource. Helper files contain
    only shared, function and Java import declarations. Type files define one response shape. *)
-resourceFile = [ "web" ], "resource", name, line, indent,
+resourceFile = { jingleImport }, [ "web" ], "resource", name, line, indent,
                { shared | function | javaImport | resourceGet }, dedent ;
 resourceGet  = "endpoint", method, string, [ "returns", name ], line, indent,
                "allow", "public", line, { input }, block, dedent ;
 typeFile     = "type", name, line, indent, typeField, { typeField }, dedent ;
 typeField    = "has", name, "as", type, line ;
-helperFile   = { shared | function | javaImport } ;
+helperFile   = { jingleImport }, { shared | function | javaImport } ;
