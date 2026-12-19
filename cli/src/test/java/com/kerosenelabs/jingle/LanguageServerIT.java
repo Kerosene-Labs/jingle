@@ -33,7 +33,7 @@ class LanguageServerIT {
                 send(input, 1, "initialize", Map.of("capabilities", Map.of()));
                 send(input, null, "initialized", Map.of());
                 send(input, null, "textDocument/didOpen", Map.of("textDocument", Map.of(
-                        "uri", uri, "version", 1, "languageId", "jingle", "text", "# hello\r\n  let x as Text be \"👋\" + name")));
+                        "uri", uri, "version", 1, "languageId", "jingle", "text", "# hello\r\nlet x as Text be \"👋\" + name")));
                 send(input, "tokens", "textDocument/semanticTokens/full", target);
                 send(input, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 2),
                         "contentChanges", List.of(Map.of("text", "Text 123 true\n\"unfinished\nfunction f returns Text"))));
@@ -58,11 +58,11 @@ class LanguageServerIT {
             var problem = read(output);
             assertEquals("textDocument/publishDiagnostics", problem.path("method").asText());
             assertEquals("JGL108", problem.at("/params/diagnostics/0/code").asText());
-            assertEquals(26, problem.at("/params/diagnostics/0/range/start/character").asInt());
+            assertEquals(24, problem.at("/params/diagnostics/0/range/start/character").asInt());
             var first = read(output);
             assertEquals("tokens", first.path("id").asText());
-            assertEquals(List.of("0:0:7:comment", "1:2:3:keyword", "1:6:1:variable", "1:8:2:keyword",
-                    "1:11:4:type", "1:16:2:keyword", "1:19:4:string", "1:24:1:operator", "1:26:4:variable"), decode(first, legend));
+            assertEquals(List.of("0:0:7:comment", "1:0:3:keyword", "1:4:1:variable", "1:6:2:keyword",
+                    "1:9:4:type", "1:14:2:keyword", "1:17:4:string", "1:22:1:operator", "1:24:4:variable"), decode(first, legend));
             assertEquals(2, read(output).at("/params/version").asInt());
             assertEquals(List.of("0:0:4:type", "0:5:3:number", "0:9:4:enumMember", "1:0:11:string",
                             "2:0:8:keyword", "2:9:1:variable", "2:11:7:keyword", "2:19:4:type"),
@@ -167,7 +167,7 @@ class LanguageServerIT {
             assertTrue(read(out).path("result").isNull());
             send(in, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", typeUri, "version", 2),
                     "contentChanges", List.of(Map.of("text", Files.readString(summary)
-                            .replace("end", "    has active as Boolean\nend")))));
+                            + "    has active as Boolean\n"))));
             var missing = read(out).at("/params/diagnostics/0");
             assertTrue(missing.path("message").asText().contains("Summary.active"));
             assertEquals(2, missing.at("/relatedInformation/0/location/range/start/line").asInt());
@@ -198,7 +198,7 @@ class LanguageServerIT {
             assertTrue(read(out).path("result").toString().contains("\"name\""));
             send(in, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 4),
                     "contentChanges", List.of(Map.of("text", "web "))));
-            assertEquals("JGL001", read(out).at("/params/diagnostics/0/code").asText());
+            assertEquals("JGL003", read(out).at("/params/diagnostics/0/code").asText());
             send(in, "prefix", "textDocument/completion", Map.of("textDocument", target,
                     "position", Map.of("line", 0, "character", 4)));
             var afterPrefix = read(out).path("result");
@@ -222,7 +222,7 @@ class LanguageServerIT {
         var doc = Map.of("uri", uri);
         var text = Files.readString(CliIT.EXAMPLES.resolve("tags/resources/tags/tag.jgl"))
                 .replace("combine(a, b)", "combine(decorate(\"x,y\"), b)");
-        var line = text.lines().toList().get(24);
+        var line = text.lines().toList().get(21);
         var process = CliIT.command("lsp").redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try (var in = process.getOutputStream(); var out = process.getInputStream()) {
             send(in, 1, "initialize", Map.of("capabilities", Map.of()));
@@ -234,12 +234,12 @@ class LanguageServerIT {
                     "uri", uri, "version", 1, "text", text, "languageId", "jingle")));
             assertEquals("JGL301", read(out).at("/params/diagnostics/0/code").asText());
             send(in, 2, "textDocument/signatureHelp", Map.of("textDocument", doc,
-                    "position", Map.of("line", 24, "character", line.indexOf(",y") + 1)));
+                    "position", Map.of("line", 21, "character", line.indexOf(",y") + 1)));
             var inner = read(out).path("result");
             assertEquals(0, inner.path("activeParameter").intValue());
             assertEquals("function decorate(value as Text) returns Text", inner.at("/signatures/0/label").asText());
 
-            var point = Map.of("line", 24, "character", line.indexOf(", b") + 1);
+            var point = Map.of("line", 21, "character", line.indexOf(", b") + 1);
             send(in, 3, "textDocument/signatureHelp", Map.of("textDocument", doc, "position", point));
             var outer = read(out).path("result");
             assertEquals(1, outer.path("activeParameter").asInt());
@@ -270,12 +270,54 @@ class LanguageServerIT {
             send(in, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 4),
                     "contentChanges", List.of(Map.of("text", imports))));
             assertTrue(read(out).at("/params/diagnostics").isEmpty());
-            var imported = Map.of("textDocument", doc, "position", Map.of("line", 16, "character", 16));
+            var imported = Map.of("textDocument", doc, "position", Map.of("line", 14, "character", 16));
             send(in, "import", "textDocument/definition", imported);
-            assertEquals(7, read(out).at("/result/range/start/line").intValue());
+            assertEquals(6, read(out).at("/result/range/start/line").intValue());
             send(in, "import-hover", "textDocument/hover", imported);
             assertTrue(read(out).at("/result/contents/value").asText().contains("Calls Java"));
             send(in, 8, "shutdown", null);
+            assertTrue(read(out).path("result").isNull());
+            send(in, null, "exit", null);
+            assertTrue(process.waitFor(5, TimeUnit.SECONDS));
+            assertEquals(0, process.exitValue());
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    @Test
+    void completesOnBlankLinesInsideABlockWithoutOfferingATerminator() throws Exception {
+        String uri = "untitled:blank.jgl";
+        var doc = Map.of("uri", uri);
+        String text = """
+                endpoint GET "/{id}"
+                    allow public
+                    accepts id as Text from path
+                %s
+                    return {"id": id} with 200
+                %s""".formatted("    ", "    ");
+        var process = CliIT.command("lsp").redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try (var in = process.getOutputStream(); var out = process.getInputStream()) {
+            send(in, 1, "initialize", Map.of("capabilities", Map.of()));
+            read(out);
+            send(in, null, "initialized", Map.of());
+            send(in, null, "textDocument/didOpen", Map.of("textDocument", Map.of(
+                    "uri", uri, "version", 1, "text", text, "languageId", "jingle")));
+            assertTrue(read(out).at("/params/diagnostics").isEmpty());
+            for (int line : new int[]{3, 5}) {
+                send(in, line, "textDocument/completion", Map.of("textDocument", doc,
+                        "position", Map.of("line", line, "character", 4)));
+                assertEquals(List.of("id"), read(out).path("result").findValuesAsText("label"), "line " + line);
+            }
+            send(in, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 2),
+                    "contentChanges", List.of(Map.of("text", "resource Item\n"))));
+            assertEquals("JGL003", read(out).at("/params/diagnostics/0/code").asText());
+            send(in, "keywords", "textDocument/completion", Map.of("textDocument", doc,
+                    "position", Map.of("line", 1, "character", 0)));
+            var keywords = read(out).path("result").findValuesAsText("label");
+            assertTrue(keywords.contains("endpoint"), keywords.toString());
+            assertFalse(keywords.contains("end"), keywords.toString());
+            send(in, "stop", "shutdown", null);
             assertTrue(read(out).path("result").isNull());
             send(in, null, "exit", null);
             assertTrue(process.waitFor(5, TimeUnit.SECONDS));

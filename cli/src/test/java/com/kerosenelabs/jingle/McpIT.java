@@ -40,8 +40,6 @@ class McpIT {
                     endpoint GET "/"
                         allow public
                         return {} with 200
-                    end
-                end
                 """);
         var server = CliIT.command("mcp").start();
         try {
@@ -98,7 +96,7 @@ class McpIT {
             input.println("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
             var changes = CliIT.JSON.createObjectNode();
             var files = changes.putObject("files");
-            files.put(summary, original.replace("end", "    has greeting as Text\nend"));
+            files.put(summary, original + "    has greeting as Text\n");
             var failure = call("check_changes", changes.toString()).path("result");
             assertTrue(failure.path("isError").asBoolean());
             assertEquals("MISSING", failure.at("/structuredContent/error/field/reason").asText());
@@ -206,7 +204,7 @@ class McpIT {
             assertTrue(call("analyze_impact", "{\"symbol\":\"../outside.jgl:1:1\"}").at("/result/isError").asBoolean());
             Path report = project.resolve("resources/reports/report.jgl");
             String source = Files.readString(report);
-            Files.writeString(report, source.replace("return {", "let lines as List of Text be []\n        for each item in [name] as List of Text\n            add label(item) to lines\n        end\n        return {"));
+            Files.writeString(report, source.replace("return {", "let lines as List of Text be []\n        for each item in [name] as List of Text\n            add label(item) to lines\n        return {"));
             var item = call("list_symbols", "{\"query\":\"item\"}").at("/result/structuredContent/symbols/0");
             assertEquals("ITERATOR", item.path("kind").asText());
             var rename = CliIT.JSON.createObjectNode().put("symbol", item.path("id").asText()).put("newName", "person");

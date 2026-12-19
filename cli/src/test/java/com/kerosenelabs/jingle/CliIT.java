@@ -178,7 +178,7 @@ class CliIT {
         String file = "resources/greetings/greeting.jgl";
         var inventory = JSON.readTree(invoke(0, "analyze", project));
         assertTrue(inventory.path("warnings").isEmpty());
-        var detail = JSON.readTree(invoke(0, "analyze", project, "--at", file + ":17:32"));
+        var detail = JSON.readTree(invoke(0, "analyze", project, "--at", file + ":15:32"));
         assertEquals("greet", detail.at("/symbol/definition/name").asText());
         assertEquals("REQUIRES_CONSTANTS", detail.at("/symbol/execution").asText());
         assertEquals("prefix", detail.at("/symbol/captures/0/name").asText());
@@ -251,6 +251,7 @@ class CliIT {
             }
         }
         invoke(0, command("add", "resource", "Customer").directory(project.toFile()));
+        assertEquals("OK .", invoke(0, command("check", ".").directory(project.toFile())));
         assertTrue(Files.exists(project.resolve("resources/customers/customer.jgl")));
         assertEquals(200, JSON.readTree(invoke(0, "eval", project.toString(), "/api/customers")).path("status").asInt());
         var helper = project.resolve("resources/reports/lib/labels.jgl");
@@ -283,8 +284,8 @@ class CliIT {
         Path first = project.resolve(path);
         Path second = first.resolveSibling("more.jgl");
         String original = Files.readString(first);
-        Files.writeString(first, "function label returns Text\naccepts name as Text\nreturn name");
-        Files.writeString(second, "end");
+        Files.writeString(first, "# Label one report.\n\nfunction label returns Text");
+        Files.writeString(second, "    accepts name as Text\n    return name");
         var result = JSON.readTree(invoke(1, "check", "--json", project.toString()));
         assertEquals(path, result.path("file").asText());
         assertEquals(3, result.path("error").path("line").asInt());

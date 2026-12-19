@@ -45,7 +45,8 @@ class ResourceIT {
             assertEquals(1, add(name), name);
             assertFalse(Files.exists(project.resolve("resources")));
         }
-        write("resources/services/service.jgl", "resource Service\nend");
+        write("resources/services/service.jgl",
+                "resource Service\n    endpoint GET \"/\"\n        allow public\n        return {} with 200\n");
         assertEquals("resources/services/service.jgl", fails("JGL201").file());
     }
 

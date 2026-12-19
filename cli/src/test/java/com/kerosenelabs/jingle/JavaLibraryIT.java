@@ -60,7 +60,7 @@ class JavaLibraryIT {
                 run(jar, 0, "eval", source, "/api/names/slow"));
         String text = Files.readString(example.resolve("resources/names/name.jgl"));
         Path missing = temp.resolve("missing.jgl");
-        Files.writeString(missing, text.substring(0, text.indexOf("on Timeout")) + "end\nend\nend\n");
+        Files.writeString(missing, text.substring(0, text.indexOf("on Timeout")));
         String diagnostic = run(jar, 1, "check", missing.toString());
         assertTrue(diagnostic.contains("JGL115") && diagnostic.contains("Timeout"), diagnostic);
         Files.writeString(missing, text.replace("List of Text", "List of Boolean"));
@@ -102,16 +102,14 @@ class JavaLibraryIT {
         Path file = Files.createDirectories(project.resolve("resources/names")).resolve("name.jgl");
         String source = """
                 resource Name
-                import java "example.Fixture.convert" as convert
-                    accepts name as Text
-                    returns Text
-                end
-                endpoint GET "/{name}"
-                    allow public
-                    accepts name as Text from path
-                    return {"value": convert(name)} with 200
-                end
-                end
+                    import java "example.Fixture.convert" as convert
+                        accepts name as Text
+                        returns Text
+
+                    endpoint GET "/{name}"
+                        allow public
+                        accepts name as Text from path
+                        return {"value": convert(name)} with 200
                 """;
         Files.writeString(file, source);
         assertEquals("OK " + file, run(jar, 0, "check", file.toString()));

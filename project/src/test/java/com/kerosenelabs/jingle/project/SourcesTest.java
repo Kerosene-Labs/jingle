@@ -30,6 +30,16 @@ class SourcesTest {
     }
 
     @Test
+    void scaffoldsIndentedResources() throws Exception {
+        assertEquals("""
+                resource Customer
+                    endpoint GET "/"
+                        allow public
+                        return {} with 200
+                """, Files.readString(Sources.addResource(project, "Customer")));
+    }
+
+    @Test
     void overlaysNewAndChangedFilesButNeverFollowsLinksOrEscapesTheRoot(@TempDir Path other) throws Exception {
         Path original = Sources.addResource(project, "Customer");
         String text = Files.readString(original);
@@ -77,14 +87,12 @@ class SourcesTest {
 
     @Test
     void sharesTypesButKeepsHelpersPrivate() throws Exception {
-        write("resources/reports/types/summary.jgl", "type Summary\nhas label as Text\nend");
+        write("resources/reports/types/summary.jgl", "type Summary\n    has label as Text");
         write("resources/reports/service.jgl", "let label as Text be \"local\"");
         String endpoint = """
-                endpoint GET "/" returns Summary
-                    allow public
-                    return {"label": label} with 200
-                end
-                end
+                    endpoint GET "/" returns Summary
+                        allow public
+                        return {"label": label} with 200
                 """;
         write("resources/reports/report.jgl", "resource Report\n" + endpoint);
         write("resources/accounts/account.jgl", "resource Account\n" + endpoint);
@@ -93,13 +101,13 @@ class SourcesTest {
         var program = Sources.load(project);
         assertEquals(Map.of("label", "account"), program.get("/api/accounts").body());
         assertEquals(Map.of("label", "local"), program.get("/api/reports").body());
-        write("types/conflict.jgl", "type Summary\nhas label as Text\nend");
+        write("types/conflict.jgl", "type Summary\n    has label as Text");
         assertTrue(fails("JGL203").getMessage().contains("types/conflict.jgl"));
     }
 
     @Test
     void checksEverySuccessBranchAndEnforcesOneTypePerFile() throws Exception {
-        String type = "type Status\nhas ready as Boolean\nend\n";
+        String type = "type Status\n    has ready as Boolean\n";
         write("types/status.jgl", type + type);
         write("resources/health/health.jgl", """
                 resource Health
@@ -109,11 +117,8 @@ class SourcesTest {
                             return {"ready": true} with 200
                         else
                             return {"ready": "no"} with 200
-                        end
-                    end
-                end
                 """);
-        assertEquals(4, fails("JGL203").diagnostic().line());
+        assertEquals(3, fails("JGL203").diagnostic().line());
         write("types/status.jgl", type);
         assertEquals(7, fails("JGL204").diagnostic().line());
     }
@@ -127,7 +132,7 @@ class SourcesTest {
         write("resources/reports/policy.jgl", "allow public");
         fails("JGL202");
         Files.delete(file.resolveSibling("policy.jgl"));
-        write("resources/reports/lib/test.jgl", "endpoint GET \"/\"\nallow public\nreturn {} with 200\nend");
+        write("resources/reports/lib/test.jgl", "endpoint GET \"/\"\n    allow public\n    return {} with 200");
         fails("JGL202");
     }
 

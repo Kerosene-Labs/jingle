@@ -240,7 +240,7 @@ final class TextDocumentService {
         if (prefix.matches(".*\\ballow\\s+\\w*")) return labels(List.of("public"), 14);
         if (prefix.matches("\\s*web\\s+\\w*")) return labels(List.of("resource"), 14);
         if (snapshot.tools == null) return labels(List.of("resource", "web", "endpoint", "function", "accepts",
-                "allow", "let", "import", "java", "match", "on", "success", "fails", "for", "each", "in", "add", "to", "if", "else", "return", "end"), 14);
+                "allow", "let", "import", "java", "match", "on", "success", "fails", "for", "each", "in", "add", "to", "if", "else", "return"), 14);
         return snapshot.tools.complete(document.file(), point, response).stream()
                 .map(c -> Map.of("label", c.name(), "detail", c.detail(), "kind", switch (c.kind()) {
                     case FUNCTION -> 3;

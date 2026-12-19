@@ -44,8 +44,6 @@ class StaticAnalysisTest {
                             endpoint GET "/"
                                 allow public
                                 return {"name": missing} with 200
-                            end
-                        end
                         """)));
         assertTrue(mixed.failures().stream().anyMatch(f -> f.field() != null));
         assertTrue(mixed.failures().stream().anyMatch(f -> f.diagnostic().code().equals("JGL108")));
@@ -107,7 +105,6 @@ class StaticAnalysisTest {
                 function tag returns Text
                     accepts value as Text
                     return value
-                end
                 let prefix as Text be tag("hello")
                 endpoint GET "/"
                     allow public
@@ -117,8 +114,6 @@ class StaticAnalysisTest {
                     else
                         let alias as Text be prefix
                         return {"text": tag(tag(alias))} with 200
-                    end
-                end
                 """);
         var report = new AnalysisReport(new StaticAnalysis(program));
         var calls = report.inventory().calls();
@@ -136,27 +131,24 @@ class StaticAnalysisTest {
                 function dead returns Text
                     accepts name as Text
                     return other()
-                end
                 function other returns Text
                     return "unused"
-                end
                 endpoint GET "/{name}"
                     allow public
                     accepts name as Text from path
                     let unused as Text be "!"
                     return {"name": name} with 200
-                end
                 """);
         var analysis = new StaticAnalysis(program);
         assertEquals(4, analysis.warnings().size());
         var tools = new SemanticTools(analysis);
-        var input = tools.at("", new Position(7, 16)).orElseThrow().declaration();
+        var input = tools.at("", new Position(5, 16)).orElseThrow().declaration();
         assertEquals(Kind.INPUT, input.kind());
         assertEquals(List.of(Relation.PLACEHOLDER, Relation.READ),
                 analysis.references(input).stream().map(Reference::relation).toList());
         assertEquals(Kind.PARAMETER, tools.at("", new Position(1, 12)).orElseThrow().declaration().kind());
-        assertEquals(input, tools.at("", new Position(11, 21)).orElseThrow().declaration());
-        assertTrue(tools.at("", new Position(11, 25)).isEmpty());
+        assertEquals(input, tools.at("", new Position(9, 21)).orElseThrow().declaration());
+        assertTrue(tools.at("", new Position(9, 25)).isEmpty());
     }
 
     @Test
@@ -172,8 +164,6 @@ class StaticAnalysisTest {
                     else
                         let label as Text be "no"
                         return {"label": label} with 200
-                    end
-                end
                 """));
         var analysis = new StaticAnalysis(snapshot.program());
         var tools = new SemanticTools(analysis);
@@ -197,7 +187,6 @@ class StaticAnalysisTest {
                     accepts name as Text from path
                     accepts id as Integer from path
                     return {"name": name, "id": id} with 200
-                end
                 """.formatted(path)));
         var analysis = new StaticAnalysis(snapshot.program());
         var tools = new SemanticTools(analysis);
@@ -219,11 +208,9 @@ class StaticAnalysisTest {
                 function greet returns Text
                     accepts name as Text
                     return prefix + name
-                end
                 endpoint GET "/"
                     allow public
                     return {"v": greet("b")} with 200
-                end
                 """));
         var analysis = new StaticAnalysis(snapshot.program());
         var tools = new SemanticTools(analysis);
@@ -248,9 +235,6 @@ class StaticAnalysisTest {
                             return {"label": label("hi")} with 200
                         else
                             return {"label": "unrelated"} with 404
-                        end
-                    end
-                end
                 """));
         var analysis = new StaticAnalysis(snapshot.program());
         var tools = new SemanticTools(analysis);
@@ -273,7 +257,6 @@ class StaticAnalysisTest {
                         type Summary
                             has label as Text
                             has visible as Boolean
-                        end
                         """, report, """
                         resource Report
                             endpoint GET "/" returns Summary
@@ -284,9 +267,6 @@ class StaticAnalysisTest {
                                     return {"label": title, "visible": true} with 200
                                 else
                                     return {"label": "hidden", "visible": false} with 200
-                                end
-                            end
-                        end
                         """));
         var analysis = new StaticAnalysis(snapshot.program());
         var reportView = new AnalysisReport(analysis);
@@ -316,7 +296,6 @@ class StaticAnalysisTest {
                         allow public
                         accepts name as Text from query
                         return {"v": %s} with 200
-                    end
                     """.formatted(typo)));
             assertEquals(typo.equals("other") ? null : "name", StaticAnalysis.suggestion(problem));
         }

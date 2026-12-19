@@ -256,32 +256,25 @@ class WebUiTest {
                         let items as List of {"unit_price": Integer, "in_stock": Boolean} be []
                         for each name in names
                             add {"unit_price": 5, "in_stock": name is "Desk"} to items
-                        end
                         return {"items": items} with 200
-                    end
                     endpoint GET "/{id}"
                         allow public
                         accepts id as Integer from path
                         return {"id": id} with 200
-                    end
                     endpoint POST "/"
                         allow public
                         accepts unit_price as Integer from body
                         accepts in_stock as Boolean from body
                         accepts tags as List of Text from body
                         return {"unit_price": unit_price, "in_stock": in_stock, "tags": tags} with 201
-                    end
                     endpoint DELETE "/{id}"
                         allow public
                         accepts id as Integer from path
                         return {"id": id} with 200
-                    end
                     endpoint POST "/{id}/cancel"
                         allow public
                         accepts id as Integer from path
                         return {"id": id} with 200
-                    end
-                end
                 """);
         project.newScope().definition("resources/reports/report.jgl", """
                 web resource Report
@@ -292,17 +285,12 @@ class WebUiTest {
                             return {} with 404
                         else
                             return {"label": name} with 200
-                        end
-                    end
-                end
                 """);
         project.newScope().definition("resources/health/health.jgl", """
                 resource Health
                     endpoint GET "/"
                         allow public
                         return {"ready": true} with 200
-                    end
-                end
                 """);
         return project.check();
     }

@@ -124,8 +124,6 @@ public final class Sources {
                     endpoint GET "/"
                         allow public
                         return {} with 200
-                    end
-                end
                 """.formatted(name), java.nio.file.StandardOpenOption.CREATE_NEW);
         return file;
     }
