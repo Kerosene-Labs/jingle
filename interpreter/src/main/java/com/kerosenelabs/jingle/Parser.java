@@ -355,7 +355,7 @@ final class Parser {
             endLine();
         }
         if (!missing.isEmpty()) {
-            throw new SourceError(current(), "JGL105", "Declare the path input {" + missing.getFirst() + "}.");
+            throw new SourceError(errorSite(), "JGL105", "Declare the path input {" + missing.getFirst() + "}.");
         }
         Block block = block(scope, 0, new HashSet<>());
         Token end = previousLineEnd();
@@ -745,7 +745,7 @@ final class Parser {
         position++;
     }
 
-    /** Returns the DEDENT that closes the block, which is placed at the next token. */
+    /** Returns the DEDENT that closes the block, which is placed at the next token or after the last line. */
     private Token close() {
         Token boundary = current();
         if (!at(Kind.DEDENT)) throw syntax("Expected the end of this block.");
@@ -769,6 +769,11 @@ final class Parser {
     }
 
     private SourceError syntax(String message) {
-        return new SourceError(current(), "JGL001", message);
+        return new SourceError(errorSite(), "JGL001", message);
+    }
+
+    /** A DEDENT sits at the next declaration, so report a block that ends too early at its own last token. */
+    private Token errorSite() {
+        return at(Kind.DEDENT) ? previousLineEnd() : current();
     }
 }

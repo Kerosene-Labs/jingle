@@ -46,6 +46,14 @@ final class LayoutTest {
         assertEquals(List.of(3, 0), List.of(dedent.line(), dedent.column()));
     }
 
+    @ParameterizedTest @CsvSource({"'', 1, 12", "'\\n', 2, 0", "'\\n    ', 2, 4"})
+    void placesDedentsAfterTheLastLineAtEndOfFile(String tail, int line, int column) {
+        var tokens = Layout.of("if a\n    return b" + tail.replace("\\n", "\n"), "x.jgl");
+        var dedent = tokens.get(tokens.size() - 2);
+        assertEquals(new Lexer.Token(Kind.DEDENT, "", line + 1, 0, "x.jgl"), dedent);
+        assertEquals(new Lexer.Token(Kind.EOF, "", line, column, "x.jgl"), tokens.getLast());
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
             'if a\\n      return b' | 2 | 1 | 6 | Expected 4 spaces before this statement, found 6.

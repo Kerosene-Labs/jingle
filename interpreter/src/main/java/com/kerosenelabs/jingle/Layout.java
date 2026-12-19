@@ -68,8 +68,9 @@ final class Layout {
         if (eof.column() > 0) {
             out.add(new Token(Kind.NEWLINE, "", eof.line(), eof.column(), file));
         }
+        // Boundaries are exclusive, so place these past the last line to keep its locals visible.
         for (int d = level / WIDTH; d > 0; d--) {
-            out.add(marker(Kind.DEDENT, eof));
+            out.add(new Token(Kind.DEDENT, "", eof.line() + 1, 0, file));
         }
         out.add(eof);
         return List.copyOf(out);

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -428,10 +429,48 @@ class ProgramTest {
                 symbols.get("first").extent().end());
         assertEquals(new SemanticModel.Position(15, 4), symbols.get("x").visibility().end());
         assertEquals(new SemanticModel.Position(13, "        add x to xs".length()), symbols.get("x").extent().end());
-        var endOfFile = new SemanticModel.Position(16, 0);
-        assertEquals(endOfFile, symbols.get("xs").visibility().end());
-        assertEquals(endOfFile, symbols.get("q").visibility().end());
+        var afterLastLine = new SemanticModel.Position(17, 0);
+        assertEquals(afterLastLine, symbols.get("xs").visibility().end());
+        assertEquals(afterLastLine, symbols.get("q").visibility().end());
         assertEquals(new SemanticModel.Position(15, "    return {\"xs\": xs} with 200".length()),
                 symbols.get("GET /").extent().end());
+    }
+
+    @Test
+    void keepsLocalsVisibleOnAFinalBlankLine() {
+        String source = """
+                endpoint GET "/"
+                    allow public
+                    accepts q as Text from query
+                    let outer as Text be q
+                    if q is "a"
+                        let first as Text be q
+                        return {"q": first} with 200
+                    else
+                        let inner as Text be outer
+                        return {"q": inner} with 200
+                """ + "        ";
+        var cursor = new SemanticModel.Position(10, 8);
+        var visible = SemanticModel.of(Program.parseFiles(Map.of("a.jgl", source))).symbols().stream()
+                .filter(s -> s.visibility() != null && s.visibility().contains("a.jgl", cursor))
+                .map(SemanticModel.Symbol::name).toList();
+        assertEquals(List.of("q", "outer", "inner"), visible);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            'function f returns Text\\n    let a as Text be "x"' | 2 | 22 | 3 | Expected 'return'.
+            'endpoint GET "/"\\n    allow public\\n    if true\\n        return {} with 200' | 4 | 24 | 3 | Expected 'else'.
+            'function f returns Text\\n    let xs as List of Text be []\\n    for each x in xs\\n        let y as Text be x' | 4 | 26 | 1 | Expected 'add'.
+            'endpoint GET "/"\\n    allow public' | 2 | 11 | 6 | Expected let, for each, if, match or return.
+            'endpoint GET "/{id}"\\n    allow public' | 2 | 11 | 6 | Declare the path input {id}.
+            """)
+    void reportsAnUnfinishedBlockAtItsLastToken(String block, int line, int column, int length, String message) {
+        String source = block.replace("\\n", "\n");
+        String next = "\n\n# Another endpoint.\nendpoint GET \"/next\"\n    allow public\n    return {} with 200\n";
+        String code = message.startsWith("Declare") ? "JGL105" : "JGL001";
+        var expected = new SourceError.Diagnostic(code, line, column, length, message);
+        assertAll(Stream.of(source, source + "\n\n    ", source + next).map(text -> () ->
+                assertEquals(expected, assertThrows(SourceError.class, () -> Program.parse(text)).diagnostic(), text)));
     }
 }
