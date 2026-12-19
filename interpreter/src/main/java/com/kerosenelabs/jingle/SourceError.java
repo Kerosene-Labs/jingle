@@ -28,20 +28,25 @@ public final class SourceError extends IllegalArgumentException {
     private final SemanticModel linkedModel;
 
     static SourceError unknown(Lexer.Token token, Set<String> visible) {
-        return unknown(token, visible, null);
+        return unknown(token, visible, null, null);
     }
 
-    static SourceError unknown(Lexer.Token token, Set<String> visible, String importLine) {
-        return missing(token, "JGL108", "Unknown name '" + token.text() + "'.", visible, importLine);
+    /** The import line is null when there is none to offer. Blocking is what already has the name in this file. */
+    static SourceError unknown(Lexer.Token token, Set<String> visible, String importLine, Lexer.Token blocking) {
+        return missing(token, "JGL108", "Unknown name '" + token.text() + "'.", "helper", visible, importLine, blocking);
     }
 
-    static SourceError unknownType(Lexer.Token token, Set<String> visible, String importLine) {
-        return missing(token, "JGL203", "Unknown response type '" + token.text() + "'.", visible, importLine);
+    static SourceError unknownType(Lexer.Token token, Set<String> visible, String importLine, Lexer.Token blocking) {
+        return missing(token, "JGL203", "Unknown response type '" + token.text() + "'.", "type", visible, importLine,
+                blocking);
     }
 
-    private static SourceError missing(Lexer.Token token, String code, String message, Set<String> visible, String importLine) {
-        return new SourceError(token, code, importLine == null ? message : message + " Add '" + importLine + "'.",
-                List.copyOf(visible), null, importLine);
+    private static SourceError missing(Lexer.Token token, String code, String message, String kind, Set<String> visible,
+                                       String importLine, Lexer.Token blocking) {
+        if (importLine != null) message += " Add '" + importLine + "'.";
+        else if (blocking != null) message += " This file already uses that name for '" + blocking.location()
+                + "', so the " + kind + " can't be imported. Rename one of them.";
+        return new SourceError(token, code, message, List.copyOf(visible), null, importLine);
     }
 
     /** The name can be imported, but not as written. */
@@ -127,7 +132,7 @@ public final class SourceError extends IllegalArgumentException {
     /** Present for a typed response mismatch. Missing fields lack an actual type, extra fields an expected type. */
     public FieldMismatch field() { return field; }
 
-    /** Visible names at an unresolved reference. Never include sibling scopes. */
+    /** Visible names at an unresolved reference, or names its file can import instead. Never include sibling scopes. */
     public List<String> candidates() { return candidates; }
 
     /** The complete import line that makes this name available, or null when there is none. */

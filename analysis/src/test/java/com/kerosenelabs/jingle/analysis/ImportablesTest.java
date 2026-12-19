@@ -61,12 +61,25 @@ class ImportablesTest {
 
     @Test
     void spellsPathsForTheImportingFileAndLeavesOutItsOwnNames() {
-        assertEquals(Set.of(new Candidate("title", "resources/reports/report"), new Candidate("digits", "./java"),
-                new Candidate("Summary", "resources/reports/types/summary"), new Candidate("Status", "types/status"),
-                new Candidate("Total", "resources/orders/types/total")), from(LABELS, Map.of()));
+        assertEquals(Set.of(new Candidate("secret", "./lib/secrets"), new Candidate("Total", "./types/total"),
+                new Candidate("Summary", "resources/reports/types/summary"), new Candidate("Status", "types/status")),
+                from("resources/orders/order.jgl", Map.of()));
+        assertEquals(Set.of(new Candidate("title", "resources/reports/report"), new Candidate("digits", "./java")),
+                from(LABELS, Map.of()));
         // An own name hides the same name elsewhere, because importing it would collide.
         assertFalse(from(REPORT, Map.of(REPORT, "resource Report\n    let suffix as Text be \"?\"\n"))
                 .contains(new Candidate("suffix", "./lib/labels")));
+    }
+
+    @Test
+    void offersNoTypesToHelperFiles() {
+        // Only an endpoint can name a type, so a type import in a helper file is always unused.
+        assertEquals(Set.of(new Candidate("title", "./report"), new Candidate("label", "./lib/labels"),
+                new Candidate("suffix", "./lib/labels"), new Candidate("digits", "./lib/java")),
+                from("resources/reports/service.jgl", Map.of()));
+        assertEquals(Set.of(new Candidate("title", "resources/reports/report"), new Candidate("digits", "resources/reports/lib/java"),
+                new Candidate("label", "resources/reports/lib/labels"), new Candidate("suffix", "resources/reports/lib/labels")),
+                from("resources/reports/lib/text/more.jgl", Map.of()));
     }
 
     @Test

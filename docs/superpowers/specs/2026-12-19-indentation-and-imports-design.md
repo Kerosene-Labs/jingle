@@ -121,7 +121,7 @@ A file at `resources/reports/lib/labels.jgl` therefore reaches its resource's se
 | Function, shared value or Java alias | Any definition or helper file in the same resource |
 | Resource or endpoint | Nowhere |
 
-- Helpers stay private to their resource. Importing one across resources is an error.
+- Helpers stay private to their resource. Importing anything except a type across resources is an error.
 - An import must name something declared in the target file itself. Importing a name that the target only imported is an error.
 - Type files can't contain imports, because their fields can't refer to other named types today.
 - Files may import from each other. Circular values and functions still fail with JGL111.

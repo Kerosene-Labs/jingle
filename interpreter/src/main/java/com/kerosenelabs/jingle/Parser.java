@@ -91,6 +91,9 @@ final class Parser {
         while (atImport()) {
             expect("import");
             Token name = newName(Map.of());
+            if (current().text().equals(",") || current().text().equals("as")) {
+                throw syntax("Import one name per line, without an alias.");
+            }
             expect("from");
             Token path = current();
             symbols.requestImport(new Import(name, path), string());

@@ -57,6 +57,11 @@ public final class ImportPath {
                 && !target.split("/")[2].equalsIgnoreCase("types");
     }
 
+    /** Whether a file holds a resource's helpers. It has no endpoints, so it can't use a type. */
+    public static boolean isHelperFile(String file) {
+        return file.matches("resources/[^/]+/(service\\.jgl|lib/.*)");
+    }
+
     private static String resource(String file) {
         var steps = file.split("/");
         return steps.length > 2 && steps[0].equals("resources") ? steps[1] : null;

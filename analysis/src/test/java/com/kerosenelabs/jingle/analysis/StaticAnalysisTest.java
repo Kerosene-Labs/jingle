@@ -313,6 +313,78 @@ class StaticAnalysisTest {
         return Sources.loadProject(EXAMPLES.resolve("catalog"), changes);
     }
 
+    private static SourceError rejects(Map<String, String> changes) {
+        return assertThrows(SourceError.class, () -> catalog(changes));
+    }
+
+    @Test
+    void offersOneRepairWhenANameOnlyNeedsItsImport() {
+        // The local 'labels' is one edit away, but 'label' exists and only lacks its import.
+        var error = rejects(Map.of(REPORT, """
+                web resource Report
+                    endpoint GET "/{labels}"
+                        allow public
+                        accepts labels as Text from path
+                        return {"label": label(labels)} with 200
+                """));
+        assertTrue(error.candidates().contains("labels"));
+        assertNull(StaticAnalysis.suggestion(error));
+        assertEquals("Unknown name 'label'. Add 'import label from \"./lib/labels\"'.", StaticAnalysis.message(error));
+        var json = (Map<?, ?>) AnalysisReport.failure(error).get("error");
+        assertFalse(json.containsKey("suggestion"));
+        assertEquals("import label from \"./lib/labels\"", json.get("import"));
+    }
+
+    private static Map<String, String> imports(String line) {
+        return Map.of(REPORT, line + "\n" + """
+                web resource Report
+                    endpoint GET "/"
+                        allow public
+                        return {} with 200
+                """);
+    }
+
+    @Test
+    void suggestsTheNearestNameInAnImportedFile() {
+        var error = rejects(imports("import lable from \"./lib/labels\""));
+        assertEquals("No type or helper named 'lable' is declared in " + LABELS + ". Did you mean 'label'?",
+                StaticAnalysis.message(error));
+        var json = (Map<?, ?>) AnalysisReport.failure(error).get("error");
+        assertEquals("label", json.get("suggestion"));
+        assertFalse(json.containsKey("import"));
+        assertEquals("Status", StaticAnalysis.suggestion(rejects(imports("import Staus from \"types/status\""))));
+        assertNull(StaticAnalysis.suggestion(rejects(imports("import other from \"./lib/labels\""))));
+        // The name is right and only the path is wrong, so the correction stands alone.
+        var path = rejects(imports("import label from \"./lib/label\""));
+        assertEquals("import label from \"./lib/labels\"", path.importLine());
+        assertNull(StaticAnalysis.suggestion(path));
+    }
+
+    @Test
+    void answersTheSameAboutAnotherResourcesPrivateNames() {
+        String secrets = "resources/health/lib/secrets.jgl";
+        String secret = "let secret as Text be \"x\"\nlet Summary as Text be \"x\"";
+        for (String line : List.of("import secret from \"resources/health/lib/secrets\"",
+                "import secert from \"resources/health/lib/secrets\"", "import Health from \"resources/health/health\"",
+                "import secert from \"./lib/labels\"", "import secert from \"types/status\"",
+                "import secert from \"./lib/secrets\"")) {
+            var changes = new java.util.HashMap<>(imports(line));
+            var absent = AnalysisReport.failure(rejects(changes));
+            changes.put(secrets, secret);
+            assertEquals(absent, AnalysisReport.failure(rejects(changes)), line);
+        }
+        var changes = new java.util.HashMap<>(Map.of(REPORT, """
+                import Summary from "./types/summary"
+                web resource Report
+                    endpoint GET "/"
+                        allow public
+                        return {"label": Summary} with 200
+                """));
+        var absent = AnalysisReport.failure(rejects(changes));
+        changes.put(secrets, secret);
+        assertEquals(absent, AnalysisReport.failure(rejects(changes)));
+    }
+
     @Test
     void tracksImportsWithoutCountingThemAsUses() throws Exception {
         var analysis = new StaticAnalysis(catalog(Map.of()).program());

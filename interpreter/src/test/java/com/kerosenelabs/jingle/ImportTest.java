@@ -173,7 +173,7 @@ final class ImportTest {
             var error = rejects("JGL205", REPORT, 1, path, ORDER, ORDERS, LABELS, LABEL,
                     SECRETS, "let secret as Text be \"x\"",
                     REPORT, report("import " + name + " from " + path + "\n", "", "\"a\""));
-            assertEquals("Helpers are private to their resource.", error.getMessage());
+            assertEquals("Only types can be imported from another resource.", error.getMessage());
             assertNull(error.importLine());
             assertEquals(List.of(), error.candidates());
         }
@@ -199,7 +199,7 @@ final class ImportTest {
         assertEquals(absent.diagnostic(), present.diagnostic());
         assertNull(present.importLine());
         boolean types = path.startsWith("Types/");
-        assertEquals(!types, present.getMessage().equals("Helpers are private to their resource."), present::getMessage);
+        assertEquals(!types, present.getMessage().equals("Only types can be imported from another resource."), present::getMessage);
     }
 
     @Test
@@ -411,7 +411,8 @@ final class ImportTest {
         String shared = "    let Summary as Text be \"a\"\n";
         var type = rejects("JGL203", REPORT, 2, "Summary", SUMMARY, SUMMARY_TYPE,
                 REPORT, report("", " returns Summary", "\"a\"") + shared);
-        assertEquals("Unknown response type 'Summary'.", type.getMessage());
+        assertEquals("Unknown response type 'Summary'. This file already uses that name for '" + REPORT
+                + ":5:9', so the type can't be imported. Rename one of them.", type.getMessage());
         assertNull(type.importLine());
         var wrong = rejects("JGL205", REPORT, 1, "\"./types/Summary\"", SUMMARY, SUMMARY_TYPE,
                 REPORT, report("import Summary from \"./types/Summary\"\n", "", "\"a\"") + shared);
@@ -426,16 +427,70 @@ final class ImportTest {
         String importType = "import Summary from \"./types/summary\"\n";
         var type = rejects("JGL203", REPORT, 3, "Summary", SUMMARY, SUMMARY_TYPE, SERVICE, value,
                 REPORT, report(importValue, " returns Summary", "Summary"));
-        assertEquals("Unknown response type 'Summary'.", type.getMessage());
+        assertEquals("Unknown response type 'Summary'. This file already uses that name for '" + SERVICE
+                + ":1:5', so the type can't be imported. Rename one of them.", type.getMessage());
         assertNull(type.importLine());
         var helper = rejects("JGL108", REPORT, 5, "Summary", SUMMARY, SUMMARY_TYPE, SERVICE, value,
                 REPORT, report(importType, "", "Summary"));
-        assertEquals("Unknown name 'Summary'.", helper.getMessage());
+        assertEquals("Unknown name 'Summary'. This file already uses that name for '" + SUMMARY
+                + ":1:6', so the helper can't be imported. Rename one of them.", helper.getMessage());
         assertNull(helper.importLine());
         // The second import is enough to collide, even though the first is the one reported.
         var wrong = rejects("JGL205", REPORT, 1, "\"./Service\"", SUMMARY, SUMMARY_TYPE, SERVICE, value,
                 REPORT, report("import Summary from \"./Service\"\n" + importType, " returns Summary", "\"a\""));
         assertNull(wrong.importLine());
+    }
+
+    @Test
+    void neverSaysThatAnotherResourcesHelperIsBlocked() {
+        String value = "let Summary as Text be \"a\"";
+        String source = report("import Summary from \"./types/summary\"\n", "", "Summary");
+        var absent = rejects("JGL108", REPORT, 5, "Summary", ORDER, ORDERS, SUMMARY, SUMMARY_TYPE, REPORT, source);
+        var present = rejects("JGL108", REPORT, 5, "Summary", ORDER, ORDERS, SUMMARY, SUMMARY_TYPE, SECRETS, value,
+                REPORT, source);
+        assertEquals("Unknown name 'Summary'.", absent.getMessage());
+        assertEquals(absent.diagnostic(), present.diagnostic());
+        assertEquals(absent.candidates(), present.candidates());
+
+        // A name that only collides with a private helper doesn't block a type.
+        var type = rejects("JGL203", REPORT, 2, "Summary", ORDER, ORDERS, SUMMARY, SUMMARY_TYPE, SECRETS, value,
+                REPORT, report("", " returns Summary", "\"a\""));
+        assertEquals("import Summary from \"./types/summary\"", type.importLine());
+    }
+
+    @Test
+    void listsOnlyNamesTheFileCanImportFromTheRequestedFile() {
+        String tiers = "let tier as Text be \"a\"\nlet gold as Text be \"b\"";
+        String file = "resources/reports/lib/tiers.jgl";
+        var name = rejects("JGL205", REPORT, 1, "teir", file, tiers, LABELS, LABEL,
+                REPORT, report("import teir from \"./lib/tiers\"\n", "", "\"a\""));
+        assertEquals("No type or helper named 'teir' is declared in " + file + ".", name.getMessage());
+        assertEquals(List.of("gold", "tier"), name.candidates());
+        assertNull(name.importLine());
+        // A name the file already uses can't be imported.
+        var taken = rejects("JGL205", REPORT, 1, "teir", file, tiers,
+                REPORT, report("import teir from \"./lib/tiers\"\nimport tier from \"./lib/tiers\"\n", "", "tier"));
+        assertEquals(List.of("gold"), taken.candidates());
+        var type = rejects("JGL205", REPORT, 1, "Totla", ORDER, ORDERS, TOTAL, "type Total\n    has label as Text",
+                REPORT, report("import Totla from \"resources/orders/types/total\"\n", " returns Totla", "\"a\""));
+        assertEquals(List.of("Total"), type.candidates());
+        var helper = rejects("JGL205", SERVICE, 1, "Sumary", SUMMARY, SUMMARY_TYPE,
+                SERVICE, "import Sumary from \"./types/summary\"", REPORT, report("", "", "\"a\""));
+        assertEquals(List.of(), helper.candidates(), "A type has no use in a helper file");
+    }
+
+    @Test
+    void explainsImportsOfSeveralNamesAndAliases() {
+        String message = "Import one name per line, without an alias.";
+        assertEquals(message, rejects("JGL001", REPORT, 1, ",", LABELS, LABEL,
+                REPORT, report("import label, gold from \"./lib/labels\"\n", "", "\"a\"")).getMessage());
+        assertEquals(message, rejects("JGL001", REPORT, 1, "as", LABELS, LABEL,
+                REPORT, report("import label as l from \"./lib/labels\"\n", "", "\"a\"")).getMessage());
+        for (String rest : List.of("", " \"./lib/labels\"", " other from \"./lib/labels\"")) {
+            var error = assertThrows(SourceError.class, () -> check(LABELS, LABEL,
+                    REPORT, report("import label" + rest + "\n", "", "\"a\"")));
+            assertEquals("Expected 'from'.", error.getMessage());
+        }
     }
 
     private static void isUnused(String name, String file, int line, SourceError error) {

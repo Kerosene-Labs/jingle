@@ -79,19 +79,31 @@ final class Symbols {
         try {
             target = ImportPath.resolve(path, request.path(), name.file());
         } catch (SourceError invalid) {
-            throw wrongImport(path, invalid.getMessage(), request, helper, type);
+            throw wrongImport(path, invalid.getMessage(), request, helper, type, List.of());
         }
         // Answer from the path alone, so the error never says whether a private file or name exists.
         if (ImportPath.isPrivate(name.file(), target)) {
-            throw new SourceError(path, "JGL205", "Helpers are private to their resource.");
+            throw new SourceError(path, "JGL205", "Only types can be imported from another resource.");
         }
         if (!files.contains(target)) {
-            throw wrongImport(path, "There is no " + target + " in this project.", request, helper, type);
+            throw wrongImport(path, "There is no " + target + " in this project.", request, helper, type, List.of());
         }
         if (helper != null && helper.file().equals(target)) return helper;
         if (type != null && type.file().equals(target)) return type;
         throw wrongImport(name, "No type or helper named '" + name.text() + "' is declared in " + target + ".",
-                request, helper, type);
+                request, helper, type, importable(target, request, shapes));
+    }
+
+    /** Names the request could import from its target instead. */
+    private List<String> importable(String target, RequestedImport request, Map<String, Shape> shapes) {
+        String file = request.statement().name().file();
+        var found = new TreeSet<String>();
+        for (var name : names.values()) if (target.equals(name.file())) found.add(name.text());
+        if (!ImportPath.isHelperFile(file)) {
+            for (var shape : shapes.values()) if (target.equals(shape.name().file())) found.add(shape.name().text());
+        }
+        found.removeIf(name -> isTaken(name, file, request));
+        return List.copyOf(found);
     }
 
     /** The declaration to import instead. When a helper and a type share the name, the requested path decides. */
@@ -116,10 +128,21 @@ final class Symbols {
                 && other.statement().name().text().equals(name) && other.statement().name().file().equals(file));
     }
 
-    private SourceError wrongImport(Token token, String problem, RequestedImport request, Token helper, Token type) {
+    /** The declaration that already has this name in a file, when that alone stops the import. Null otherwise. */
+    private Token blocking(Token declaration, String file) {
+        if (declaration == null || ImportPath.isPrivate(file, declaration.file())
+                || ImportPath.line(file, declaration) == null) return null;
+        Token declared = names.get(declaration.text());
+        if (declared != null && declared.file().equals(file)) return declared;
+        var linked = imports.getOrDefault(file, Map.of()).get(declaration.text());
+        return linked == null ? null : linked.declaration();
+    }
+
+    private SourceError wrongImport(Token token, String problem, RequestedImport request, Token helper, Token type,
+                                    List<String> candidates) {
         Token replacement = replacement(request, helper, type);
         String line = importLine(replacement, token.file(), request);
-        if (line == null) return new SourceError(token, "JGL205", problem);
+        if (line == null) return new SourceError(token, "JGL205", problem, candidates);
         return SourceError.wrongImport(token, problem + " '" + replacement.text() + "' is declared in "
                 + replacement.file() + ". Use '" + line + "'.", line);
     }
@@ -188,8 +211,9 @@ final class Symbols {
             markUsed(reference);
             return shape;
         }
-        throw SourceError.unknownType(reference, visibleTypes(shapes, file),
-                shape == null ? null : importLine(shape.name(), file, null));
+        Token type = shape == null ? null : shape.name();
+        throw SourceError.unknownType(reference, visibleTypes(shapes, file), importLine(type, file, null),
+                blocking(type, file));
     }
 
     Definition resolve(Token reference, Set<String> locals) {
@@ -197,7 +221,8 @@ final class Symbols {
         String file = reference.file();
         var declared = names.get(name);
         if (declared == null || !isVisible(declared, file)) {
-            throw SourceError.unknown(reference, visible(locals, file), importLine(declared, file, null));
+            throw SourceError.unknown(reference, visible(locals, file), importLine(declared, file, null),
+                    blocking(declared, file));
         }
         markUsed(reference);
         var known = resolved.get(name);

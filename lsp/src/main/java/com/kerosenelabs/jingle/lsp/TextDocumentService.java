@@ -251,7 +251,8 @@ final class TextDocumentService {
     private List<?> completion(Position point) {
         String line = document.text().lines().skip(point.line()).findFirst().orElse("");
         String typed = line.substring(0, Math.min(line.length(), point.character()));
-        if (typed.startsWith("import ") && !typed.startsWith("import java ")) return completeImport(line, typed, point);
+        String spaced = typed.replace('\t', ' ');
+        if (spaced.startsWith("import ") && !spaced.startsWith("import java ")) return completeImport(line, typed, point);
         String prefix = typed.stripLeading();
         if (prefix.matches(".*\\b(as|returns|List\\s+of)\\s+\\w*") && !prefix.startsWith("endpoint ")) {
             return labels(List.of("Text", "Integer", "Boolean", "List of "), 7);
@@ -290,7 +291,7 @@ final class TextDocumentService {
                 if (imported.contains(candidate.name())) continue;
                 names.add(Map.of("label", candidate.name(), "detail", candidate.path(), "kind", 18));
             }
-            names.add(Map.of("label", "java", "kind", 14));
+            if (!Importables.isTypeFile(document.file())) names.add(Map.of("label", "java", "kind", 14));
             return names;
         }
         var statement = IMPORT.matcher(line);

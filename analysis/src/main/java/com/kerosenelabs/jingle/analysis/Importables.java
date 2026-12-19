@@ -21,10 +21,11 @@ public final class Importables {
     /** Candidates in path order, without the file's own names. Texts are keyed by project-relative path. */
     public static List<Candidate> of(Map<String, String> texts, String file) {
         if (isTypeFile(file)) return List.of();
+        boolean helper = ImportPath.isHelperFile(file);
         var own = declarations(file, texts.getOrDefault(file, "")).stream().map(Token::text).collect(Collectors.toSet());
         var found = new ArrayList<Candidate>();
         new TreeMap<>(texts).forEach((target, source) -> {
-            if (target.equals(file) || ImportPath.isPrivate(file, target)) return;
+            if (target.equals(file) || helper && isTypeFile(target) || ImportPath.isPrivate(file, target)) return;
             for (var name : declarations(target, source)) {
                 String line = ImportPath.line(file, name);
                 if (line != null && !own.contains(name.text())) found.add(new Candidate(name.text(), path(line)));
@@ -38,7 +39,7 @@ public final class Importables {
         return line.substring(line.indexOf('"') + 1, line.lastIndexOf('"'));
     }
 
-    private static boolean isTypeFile(String file) {
+    public static boolean isTypeFile(String file) {
         return file.matches("(resources/[^/]+/)?types/.*");
     }
 

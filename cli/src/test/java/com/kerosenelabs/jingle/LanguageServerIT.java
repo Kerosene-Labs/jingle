@@ -348,11 +348,12 @@ class LanguageServerIT {
         }
     }
 
-    /** One server on a project, with the report open. Sources use the given line ending. */
+    /** One server on a project, with the report or another file open. Sources use the given line ending. */
     private static final class Editor implements AutoCloseable {
         private final String eol;
         private final boolean finalNewline;
         private final Process process;
+        private final String file;
         private final String uri;
         private final Path root;
         private int version;
@@ -360,10 +361,15 @@ class LanguageServerIT {
         String text;
 
         Editor(Path root, String eol, boolean finalNewline) throws IOException {
+            this(root, REPORT, eol, finalNewline);
+        }
+
+        Editor(Path root, String file, String eol, boolean finalNewline) throws IOException {
             this.root = root;
+            this.file = file;
             this.eol = eol;
             this.finalNewline = finalNewline;
-            uri = uri(REPORT);
+            uri = uri(file);
             process = CliIT.command("lsp").redirectError(ProcessBuilder.Redirect.INHERIT).start();
             send(process.getOutputStream(), 0, "initialize", Map.of("rootUri", root.toUri().toASCIIString(),
                     "capabilities", Map.of()));
@@ -385,7 +391,7 @@ class LanguageServerIT {
         }
 
         void edit(String source) throws IOException {
-            if (version == 0) open(REPORT, source);
+            if (version == 0) open(file, source);
             send(process.getOutputStream(), null, "textDocument/didChange", Map.of("textDocument",
                     Map.of("uri", uri, "version", ++version), "contentChanges", List.of(Map.of("text", source))));
             text = source;
@@ -490,6 +496,11 @@ class LanguageServerIT {
             editor.fix("Use './lib/labels'");
             assertEquals(IMPORT_SUMMARY + "import label from \"./lib/labels\"  # why\n\n" + BODY, editor.text);
             assertEquals(List.of(), editor.codes());
+            String correct = editor.text;
+            editor.edit(correct.replace("import label", "import lable"));
+            assertEquals(List.of("JGL205"), editor.codes());
+            editor.fix("Replace 'lable' with 'label'");
+            assertEquals(correct, editor.text);
             editor.edit("import missing from \"./lib/absent\"\n" + editor.text);
             assertEquals(List.of("JGL205"), editor.codes());
             assertEquals(0, editor.fixes().size());
@@ -552,6 +563,34 @@ class LanguageServerIT {
             }
         }
         assertFalse(Files.exists(root.resolve("resources/reports/lib/draft.jgl")));
+    }
+
+    @Test
+    void completesAfterATabAndLeavesJavaOutOfTypeFiles(@TempDir Path temp) throws Exception {
+        Path root = temp.resolve("work");
+        copyCatalog(root);
+        try (var editor = new Editor(root, "\n", true)) {
+            editor.edit("import\tla");
+            assertEquals(List.of("Status", "Summary", "java", "label"), editor.at("textDocument/completion", 0, 9)
+                    .findValuesAsText("label").stream().sorted().toList());
+            editor.edit("import\tlabel\tfrom\t\"");
+            assertEquals(List.of("./lib/labels"),
+                    editor.at("textDocument/completion", 0, 19).findValuesAsText("label"));
+            editor.edit("import ");
+            var spaced = editor.at("textDocument/completion", 0, 7);
+            editor.edit("import\t");
+            assertEquals(spaced, editor.at("textDocument/completion", 0, 7));
+            editor.edit("import java \"x\" ");
+            spaced = editor.at("textDocument/completion", 0, 16);
+            editor.edit("import\tjava\t\"x\" ");
+            assertEquals(spaced, editor.at("textDocument/completion", 0, 16));
+        }
+        try (var editor = new Editor(root, "resources/reports/types/summary.jgl", "\n", true)) {
+            for (String line : List.of("import ", "import\t", "import ja")) {
+                editor.edit(line);
+                assertEquals(0, editor.at("textDocument/completion", 0, line.length()).size(), line);
+            }
+        }
     }
 
     private static void send(OutputStream input, Object id, String method, Object params) throws IOException {

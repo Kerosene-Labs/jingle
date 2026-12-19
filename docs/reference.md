@@ -21,7 +21,7 @@ Each directory immediately below `resources/` requires one singular definition w
 - Use PascalCase for resource names, snake_case for the filename stem and pluralize its last word for the directory. For example, `OrderItem` becomes `resources/order_items/order_item.jgl`. The [naming rules](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) handle common suffixes and a small irregular vocabulary, including `people/person.jgl` and `health/health.jgl`. Use `jingle add resource NAME` to apply the same rules automatically.
 - Service, Validation, Policy, Event, Events, Error, Errors, Test and Tests are reserved, even when the corresponding files are absent. The scaffolder also rejects `Text`, `Integer`, `Boolean`, `List` and `GET` before creating any files. Resource roots allow only the definition, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/` and `lib/`. Only comments and blank lines are accepted in reserved supporting files other than `service.jgl`.
 - Put Java imports, private functions and immutable values in the resource definition, `service.jgl` or recursively under its `lib/`. Each resource has its own helper scope. Resources cannot import each other’s helpers.
-- Put one `type Name` per file directly under `types/` or `resources/<plural>/types/`. A type has one or more `has field as Text` declarations using a scalar, list or inline object type. Resource and helper files anywhere in the project can import a type. Duplicate type names fail even across directories.
+- Put one `type Name` per file directly under `types/` or `resources/<plural>/types/`. A type has one or more `has field as Text` declarations using a scalar, list or inline object type. Any resource definition in the project can [import](#imports) a type. Duplicate type names fail even across directories.
 - An optional `returns Name` after the endpoint path checks every 200 response against that type. Field names and types must match exactly, in any order. Explicit error responses keep their own shape.
 - Use ordinary files and directories without symlinks in resource and type trees. The loader rejects mixing `resources/` with `src/`, root-level Jingle files, `application/` or `endpoints/`. Jingle also rejects misplaced `.jgl` files in other directories, including nested ones. Unrelated files such as README.md are allowed outside the source trees. The search skips Git metadata and does not follow directory symlinks.
 
@@ -72,7 +72,7 @@ import label from "./lib/labels"
 import Summary from "./types/summary"
 ```
 
-Imports come first in a file, before any declaration. Comments and blank lines may appear among them. Each line imports one name. The order does not matter. [`import java`](#java-imports-and-match) is a different declaration. It has an indented body and comes after the imports.
+Imports come first in a file, before any declaration. Comments and blank lines may appear among them. Each line imports one name, without an alias. A comma or `as` after the name is JGL001 (`Import one name per line, without an alias.`). The order does not matter. [`import java`](#java-imports-and-match) is a different declaration. It has an indented body and comes after the imports.
 
 A path uses forward slashes and leaves out `.jgl`. Each file has exactly one valid path from a given place. The path has two forms.
 
@@ -81,17 +81,19 @@ A path uses forward slashes and leaves out `.jgl`. Each file has exactly one val
 | A file in or below the importing file's directory | Starts with `./` | `"./lib/labels"` |
 | Any other file | Starts at the project root | `"types/status"` |
 
-From `resources/reports/lib/labels.jgl`, the resource's service file is `"resources/reports/service"`, because it is outside the importing file's directory. Paths do not use `..`, a leading slash, a backslash, an empty segment or `.jgl`. There are no aliases, wildcards or re-exports. A file imports only what another file declares. It cannot import a name that file imported. The wrong path is JGL205. Its message gives the correct one.
+From `resources/reports/lib/labels.jgl`, the resource's service file is `"resources/reports/service"`, because it is outside the importing file's directory. Paths do not use `..`, a leading slash, a backslash, an empty segment or `.jgl`. There are no aliases, wildcards or re-exports. A file imports only what another file declares. It cannot import a name that file imported. The wrong path is JGL205. Its message gives the correct one. A name that the file does not declare is also JGL205, with a [spelling suggestion](#diagnostics) when one name there is close.
 
 | Declaration | Who can import it |
 | --- | --- |
-| Type | Any resource or helper file in the project |
+| Type | Any resource definition in the project |
 | Function, shared value or `import java` alias | Files in the same resource |
 | Resource or endpoint | Nowhere |
 
-Helpers are private to their resource. A path into another resource's helper files is JGL205 (`Helpers are private to their resource.`). The check never reveals that such a helper exists. Type files cannot import, because a type's fields cannot name another type. Files may import from each other. Circular values and functions still fail with JGL111.
+Only an endpoint's `returns` can name a type, and helper files have no endpoints. A type import in `service.jgl` or `lib/` is therefore always unused (JGL206).
 
-Names stay unique. Helper names are unique within a resource, and type names are unique within a project. A type and a helper can share a name, but one file cannot import both. That is JGL110, so rename one of the two. Importing the same name twice is also JGL110. A resource may import a type with its own name, as in `import Status from "types/status"` above `resource Status`.
+Helpers are private to their resource. A path to anything except a type in another resource is JGL205 (`Only types can be imported from another resource.`). The check never reveals whether that file or name exists. Type files cannot import, because a type's fields cannot name another type. Files may import from each other. Circular values and functions still fail with JGL111.
+
+Names stay unique. Helper names are unique within a resource, and type names are unique within a project. A type and a helper can share a name, but one file cannot import both. That is JGL110, so rename one of the two. If the file already uses the name and needs the other one, the missing name is JGL203 for a type or JGL108 for a helper, and the message gives the location of the name in use. Importing the same name twice is also JGL110. A resource may import a type with its own name, as in `import Status from "types/status"` above `resource Status`.
 
 An input or a local with the same name as an import hides the import where it is in scope. If that leaves no use, the import is unused.
 
@@ -270,7 +272,7 @@ The log omits raw targets, input values, headers, bodies, exception messages and
 
 ## Diagnostics
 
-Layout, parsing or declaration failures can block further checking. Once declarations resolve, Jingle reports the first blocking failure in each independently checked endpoint. It also reports all field mismatches across the 200 branches of each fully parsed endpoint. It refuses to serve a partially valid program. Positions are one-based. Columns and span lengths count UTF-16 code units. A missing token at end of line or file can have length zero. `check --json` returns `file` with either `ok: true` or an `error` object. Further failures appear in `additional` as file/error pairs. A unique visible name one insertion, deletion, substitution or adjacent transposition away can supply a `suggestion` for JGL108. Ties omit it. For an error in a known function call, `error.call` can include the function name, parameter names and types, and result type. A successful check may include `warnings` and still exits 0. The [analysis guide](analysis.md) explains how to follow a finding. For `./jingle check --json fixtures/invalid/unknown-name.jgl` the result is
+Layout, parsing or declaration failures can block further checking. Once declarations resolve, Jingle reports the first blocking failure in each independently checked endpoint. It also reports all field mismatches across the 200 branches of each fully parsed endpoint. It refuses to serve a partially valid program. Positions are one-based. Columns and span lengths count UTF-16 code units. A missing token at end of line or file can have length zero. `check --json` returns `file` with either `ok: true` or an `error` object. Further failures appear in `additional` as file/error pairs. A unique visible name one insertion, deletion, substitution or adjacent transposition away can supply a `suggestion` for JGL108. For a misspelled name in an import (JGL205), the suggestion comes from the names the file can import from that path. Ties omit it, and so does an error that has an `import` line. For an error in a known function call, `error.call` can include the function name, parameter names and types, and result type. A successful check may include `warnings` and still exits 0. The [analysis guide](analysis.md) explains how to follow a finding. For `./jingle check --json fixtures/invalid/unknown-name.jgl` the result is
 
 ```json
 {

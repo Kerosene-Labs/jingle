@@ -47,7 +47,7 @@ import label from "./lib/labels"
 import Summary from "./types/summary"
 ```
 
-`./` means a file in or below the importing file's directory. A file elsewhere, such as the Status type that Health imports, uses a path from the project root: `import Status from "types/status"`. A helper can be imported only within its resource, while a type can be imported from anywhere in the project. Type files cannot import. The [reference](reference.md#imports) has every rule.
+`./` means a file in or below the importing file's directory. A file elsewhere, such as the Status type that Health imports, uses a path from the project root: `import Status from "types/status"`. A helper can be imported only within its resource, while any resource definition in the project can import a type. Type files cannot import. The [reference](reference.md#imports) has every rule.
 
 In a copy of the catalog, delete the first line of `resources/reports/report.jgl` and check the project.
 

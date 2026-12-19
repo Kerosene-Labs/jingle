@@ -205,9 +205,10 @@ public final class StaticAnalysis {
         return error.getMessage() + (suggestion == null ? "" : " Did you mean '" + suggestion + "'?");
     }
 
-    /** Only propose a unique, visible one-edit repair. Include adjacent transpositions. */
+    /** Only propose a unique one-edit repair. Include adjacent transpositions. An import line is the better repair. */
     public static String suggestion(SourceError error) {
-        if (!error.diagnostic().code().equals("JGL108")) return null;
+        String code = error.diagnostic().code();
+        if (error.importLine() != null || !code.equals("JGL108") && !code.equals("JGL205")) return null;
         String match = null;
         for (var name : error.candidates()) {
             if (!oneEdit(error.token(), name)) continue;
