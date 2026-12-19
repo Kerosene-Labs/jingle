@@ -2,7 +2,12 @@
    Braces mean zero or more repetitions. The lexer skips horizontal spaces,
    comments and blank lines. EOF may replace the last line break. *)
 
-program     = endpoint, { endpoint } ;
+(* Check files together. At least one endpoint is required across the program. *)
+file        = { shared | function | endpoint } ;
+shared      = "let", name, "be", expression, line ;
+function    = "function", name, "returns", type, line,
+              { "accepts", name, "as", type, line },
+              "return", expression, line, "end", line ;
 endpoint    = "endpoint", "GET", string, line,
               "allow", "public", line,
               { input }, block, "end", line ;
@@ -16,7 +21,7 @@ response    = "return", "{", [ field, { ",", field } ], "}",
 field       = string, ":", expression ;
 expression  = joined, [ "is", [ "not" | "less", "than" | "greater", "than" ], joined ] ;
 joined      = atom, { "+", atom } ;
-atom        = string | integer | "true" | "false" | name ;
+atom        = string | integer | "true" | "false" | name, [ "(", [ expression, { ",", expression } ], ")" ] ;
 
 name        = letter, { letter | digit | "_" } ;
 integer     = [ "-" ], digit, { digit } ;

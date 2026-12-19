@@ -45,7 +45,10 @@
         <resources>
             <resource>
                 <directory>../docs/examples</directory>
-                <includes><include>greeting.jgl</include></includes>
+                <includes>
+                    <include>greeting.jgl</include>
+                    <include>directory/src/**/*.jgl</include>
+                </includes>
             </resource>
         </resources>
         <plugins>

@@ -1,6 +1,7 @@
 package com.kerosenelabs.jingle;
 
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.net.ssl.SSLContext;
@@ -20,10 +21,11 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HttpsIT {
-    @Test
-    void servesTheSameProgramOverVerifiedLoopbackTls(@TempDir Path directory) throws Exception {
-        Path source = CliIT.EXAMPLES.resolve("greeting.jgl");
-        var program = Program.parse(Files.readString(source));
+    @ParameterizedTest
+    @ValueSource(strings = {"greeting.jgl", "directory"})
+    void servesTheSameProgramOverVerifiedLoopbackTls(String example, @TempDir Path directory) throws Exception {
+        Path source = CliIT.EXAMPLES.resolve(example);
+        var program = Program.parse(Files.readString(CliIT.EXAMPLES.resolve("greeting.jgl")));
         Path log = directory.resolve("server.log");
         Process process = CliIT.command("run", source.toString(), "--port", "0")
                 .redirectError(ProcessBuilder.Redirect.INHERIT).redirectOutput(log.toFile()).start();

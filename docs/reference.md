@@ -1,6 +1,16 @@
 # Jingle 0.1.0 reference
 
-A program is one UTF-8 file containing one or more GET endpoints. See [health.jgl](examples/health.jgl), [greeting.jgl](examples/greeting.jgl) and the [complete v0 grammar](../spec/v0.ebnf). The [v1 proposal](v1.md) describes future features.
+A program comprises one or more UTF-8 source files with at least one GET endpoint. See [health.jgl](examples/health.jgl), [greeting.jgl](examples/greeting.jgl) and the [complete v0 grammar](../spec/v0.ebnf). The [v1 proposal](v1.md) describes future features.
+
+## Projects and shared declarations
+
+Pass a file or directory to `check`, `eval` or `run`. A file stands alone. For a directory, Jingle uses its `src/` subdirectory if present, otherwise the supplied directory. It recursively reads regular `.jgl` files in ascending path order with `/` separators. Discovery skips symlinks. A directory with no sources yields a tooling error. A helper-only file is valid inside a program that contains an endpoint. A block cannot cross file boundaries.
+
+All files share one namespace for top-level `let` values and functions. No imports are required. References can point forward, including across files. Jingle checks all declarations before serving requests, including unused helpers. Duplicate names, circular dependencies, recursion and overlapping routes fail checking. The primary diagnostic names the offending file and uses positions local to that file.
+
+A top-level `let` is immutable and evaluated once when the program loads. A function declares its result with `function name returns Type`, takes zero or more `accepts name as Type` lines and ends with a single `return expression` and `end`. Call it with parentheses and comma-separated expressions, for example `greet(name)`. Argument order and types must match. A function sees its own parameters and the shared declarations. It cannot read an endpoint's request or locals. Parameters and local bindings take precedence over project names.
+
+See [shared.jgl](examples/directory/src/shared.jgl) and [its caller](examples/directory/src/routes/greeting.jgl). For Java embedding, `Program.parseFiles(Map<String, String>)` takes source names and their contents. `SourceError.file()` identifies the failing source, or returns null for anonymous `Program.parse(String)` input.
 
 ## Source rules
 
@@ -26,7 +36,7 @@ A program is one UTF-8 file containing one or more GET endpoints. See [health.jg
 | `a is b`, `a is not b` | Same type | Boolean equality or inequality |
 | `a is less than b`, `a is greater than b` | Two Integers | Boolean ordering |
 
-Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each block has zero or more `let` statements followed by exactly one `return` or `if … else … end`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions are allowed.
+Concatenation binds more tightly than comparison. Comparisons cannot be chained. There are no implicit conversions. Each endpoint or conditional branch has zero or more `let` statements followed by exactly one `return` or `if … else … end`. An `if` requires a Boolean and both branches. The checker visits both branches, while evaluation visits only the chosen branch. Up to 32 nested conditions are allowed.
 
 `return {"message": greeting, "visits": visits} with 200` returns a flat JSON object with a status of 200, 400 or 404. Keys must be unique strings. Values can be any scalar expression. An empty object is allowed. Arrays, nested objects, loops, method calls, writes and external I/O in the program are outside v0.
 
@@ -45,6 +55,7 @@ Request parsing happens before matching. A matched route converts inputs in decl
 | 400 | `duplicate_query`, `unknown_query` | Repeated decoded key or undeclared query key |
 | 400 | `missing_input`, `invalid_input` | Required input absent or conversion failed |
 | 404 | `not_found` | No matching GET endpoint |
+| 500 | `call_limit` | More than 64 nested calls or 10,000 calls in one request |
 | 500 | `text_limit` | A concatenation, or the combined field names and text values in one response, exceeded 1,048,576 UTF-16 units |
 | 500 | `internal_error` | Unexpected failure in the HTTP handler |
 
@@ -56,6 +67,7 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 
 | Command | Behavior |
 | --- | --- |
+| `jingle new --project DIRECTORY` | Create a new directory with a three-file service under `src/`. Refuse an existing destination. |
 | `jingle new FILE` | Copy the starter into an existing directory. Refuse to overwrite. |
 | `jingle check FILE [--json]` | Parse, check routes, names, types and control flow. No listener or generated files. |
 | `jingle eval FILE TARGET` | Evaluate one GET in memory and print a JSON object with `status` and `body`. |
@@ -63,7 +75,7 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 | `jingle lsp` | Provide [syntax highlighting](zed.md) on standard input and output. |
 | `jingle --version`, `jingle --help` | Show the packaged version or usage. No arguments also prints usage. |
 
-Arg binds options anywhere after the command. Both `jingle check --json FILE` and `jingle check FILE --json` work. Supply a port as two tokens, such as `--port 8443`. Unknown and repeated options, missing option values and incorrect argument counts fail before the command runs. Use `--` to end option parsing for a filename that begins with two hyphens, for example `jingle check -- --draft.jgl`.
+For `check`, `eval` and `run`, `FILE` may be a project directory. Arg binds options anywhere after the command. Both `jingle check --json FILE` and `jingle check FILE --json` work. Supply a port as two tokens, such as `--port 8443`. Unknown and repeated options, missing option values and incorrect argument counts fail before the command runs. Use `--` to end option parsing for a filename that begins with two hyphens, for example `jingle check -- --draft.jgl`.
 
 Exit 0 means the command succeeded, including `eval` when the request returned an error status. Exit 1 signals a source error. Exit 2 covers usage, file, encoding and startup failures. Normal output goes to stdout, errors to stderr. `check --json` writes its structured source result to stdout. `lsp` reserves stdout for the protocol and exits 1 if closed before shutdown.
 
@@ -95,6 +107,9 @@ Checking stops at the first source error. Positions are one-based. Columns and s
 | JGL105 | Match each path input to exactly one placeholder. |
 | JGL106 | Use each JSON field name once. |
 | JGL107 | Keep Integer literals in the signed 64-bit range. |
-| JGL108 | Use a previously declared name. |
+| JGL108 | Check the name, scope and project directory. |
 | JGL109 | Supply the required operand or condition type. |
 | JGL110 | Choose a fresh binding name. |
+| JGL111 | Break a cycle between shared values or functions. |
+| JGL112 | Reduce nested calls or references during checking (limit 64), or shorten a shared initializer that exceeds an evaluation limit. |
+| JGL113 | Match the number of arguments to the function's `accepts` declarations. |

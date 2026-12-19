@@ -1,0 +1,132 @@
+package com.kerosenelabs.jingle;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ProjectTest {
+    private static final String ROUTE = """
+            endpoint GET "/{who}"
+                allow public
+                accepts who as Text from path
+                return {"value": decorate(who, suffix)} with 200
+            end""";
+
+    @Test
+    void resolvesLaterDefinitionsAcrossFilesAndIsolatesCalls() {
+        var program = Program.parseFiles(Map.of(
+                "a.jgl", ROUTE,
+                "b.jgl", "let suffix be ending()",
+                "c.jgl", """
+                        function decorate returns Text
+                            accepts first as Text
+                            accepts second as Text
+                            return welcome(first) + second
+                        end
+                        """,
+                "d.jgl", """
+                        function welcome returns Text
+                            accepts who as Text
+                            return prefix + who
+                        end
+                        function ending returns Text
+                            return "!"
+                        end
+                        let prefix be "Hi "
+                        """));
+        IntStream.range(0, 200).parallel().forEach(i ->
+                assertEquals(Map.of("value", "Hi " + i + "!"), program.get("/" + i).body()));
+    }
+
+    @Test
+    void allowsHelpersAfterAnEndpointAndKeepsLocalNamesLocal() {
+        var program = Program.parse(ROUTE + "\n" + """
+                function decorate returns Text
+                    accepts who as Text
+                    accepts suffix as Text
+                    return who + suffix
+                end
+                let suffix be "!"
+                """);
+        assertEquals("Ada!", program.get("/Ada").body().get("value"));
+    }
+
+    @Test
+    void namesBothConflictingPathsRegardlessOfInsertionOrder() {
+        var files = new LinkedHashMap<String, String>();
+        files.put("z.jgl", "endpoint GET \"/known\"\nallow public\nreturn {} with 200\nend");
+        files.put("a.jgl", ROUTE.replace("decorate(who, suffix)", "who"));
+        for (var order : java.util.List.of(files, files.reversed())) {
+            var error = assertThrows(SourceError.class, () -> Program.parseFiles(order));
+            assertEquals("z.jgl", error.file());
+            assertEquals("JGL103", error.diagnostic().code());
+            assertTrue(error.getMessage().contains("a.jgl:1:14"));
+        }
+    }
+
+    @Test
+    void distinguishesDuplicateAndCircularDeclarations() {
+        var duplicate = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
+                "b.jgl", "function name returns Text\nreturn \"b\"\nend", "a.jgl", "let name be \"a\"")));
+        assertEquals("b.jgl", duplicate.file());
+        assertEquals("JGL110", duplicate.diagnostic().code());
+        assertTrue(duplicate.getMessage().contains("a.jgl:1:5"));
+        var cycle = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
+                "a.jgl", "let value be loop()", "b.jgl", "function loop returns Text\nreturn value\nend")));
+        assertEquals("b.jgl", cycle.file());
+        assertEquals("JGL111", cycle.diagnostic().code());
+        assertEquals(2, cycle.diagnostic().line());
+    }
+
+    @Test
+    void reportsTheOriginalFileAndLineOfACalledHelper() {
+        var error = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
+                "a.jgl", "let s be label()", "z.jgl", "# helper\r\nfunction label returns Text\r\nreturn missing\r\nend")));
+        assertEquals("z.jgl", error.file());
+        assertEquals("JGL108", error.diagnostic().code());
+        assertEquals(3, error.diagnostic().line());
+        assertEquals(8, error.diagnostic().column());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"join()", "join(true)", "join(1, 2)", "join", "join(join(42))"})
+    void rejectsWrongArgumentTypesOrArity(String expression) {
+        var problem = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
+                "route.jgl", ROUTE.replace("decorate(who, suffix)", expression),
+                "fn.jgl", "function join returns Text\naccepts count as Integer\nreturn \"ok\"\nend")));
+        assertEquals("route.jgl", problem.file());
+        assertEquals(switch (expression) {
+            case "join()", "join(1, 2)" -> "JGL113";
+            case "join" -> "JGL001";
+            default -> "JGL109";
+        }, problem.diagnostic().code());
+    }
+
+    @Test
+    void checksEvenUnusedFunctionsAndKeepsEndpointLocalsPrivate() {
+        for (String body : new String[]{"who", "false", "unused()"}) {
+            var error = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
+                    "route.jgl", ROUTE.replace("decorate(who, suffix)", "who"),
+                    "helper.jgl", "function unused returns Text\nreturn " + body + "\nend")));
+            assertEquals("helper.jgl", error.file());
+        }
+    }
+
+    @Test
+    void preventsRunawayExpansionOfAcyclicCalls() {
+        var source = new StringBuilder("function f0 returns Text\nreturn \"\"\nend\n");
+        for (int i = 1; i <= 14; i++) {
+            String previous = "f" + (i - 1) + "()";
+            source.append("function f").append(i).append(" returns Text\nreturn ")
+                    .append(previous).append(" + ").append(previous).append("\nend\n");
+        }
+        var program = Program.parse(source + ROUTE.replace("decorate(who, suffix)", "f14()"));
+        assertEquals(new Program.Response(500, Map.of("code", "call_limit")), program.get("/x"));
+    }
+}

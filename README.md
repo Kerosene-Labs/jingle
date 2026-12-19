@@ -2,7 +2,7 @@
 
 **Write less. Get some REST.**
 
-Jingle is an interpreted language for writing small REST services. It checks a `.jgl` file once, then evaluates the selected endpoint for each request. You can try a request in the terminal or serve the same program over HTTPS with [Kindling](docs/kindling.md).
+Jingle is an interpreted language for writing small REST services. It checks a single `.jgl` file or a whole project once, then evaluates the selected endpoint for each request. You can try a request in the terminal or serve the same program over HTTPS with [Kindling](docs/kindling.md).
 
 **v0.1.0** supports public GET endpoints, typed path and query inputs, immutable local values, conditions and JSON responses. The CLI uses [Arg](https://github.com/Kerosene-Labs/arg) for command and option parsing. The built-in `jingle lsp` provides light syntax highlighting in [Zed](docs/zed.md).
 
@@ -21,6 +21,17 @@ Use a full JDK 21. For the first build, [resolve Arg 0.2.0 and Kindling 0.5.1](d
 ```
 
 Try `visits=0` to take the error branch. Use `./jingle run docs/examples/greeting.jgl` for loopback HTTPS. The server is for local development. See the [walkthrough](docs/getting-started.md) for certificate verification and a new file of your own.
+
+## Split a service across files
+
+```sh
+./jingle new --project hello
+./jingle check hello
+./jingle eval hello '/hello/Ada?visits=2'
+./jingle run hello
+```
+
+The [project starter](docs/examples/directory/src/) puts each route in its own file and shares typed functions and immutable values across them. [Learn how project loading works](docs/getting-started.md#work-with-multiple-files).
 
 ## Project layout
 

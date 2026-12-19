@@ -14,6 +14,7 @@ The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for
 | L1 | Codex | [Grammar](../spec/v0.ebnf), shared lexer, source spans, parser and `check --json`. [ProgramTest](../interpreter/src/test/java/com/kerosenelabs/jingle/ProgramTest.java) covers CRLF, Unicode, malformed literals and missing blocks. |
 | L2 | Codex | Checked [Program](../interpreter/src/main/java/com/kerosenelabs/jingle/Program.java) with typed inputs, route conflicts, lexical scope, immutable values and branches. `eval` interprets the program using request-local state. |
 | H1 | Claude | One [Kindling dispatcher](../cli/src/main/java/com/kerosenelabs/jingle/LocalServer.java) per CLI process. [HttpsIT](../cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java) compares verified HTTPS and `eval` for successes and errors. Startup and shutdown are tested. Worker drain and protocol hardening are pending. |
+| L3a | Codex | [Directory loading and cross-file references](reference.md#projects-and-shared-declarations) are implemented. [ProjectTest](../interpreter/src/test/java/com/kerosenelabs/jingle/ProjectTest.java) checks forward references, recursion, scope and source locations. [HttpsIT](../cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java) runs both project and file starters. |
 | E0 | Codex | [`jingle lsp` and Zed](zed.md) support highlighting only. Maven verifies open, unsaved edits, UTF-16 positions, close and shutdown. Built the adapter and observed highlighting in Zed 1.31.0 on macOS. |
 
 **Verification.** Run `./mvnw clean verify` with JDK 21. The CLI suite evaluates an edited file with only `java.base` available and checks the source directory for unexpected output. The [verification workflow](https://github.com/Kerosene-Labs/jingle/actions/workflows/verify.yml) builds from public sources and checks the Zed adapter separately.
@@ -22,13 +23,13 @@ The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for
 
 ## Next sessions
 
-Codex starts L3 with multi-file loading and source locations, then a formatter for the working grammar. Claude starts K1 with bounded byte reads and TLS fixtures. Agree on the typed model and operation examples before integrating L4, D1 or C1. The first integration milestone is an interpreted model exposed through a single authorized read against a real database. Verify a denied request makes zero calls to storage.
+Codex continues L3 with a formatter for the current grammar. Verify formatting preserves cross-file references and original source locations in diagnostics. Claude starts K1 with bounded byte reads and TLS fixtures. Agree on the typed model and operation examples before integrating L4, D1 or C1. The first integration milestone is an interpreted model exposed through a single authorized read against a real database. Verify a denied request makes zero calls to storage.
 
 | ID | Lead | Needs | Work and proof required to close |
 | --- | --- | --- | --- |
 | K1 | Claude | K0 | Deliver [transport prerequisites](kindling.md#server-work) with upstream regression tests. Include malformed framing, bounded reads, deadlines, methods, response status coverage, lifecycle and failure of the original keystore entry point. Pin a reviewed version and repeat the baseline. |
 | H2 | Claude | H1, K1 | Adapt the hardened listener, support strict routing, JSON errors, secrets, roles, readiness and shutdown. Test malformed input, access before effects, sanitized failures, one invocation, TLS failure and drain. |
-| L3 | Codex | L2 | Resolve files in stable order. Extend grammar, syntax tree and formatter for models, functions, clients, relationships, policies and imports. Test parse-format-parse equivalence, malformed blocks, reserved words and multi-file diagnostics. |
+| L3 | Codex | L3a | Extend grammar, syntax tree and formatter for models, multi-statement functions, clients, relationships, policies and imports. Test parse-format-parse equivalence, malformed blocks, reserved words and multi-file diagnostics. |
 | L4 | Codex | L3 | Check symbols, types, optionals, failures and effects. Expand first-party macros into typed operations with source origins. Agree on model, policy and client fixtures. Reject invalid defaults, overlaps, missing failure cases and unguarded writes. |
 | J1 | Codex | L4 | Interpret model construction, validation, field access and methods. Bind explicit calls to existing Java libraries with exact mappings. Test nulls, invalid values, overloads and mapped or unexpected exceptions. |
 | D1 | Claude | L4 | Prove metadata-driven Hibernate mapping. Implement PostgreSQL migration plans, explicit apply and startup checks. Test empty database, rerun, drift, destructive diff, migration failure and restricted foreign keys. |

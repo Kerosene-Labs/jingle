@@ -9,7 +9,6 @@ import io.kerosenelabs.arg.exception.UsageException;
 
 import java.io.IOException;
 import java.io.PrintStream;
-import java.nio.charset.MalformedInputException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -28,7 +27,8 @@ public final class Main {
     }
 
     private Main() throws DuplicateCommandException {
-        register("new", "Create a starter .jgl file", this::create).argument("FILE");
+        register("new", "Create a file or a multi-file project", this::create)
+                .argument("PATH").flag("project", "Create a new project directory");
         register("check", "Validate without serving", this::check)
                 .argument("FILE").flag("json", "Write structured diagnostics");
         register("eval", "Evaluate one GET, e.g. '/hello/Ada?visits=2'", this::evaluate)
@@ -63,6 +63,8 @@ public final class Main {
     private void help(PrintStream out) {
         out.println("Jingle — " + parser.getApplicationDescription());
         out.println();
+        out.println("For check, eval and run, FILE may also be a project directory.");
+        out.println();
         for (Command command : parser.getCommands()) {
             out.printf("  jingle %-25s %s%n", command.getUsage(), command.getHelpText());
         }
@@ -74,12 +76,9 @@ public final class Main {
         } catch (FileAlreadyExistsException e) {
             System.err.println("File already exists: " + e.getFile());
             exitCode = 2;
-        } catch (MalformedInputException e) {
-            System.err.println("jingle: " + input.argument("FILE") + " must be UTF-8.");
-            exitCode = 2;
         } catch (SourceError e) {
             var problem = e.diagnostic();
-            String file = input.argument("FILE");
+            String file = e.file() == null ? input.argument("FILE") : e.file();
             if (input.has("json")) {
                 System.out.println(JSON.createObjectNode().put("file", file).set("error", JSON.valueToTree(problem)));
             } else {
@@ -97,18 +96,30 @@ public final class Main {
     }
 
     private void create(Arguments input) throws IOException {
-        Path file = Path.of(input.argument("FILE"));
-        try (var starter = Main.class.getResourceAsStream("/greeting.jgl")) {
+        Path target = Path.of(input.argument("PATH"));
+        if (input.has("project")) {
+            Files.createDirectory(target);
+            Files.createDirectories(target.resolve("src/routes"));
+            for (String path : new String[]{"src/shared.jgl", "src/routes/greeting.jgl", "src/routes/health.jgl"}) {
+                copyExample("/directory/" + path, target.resolve(path));
+            }
+        } else {
+            copyExample("/greeting.jgl", target);
+        }
+        System.out.println("Created " + target);
+    }
+
+    private void copyExample(String resource, Path file) throws IOException {
+        try (var starter = Main.class.getResourceAsStream(resource)) {
             if (starter == null) {
                 throw new IOException("Missing bundled starter");
             }
             Files.copy(starter, file);
         }
-        System.out.println("Created " + file);
     }
 
     private Program load(Arguments input) throws IOException {
-        return Program.parse(Files.readString(Path.of(input.argument("FILE"))));
+        return Sources.load(Path.of(input.argument("FILE")));
     }
 
     private void check(Arguments input) throws IOException {

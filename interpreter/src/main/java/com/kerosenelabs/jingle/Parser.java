@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -17,32 +18,114 @@ import java.util.Map;
 final class Parser {
     private static final JsonFactory JSON = new JsonFactory();
     private final List<Token> tokens;
+    private final Symbols symbols;
     private int position;
 
-    Parser(String source) {
-        tokens = Lexer.scan(source).stream().filter(token -> token.kind() != Kind.COMMENT).toList();
+    Parser(String file, String source, Symbols symbols) {
+        tokens = Lexer.scan(source, file).stream().filter(token -> token.kind() != Kind.COMMENT).toList();
+        this.symbols = symbols;
     }
 
-    Program parse() {
-        List<Endpoint> endpoints = new ArrayList<>();
+    private Parser(Parser source) {
+        tokens = source.tokens;
+        position = source.position;
+        symbols = source.symbols;
+    }
+
+    // Save a cursor at each initializer or function body. Resolve it after all files are indexed.
+    void declarations(List<Parser> endpoints) {
         blankLines();
-        if (at(Kind.EOF)) {
-            throw syntax("Declare an endpoint GET \"/path\".");
-        }
         while (!at(Kind.EOF)) {
-            expect("endpoint");
-            expect("GET");
-            Token path = current();
-            Route route = Route.parse(path, string());
-            for (Endpoint earlier : endpoints) {
-                if (route.overlaps(earlier.path())) {
-                    throw new SourceError(path, "JGL103", "This route overlaps an earlier GET endpoint.");
-                }
+            if (take("endpoint")) {
+                endpoints.add(new Parser(this));
+                skipEndpoint();
+                continue;
             }
-            endLine();
-            endpoints.add(endpoint(route));
+            boolean function = take("function");
+            if (!function && !take("let")) {
+                throw syntax("Expected endpoint, function or let.");
+            }
+            Token name = newName(Map.of());
+            var parameters = new LinkedHashMap<String, Type>();
+            Type result = null;
+            if (function) {
+                expect("returns");
+                result = type();
+                endLine();
+                while (take("accepts")) {
+                    Token parameter = newName(parameters);
+                    expect("as");
+                    parameters.put(parameter.text(), type());
+                    endLine();
+                }
+                expect("return");
+            } else {
+                expect("be");
+            }
+            symbols.declare(name, parameters, result, new Parser(this));
+            skipLine();
+            if (function) {
+                expect("end");
+                endLine();
+            }
         }
-        return new Program(endpoints);
+    }
+
+    // Only an if opens another block inside an endpoint. The saved parser checks its full syntax.
+    private void skipEndpoint() {
+        skipLine();
+        int depth = 1;
+        while (!at(Kind.EOF) && depth > 0) {
+            if (take("if")) depth++;
+            else if (take("end")) depth--;
+            skipLine();
+        }
+        if (depth > 0) throw syntax("Expected 'end' before the end of this file.");
+    }
+
+    private void skipLine() {
+        while (!at(Kind.NEWLINE) && !at(Kind.EOF)) position++;
+        endLine();
+    }
+
+    Expression checkedExpression(Map<String, Type> parameters, Type result) {
+        Token start = current();
+        Expression value = expression(parameters);
+        endLine();
+        if (result != null) {
+            requireType(start, value, result, "Function result does not match its declared type.");
+        }
+        return value;
+    }
+
+    Token current() {
+        return tokens.get(position);
+    }
+
+    Endpoint endpoint(Map<Route, Token> routes) {
+        expect("GET");
+        Token path = current();
+        Route route = Route.parse(path, string());
+        for (var earlier : routes.entrySet()) {
+            if (route.overlaps(earlier.getKey())) {
+                throw new SourceError(path, "JGL103", "This route overlaps the GET endpoint at "
+                        + earlier.getValue().location() + ".");
+            }
+        }
+        routes.put(route, path);
+        endLine();
+        return endpoint(route);
+    }
+
+    private Type type() {
+        Type type = switch (current().text()) {
+            case "Text" -> Type.TEXT;
+            case "Integer" -> Type.INTEGER;
+            case "Boolean" -> Type.BOOLEAN;
+            default -> throw syntax("Expected Text, Integer or Boolean.");
+        };
+        position++;
+        return type;
     }
 
     private Endpoint endpoint(Route route) {
@@ -56,13 +139,7 @@ final class Parser {
         while (take("accepts")) {
             Token name = newName(scope);
             expect("as");
-            Type type = switch (current().text()) {
-                case "Text" -> Type.TEXT;
-                case "Integer" -> Type.INTEGER;
-                case "Boolean" -> Type.BOOLEAN;
-                default -> throw syntax("Expected Text, Integer or Boolean.");
-            };
-            position++;
+            Type type = type();
             expect("from");
             Source source;
             if (take("path")) {
@@ -204,15 +281,46 @@ final class Parser {
                 }
             }
             case NAME -> {
-                Type type = scope.get(token.text());
-                if (type == null) {
-                    throw new SourceError(token, "JGL108", "Unknown name '" + token.text() + "'.");
-                }
                 position++;
-                yield new Variable(type, token.text());
+                Type local = scope.get(token.text());
+                if (local != null) {
+                    yield new Variable(local, token.text());
+                }
+                var definition = symbols.resolve(token);
+                if (!definition.function()) {
+                    yield definition.value();
+                }
+                yield call(token, definition, scope);
             }
             default -> throw syntax("Expected a value or a declared name.");
         };
+    }
+
+    private Call call(Token name, Symbols.Definition function, Map<String, Type> scope) {
+        expect("(");
+        var parameters = List.copyOf(function.parameters().keySet());
+        var args = new ArrayList<Expression>();
+        if (!take(")")) {
+            do {
+                Token start = current();
+                symbols.enter(start);
+                Expression value = expression(scope);
+                symbols.leave();
+                if (args.size() < parameters.size()) {
+                    String parameter = parameters.get(args.size());
+                    requireType(start, value, function.parameters().get(parameter),
+                            "Wrong type for '" + parameter + "' in '" + name.text() + "'.");
+                }
+                args.add(value);
+            } while (take(","));
+            expect(")");
+        }
+        if (args.size() != parameters.size()) {
+            throw new SourceError(name, "JGL113", "Expected " + parameters.size()
+                    + (parameters.size() == 1 ? " argument" : " arguments")
+                    + " for '" + name.text() + "', received " + args.size() + ".");
+        }
+        return new Call(function.value().type(), function.value(), parameters, List.copyOf(args));
     }
 
     private void requireType(Token token, Expression value, Type expected, String message) {
@@ -249,10 +357,6 @@ final class Parser {
         }
         position++;
         return name;
-    }
-
-    private Token current() {
-        return tokens.get(position);
     }
 
     private boolean at(Kind kind) {

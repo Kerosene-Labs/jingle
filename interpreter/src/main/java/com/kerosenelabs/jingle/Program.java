@@ -1,10 +1,12 @@
 package com.kerosenelabs.jingle;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** A checked Jingle program. All evaluation state belongs to a single request. */
 public final class Program {
@@ -26,7 +28,38 @@ public final class Program {
     }
 
     public static Program parse(String source) {
-        return new Parser(source).parse();
+        var symbols = new Symbols();
+        return link(List.of(new Parser(null, source, symbols)), symbols);
+    }
+
+    /** Check a set of named sources as one program, in stable file name order. */
+    public static Program parseFiles(Map<String, String> sources) {
+        if (sources.isEmpty()) throw new IllegalArgumentException("No Jingle sources supplied.");
+        var symbols = new Symbols();
+        var files = new ArrayList<Parser>();
+        new TreeMap<>(sources).forEach((name, source) -> files.add(new Parser(name, source, symbols)));
+        return link(files, symbols);
+    }
+
+    private static Program link(List<Parser> files, Symbols symbols) {
+        var pending = new ArrayList<Parser>();
+        for (Parser file : files) file.declarations(pending);
+        symbols.checkAll();
+        var endpoints = new ArrayList<Endpoint>();
+        var routes = new LinkedHashMap<Route, Lexer.Token>();
+        for (Parser parser : pending) endpoints.add(parser.endpoint(routes));
+        if (endpoints.isEmpty()) {
+            throw new SourceError(files.getFirst().current(), "JGL001", "Declare at least one GET endpoint.");
+        }
+        return new Program(endpoints);
+    }
+
+    static Literal constant(Lexer.Token name, Expression value) {
+        try {
+            return new Literal(value.type(), value.evaluate(new Frame()));
+        } catch (TextLimit | CallLimit e) {
+            throw new SourceError(name, "JGL112", "Shared value exceeds the evaluation limit.");
+        }
     }
 
     /** Evaluate a GET request target such as /hello/Ada?visits=1 without opening a socket. */
@@ -42,6 +75,8 @@ public final class Program {
             return new Response(404, Map.of("code", "not_found"));
         } catch (Request.BadInput e) {
             return new Response(400, e.body());
+        } catch (CallLimit e) {
+            return new Response(500, Map.of("code", "call_limit"));
         } catch (TextLimit e) {
             return new Response(500, Map.of("code", "text_limit"));
         }
@@ -54,7 +89,7 @@ public final class Program {
 
     record Endpoint(Route path, List<Binding> inputs, Block block) {
         Response execute(Map<String, String> captures, Map<String, String> query) {
-            var variables = new HashMap<String, Object>();
+            var variables = new Frame();
             int queryCount = 0;
             for (Binding binding : inputs) {
                 String name = binding.name();
@@ -63,7 +98,7 @@ public final class Program {
                     queryCount++;
                 }
                 String raw = (fromQuery ? query : captures).get(name);
-                variables.put(name, Request.convert(binding.type(), name, raw));
+                variables.values.put(name, Request.convert(binding.type(), name, raw));
             }
             if (queryCount != query.size()) {
                 throw new Request.BadInput("unknown_query");
@@ -72,20 +107,44 @@ public final class Program {
         }
     }
 
-    sealed interface Expression permits Literal, Variable, Join, Comparison {
+    private static final class CallLimit extends RuntimeException {}
+
+    private static final class Budget {
+        int remaining = 10_000;
+    }
+
+    record Frame(Map<String, Object> values, Budget budget, int depth) {
+        Frame() {
+            this(new HashMap<>(), new Budget(), 0);
+        }
+    }
+
+    record Call(Type type, Expression body, List<String> parameters, List<Expression> arguments) implements Expression {
+        public Object evaluate(Frame caller) {
+            if (caller.depth() >= 64 || --caller.budget().remaining < 0) throw new CallLimit();
+            var input = new Frame(caller.values(), caller.budget(), caller.depth() + 1);
+            var locals = new HashMap<String, Object>();
+            for (int i = 0; i < arguments.size(); i++) {
+                locals.put(parameters.get(i), arguments.get(i).evaluate(input));
+            }
+            return body.evaluate(new Frame(locals, caller.budget(), caller.depth() + 1));
+        }
+    }
+
+    sealed interface Expression permits Literal, Variable, Join, Comparison, Call {
         Type type();
-        Object evaluate(Map<String, Object> variables);
+        Object evaluate(Frame variables);
     }
 
     record Literal(Type type, Object value) implements Expression {
-        public Object evaluate(Map<String, Object> variables) {
+        public Object evaluate(Frame variables) {
             return value;
         }
     }
 
     record Variable(Type type, String name) implements Expression {
-        public Object evaluate(Map<String, Object> variables) {
-            return variables.get(name);
+        public Object evaluate(Frame variables) {
+            return variables.values.get(name);
         }
     }
 
@@ -94,7 +153,7 @@ public final class Program {
             return Type.TEXT;
         }
 
-        public Object evaluate(Map<String, Object> variables) {
+        public Object evaluate(Frame variables) {
             var result = new StringBuilder();
             for (Expression part : parts) {
                 String text = (String) part.evaluate(variables);
@@ -114,7 +173,7 @@ public final class Program {
             return Type.BOOLEAN;
         }
 
-        public Object evaluate(Map<String, Object> variables) {
+        public Object evaluate(Frame variables) {
             Object a = left.evaluate(variables);
             Object b = right.evaluate(variables);
             return switch (operator) {
@@ -129,20 +188,20 @@ public final class Program {
     record Local(String name, Expression expression) {}
 
     record Block(List<Local> locals, Result result) {
-        Response execute(Map<String, Object> variables) {
+        Response execute(Frame variables) {
             for (Local local : locals) {
-                variables.put(local.name(), local.expression().evaluate(variables));
+                variables.values.put(local.name(), local.expression().evaluate(variables));
             }
             return result.execute(variables);
         }
     }
 
     sealed interface Result permits Branch, Return {
-        Response execute(Map<String, Object> variables);
+        Response execute(Frame variables);
     }
 
     record Branch(Expression condition, Block yes, Block no) implements Result {
-        public Response execute(Map<String, Object> variables) {
+        public Response execute(Frame variables) {
             return ((boolean) condition.evaluate(variables) ? yes : no).execute(variables);
         }
     }
@@ -150,7 +209,7 @@ public final class Program {
     record Field(String name, Expression expression) {}
 
     record Return(List<Field> fields, int status) implements Result {
-        public Response execute(Map<String, Object> variables) {
+        public Response execute(Frame variables) {
             var body = new LinkedHashMap<String, Object>();
             int remaining = MAX_TEXT;
             for (Field field : fields) {

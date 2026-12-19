@@ -3,7 +3,7 @@
 ## Use v0.1.0
 
 1. [Run your first endpoint](getting-started.md) in a terminal and over HTTPS.
-2. Read the [four-line health check](examples/health.jgl) and [greeting service](examples/greeting.jgl).
+2. [Build a multi-file service](getting-started.md#work-with-multiple-files) or read the [four-line health check](examples/health.jgl) and [greeting service](examples/greeting.jgl).
 3. [Enable highlighting in Zed](zed.md) with `jingle lsp`.
 4. Look up [grammar, request rules, diagnostics and exit codes](reference.md).
 

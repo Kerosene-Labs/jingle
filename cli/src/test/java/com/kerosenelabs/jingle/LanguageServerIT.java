@@ -32,7 +32,7 @@ class LanguageServerIT {
                         "uri", uri, "version", 1, "languageId", "jingle", "text", "# hello\r\n  let x be \"👋\" + name")));
                 send(input, "tokens", "textDocument/semanticTokens/full", target);
                 send(input, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 2),
-                        "contentChanges", List.of(Map.of("text", "Text 123 true\n\"unfinished"))));
+                        "contentChanges", List.of(Map.of("text", "Text 123 true\n\"unfinished\nfunction f returns Text"))));
                 send(input, 3, "textDocument/semanticTokens/full", target);
                 send(input, 4, "textDocument/hover", target);
                 send(input, null, "textDocument/didClose", target);
@@ -53,7 +53,8 @@ class LanguageServerIT {
             assertEquals("tokens", first.path("id").asText());
             assertEquals(List.of("0:0:7:comment", "1:2:3:keyword", "1:6:1:variable", "1:8:2:keyword",
                     "1:11:4:string", "1:16:1:operator", "1:18:4:variable"), decode(first, legend));
-            assertEquals(List.of("0:0:4:type", "0:5:3:number", "0:9:4:enumMember", "1:0:11:string"),
+            assertEquals(List.of("0:0:4:type", "0:5:3:number", "0:9:4:enumMember", "1:0:11:string",
+                            "2:0:8:keyword", "2:9:1:variable", "2:11:7:keyword", "2:19:4:type"),
                     decode(read(output), legend));
             assertEquals(-32601, read(output).path("error").path("code").intValue());
             assertEquals(-32602, read(output).path("error").path("code").intValue());

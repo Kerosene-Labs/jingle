@@ -133,6 +133,54 @@ class CliIT {
     }
 
     @Test
+    void createsAStandaloneProjectAndNeverOverwritesAnExistingDirectory() throws Exception {
+        Path project = directory.resolve("sample app");
+        assertEquals("Created " + project, invoke(0, "new", "--project", project.toString()));
+        assertEquals("OK .", invoke(0, command("check", ".").directory(project.toFile())));
+        var helper = project.resolve("src/shared.jgl");
+        assertEquals(Files.readString(EXAMPLES.resolve("directory/src/shared.jgl")), Files.readString(helper));
+        Files.writeString(helper, Files.readString(helper).replace("Hello,", "Welcome,"));
+        assertTrue(invoke(2, "new", "--project", project.toString()).contains("already exists"));
+        String reply = invoke(0, command("eval", ".", "/hello/Ada?visits=1").directory(project.toFile()));
+        assertEquals("Welcome, Ada", JSON.readTree(reply).path("body").path("message").asText());
+    }
+
+    @Test
+    void loadsTheProjectOrExplicitSourceTreeAndKeepsSingleFilesIndependent() throws Exception {
+        Path project = EXAMPLES.resolve("directory");
+        for (Path root : List.of(project, project.resolve("src"))) {
+            assertEquals("OK " + root, invoke(0, "check", root.toString()));
+            var reply = JSON.readTree(invoke(0, "eval", root.toString(), "/hello/Ada?visits=2"));
+            assertEquals("Hello, Ada", reply.path("body").path("message").asText());
+            assertEquals(200, reply.path("status").asInt());
+        }
+        String route = project.resolve("src/routes/greeting.jgl").toString();
+        assertTrue(invoke(1, "check", route).contains("JGL108"));
+    }
+
+    @Test
+    void reportsTheActualSourceAndNeverCombinesUnfinishedFiles() throws Exception {
+        Path project = Files.createDirectory(directory.resolve("my service"));
+        Path src = Files.createDirectories(project.resolve("src/nested"));
+        Files.writeString(project.resolve("ignored.jgl"), "broken");
+        Files.writeString(src.resolve("ignored.txt"), "broken");
+        assertTrue(invoke(2, "check", project.toString()).contains("No .jgl files"));
+        Path first = src.resolve("a.jgl");
+        Path second = src.resolve("b.jgl");
+        Files.writeString(first, "endpoint GET \"/\"\nallow public\nreturn {} with 200");
+        Files.writeString(second, "end");
+        var result = JSON.readTree(invoke(1, "check", "--json", project.toString()));
+        assertEquals(first.toString().replace('\\', '/'), result.path("file").asText());
+        assertEquals(3, result.path("error").path("line").asInt());
+        assertTrue(invoke(1, "run", project.toString()).contains("a.jgl:3:"));
+        Files.writeString(first, Files.readString(EXAMPLES.resolve("health.jgl")));
+        Files.write(second, new byte[]{(byte) 0xff});
+        assertTrue(invoke(2, "check", project.toString()).contains("b.jgl must be UTF-8"));
+        Files.writeString(second, "# nothing yet");
+        assertEquals("OK " + project, invoke(0, "check", project.toString()));
+    }
+
+    @Test
     void reportsInvalidUtf8WithTheSourcePath() throws Exception {
         Path file = directory.resolve("invalid encoding.jgl");
         Files.write(file, new byte[]{(byte) 0xc3, 0x28});

@@ -49,6 +49,32 @@ OK hello.jgl
 
 Change `"Hello, "` in your copy and repeat the first `eval`. Try omitting `?visits=2`. The runtime reports `missing_input` for `visits` before entering your code. Quote request targets to keep the shell from interpreting `?` or `&`.
 
+## Work with multiple files
+
+From the checkout, choose an unused directory name. The project starter creates the same service with separate route and helper files.
+
+```sh
+./jingle new --project hello
+./jingle check hello
+./jingle eval hello '/hello/Ada?visits=2'
+./jingle eval hello /health
+```
+
+```text
+Created hello
+OK hello
+{"status":200,"body":{"message":"Hello, Ada","visits":2}}
+{"status":200,"body":{"ready":true}}
+```
+
+- [src/routes/greeting.jgl](examples/directory/src/routes/greeting.jgl) calls `positive(visits)` and `greet(name)`.
+- [src/routes/health.jgl](examples/directory/src/routes/health.jgl) serves `/health` independently.
+- [src/shared.jgl](examples/directory/src/shared.jgl) defines both functions and the shared `prefix` value. Change `"Hello, "` here and repeat the request. The new value is available on the next invocation.
+
+Run `./jingle run hello` to serve both routes. With `jingle` on PATH, you can also run `jingle check .` or `jingle run .` inside the project. Restart the server after edits.
+
+If you check just `hello/src/routes/greeting.jgl`, you should see JGL108 for `positive` at line 5. Pass the project directory so Jingle sees [all shared definitions](reference.md#projects-and-shared-declarations). Use `./jingle check --json hello` for the file, line and column of a project error. A conflicting route also names the original declaration.
+
 ## Fix a source error
 
 ```sh

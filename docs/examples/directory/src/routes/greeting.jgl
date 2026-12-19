@@ -1,0 +1,10 @@
+endpoint GET "/hello/{name}"
+    allow public
+    accepts name as Text from path
+    accepts visits as Integer from query
+    if positive(visits)
+        return {"message": greet(name), "visits": visits} with 200
+    else
+        return {"error": "Visits must be positive"} with 400
+    end
+end

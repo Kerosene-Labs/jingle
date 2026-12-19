@@ -9,7 +9,15 @@ public final class Lexer {
     public enum Kind { KEYWORD, TYPE, BOOLEAN, INTEGER, STRING, NAME, SYMBOL, COMMENT, INVALID, NEWLINE, EOF }
 
     /** Positions are zero-based UTF-16 code units. Tokens never cross a line. */
-    public record Token(Kind kind, String text, int line, int column) {}
+    public record Token(Kind kind, String text, int line, int column, String file) {
+        public Token(Kind kind, String text, int line, int column) {
+            this(kind, text, line, column, null);
+        }
+
+        String location() {
+            return (file == null ? "" : file + ":") + (line + 1) + ":" + (column + 1);
+        }
+    }
 
     private static final Set<String> KEYWORDS = Set.of("endpoint", "GET", "allow", "public",
             "accepts", "as", "from", "path", "query", "let", "be", "if", "else", "is",
@@ -18,6 +26,10 @@ public final class Lexer {
     private Lexer() {}
 
     public static List<Token> scan(String source) {
+        return scan(source, null);
+    }
+
+    static List<Token> scan(String source, String file) {
         List<Token> tokens = new ArrayList<>();
         int line = 0;
         int startOfLine = 0;
@@ -27,7 +39,7 @@ public final class Lexer {
             char c = source.charAt(offset++);
             Kind kind;
             if (c == '\n' || c == '\r') {
-                tokens.add(new Token(Kind.NEWLINE, "", line++, start - startOfLine));
+                tokens.add(new Token(Kind.NEWLINE, "", line++, start - startOfLine, file));
                 if (c == '\r' && offset < source.length() && source.charAt(offset) == '\n') {
                     offset++;
                 }
@@ -67,11 +79,11 @@ public final class Lexer {
                     offset++;
                 }
             } else {
-                kind = "{}:,+".indexOf(c) >= 0 ? Kind.SYMBOL : Kind.INVALID;
+                kind = "{}:,+()".indexOf(c) >= 0 ? Kind.SYMBOL : Kind.INVALID;
             }
-            tokens.add(new Token(kind, source.substring(start, offset), line, start - startOfLine));
+            tokens.add(new Token(kind, source.substring(start, offset), line, start - startOfLine, file));
         }
-        tokens.add(new Token(Kind.EOF, "", line, offset - startOfLine));
+        tokens.add(new Token(Kind.EOF, "", line, offset - startOfLine, file));
         return List.copyOf(tokens);
     }
 
