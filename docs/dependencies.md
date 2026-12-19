@@ -33,6 +33,10 @@ To run both server suites with their dependencies, use the following command fro
 
 Select just `mcp` or `lsp` after `-pl` to work on one server. Run the full build before testing the launcher so the executable JAR includes your changes.
 
+## Test coverage
+
+Each module [pom](../lsp/pom.xml) pins [jacoco-maven-plugin](https://jacoco.org) 0.8.16, the newest release on Maven Central; 0.8.17 exists only as a snapshot build. Two executions per module: `prepare-agent` sets the `argLine` property that the test runners pass to the JVM, and `report` writes `target/site/jacoco/jacoco.xml` at a deterministic default path. The eight library modules report at the `test` phase; [cli](../cli/pom.xml) reports at the `integration-test` phase so its failsafe integration tests count as well. The [coverage script](../coverage) sums the nine reports and enforces the floor described in [the contributing guide](contributing.md#measure-line-coverage).
+
 ## GitHub Packages
 
 [GitHub’s Maven registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) requires authentication for package downloads. A Maven server named `github` with package read access works with the repository URL `https://maven.pkg.github.com/kerosene-labs/*`. The [optional settings file](../.mvn/github-settings.xml) reads credentials from the environment and declares the GitHub Packages origin.

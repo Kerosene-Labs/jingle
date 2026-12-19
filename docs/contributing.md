@@ -35,6 +35,18 @@ Each step holds a fixed arrival rate for 10 seconds after a 3-second warm-up. A 
 
 The load generator shares the machine with the server, so a result is a lower bound for that machine. Connection failures are reported by cause: `connect failed` means the connection was reset while opening, and `header parser received no bytes` means the server closed a connection that the client was reusing. Treat either as a finding, not as noise.
 
+## Measure line coverage
+
+JaCoCo runs in every build and writes each module's report to `target/site/jacoco/jacoco.xml`, so `./mvnw clean verify` stays green and fast without requesting coverage. Summarise the reports from the root:
+
+```sh
+./coverage
+```
+
+The script sums the line counters of the main sources in the [nine Maven modules](dependencies.md#maven-modules), prints each module and the global figure, and exits 1 when the global figure is below the floor. The floor is 80 percent by default, or pass a number: `./coverage 90` fails while the suite sits at 85.2 percent. Read the numbers only after a `clean verify` that includes your changes; the script reads existing reports and rebuilds nothing.
+
+The floor applies to the global figure only; per-module floors remain open. Sources that never run in a module JVM keep their lines uncovered: [Main.java](../cli/src/main/java/com/kerosenelabs/jingle/Main.java) runs through the packaged JAR in a subprocess, `LocalTls.create` shells out to the JDK `keytool`, and `LocalServer.serve` blocks on a live socket. MCP and CLI still want in-process drivers for their remaining halves. The language server now runs end to end in [LanguageServerFlowTest](../lsp/src/test/java/com/kerosenelabs/jingle/lsp/LanguageServerFlowTest.java), which drives open, diagnostics, quickfixes, completions, call hierarchy, rename, watched files, malformed framing and shutdown through [LanguageServer.listen](../lsp/src/main/java/com/kerosenelabs/jingle/lsp/LanguageServer.java).
+
 ## Upstream frameworks
 
 When a missing capability belongs in Arg or Kindling, tell the maintainer which project you plan to change, why, and how Jingle will use the result. Give this notice before starting upstream work and before pushing or publishing. Keep the change general enough for other users of the framework and follow its existing API style, tests and release process.
