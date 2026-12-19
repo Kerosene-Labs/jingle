@@ -66,6 +66,16 @@ Concatenation binds more tightly than comparison. Comparisons cannot be chained.
 
 See the [runnable loop example](examples/arrays.jgl). The words `List`, `of`, `for`, `each`, `in`, `add` and `to` are reserved.
 
+## Project dependencies
+
+[Install a library](java.md#install-a-maven-central-library) from the current resource project. Standalone files ignore project manifests. Projects with no dependencies need no extra files.
+
+- `jingle.toml` accepts one `[dependencies]` table with one double-quoted `"group:artifact" = "version"` entry per line. Blank lines and `#` comments are allowed. Use exact release versions. Duplicate keys, ranges, snapshots, classifiers on direct requests and custom repositories are unsupported.
+- A missing lock or a changed dependency list causes fresh Maven runtime resolution. Jingle ignores repositories in dependency POMs. Only release JARs are installed. JARs with a manifest `Class-Path` or an embedded JAR index are rejected to keep loading within the selected classpath.
+- `jingle.lock` records the direct input digest followed by Maven coordinates and SHA-256 hashes in classpath order. A matching lock restores those exact JARs without resolving the graph again. A checksum mismatch fails installation. Restore a known good lock and check the cached artifact before retrying. Deleting the lock requests a fresh resolution.
+- Installation caches downloads in `~/.jingle/repository/`, stores verified copies by hash in `~/.jingle/lib/` and records the installed lock for the project’s real path in `~/.jingle/projects/`. Only `install` and `remove` perform dependency resolution. Failed resolution leaves the project files intact. Removal keeps shared cached artifacts.
+- Project loading checks the installed lock and hashes locally. Missing or stale installations require `jingle install` under the same user and project path. The CLI, LSP and MCP share this check. Restart a running service after changing dependencies. For a managed classpath the Java platform is the parent loader, followed by explicit host entries from `JINGLE_JAVA_CLASSPATH` and then the locked JARs. Installation grants no Java signatures. [Host permissions](java.md#choose-what-to-trust) still apply.
+
 ## Java imports and match
 
 [Try the JDK and external JAR examples](java.md). An `import java "package.Class.method" as alias` block declares ordered `accepts name as Type` parameters, a required `returns Type` and zero or more `fails with Variant on "package.Exception"` lines. Close the declaration with `end`. The alias shares the function namespace. Forward calls and resource-private helpers work across files. The words `import`, `java`, `fails`, `match`, `on` and `success` are reserved.
@@ -128,6 +138,8 @@ Use `./jingle` from the repository, `jingle` on PATH or `java -jar cli/target/ji
 | `jingle new --project DIRECTORY` | Create the [catalog](examples/catalog/) with Health and Report under `resources/` and shared types under `types/`. Refuse an existing destination. |
 | `jingle new FILE` | Copy the starter into an existing directory. Refuse to overwrite. |
 | `jingle add resource NAME` | Scaffold a resource in the current directory. Reserved names fail before any files are created. |
+| `jingle install [GROUP:ARTIFACT:VERSION]` | Restore [project dependencies](#project-dependencies) or add or replace one direct dependency. |
+| `jingle remove GROUP:ARTIFACT` | Remove a direct dependency and resolve the remaining classpath. |
 | `jingle inspect FILE` | Print the checked resource, response type and route inventory as JSON. |
 | `jingle mcp [--project DIR]` | Start the [read-only MCP server](resources.md#connect-an-agent-over-mcp) with an absolute `project` argument required on every tool call. Supply `--project DIR` to restrict all calls to that directory and disallow overrides. [Check proposed file contents](resources.md#try-a-field-change-without-writing-files) without saving. Standard output is reserved for the protocol. |
 | `jingle analyze FILE [--at FILE:LINE:COLUMN]` | Print [symbol, reference, call and effect data](analysis.md#how-to-read-a-report) as JSON. Select a declaration or use with `--at` for direct references, outgoing calls and transitive impact. Unknown positions exit 2. |

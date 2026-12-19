@@ -1,0 +1,12 @@
+resource Reversal
+    import java "org.apache.commons.lang3.StringUtils.reverse" as reverse
+        accepts value as Text
+        returns Text
+    end
+
+    endpoint GET "/reverse/{value}" returns Result
+        allow public
+        accepts value as Text from path
+        return {"value": reverse(value)} with 200
+    end
+end

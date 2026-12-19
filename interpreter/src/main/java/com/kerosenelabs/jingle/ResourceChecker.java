@@ -12,6 +12,16 @@ public final class ResourceChecker {
     private final Map<String, Ast.Shape> shapes = new LinkedHashMap<>();
     private final List<Scope> scopes = new ArrayList<>();
 
+    private final ClassLoader libraries;
+
+    public ResourceChecker() {
+        this(ResourceChecker.class.getClassLoader());
+    }
+
+    public ResourceChecker(ClassLoader libraries) {
+        this.libraries = libraries;
+    }
+
     public void type(String file, String source) {
         var shape = new Parser(file, source, new Symbols()).shape();
         var previous = shapes.putIfAbsent(shape.name().text(), shape);
@@ -32,11 +42,11 @@ public final class ResourceChecker {
         private Scope() {}
 
         public void helper(String file, String source) {
-            new Parser(file, source, symbols).helpers();
+            new Parser(file, source, symbols, libraries).helpers();
         }
 
         public void definition(String file, String source) {
-            var parser = new Parser(file, source, symbols);
+            var parser = new Parser(file, source, symbols, libraries);
             resource = parser.resource(pending);
             end = parser.previousLineEnd();
             String expected = ResourceNames.stem(resource.text()) + ".jgl";

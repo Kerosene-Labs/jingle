@@ -51,6 +51,45 @@ class CliIT {
     }
 
     @Test
+    void installsAndChecksTheDocumentedLibraryWithoutNetworkOrImplicitGrants() throws Exception {
+        Path project = directory.resolve("reverse app");
+        Path example = EXAMPLES.resolve("reverse");
+        for (String file : List.of("resources/reversals/reversal.jgl", "types/result.jgl")) {
+            Files.createDirectories(project.resolve(file).getParent());
+            Files.copy(example.resolve(file), project.resolve(file));
+        }
+        Path repo = Files.createDirectories(directory.resolve(".jingle/repository/org/apache/commons/commons-lang3/3.17.0"));
+        Path jar = Path.of(org.apache.commons.lang3.StringUtils.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Files.copy(jar, repo.resolve("commons-lang3-3.17.0.jar"));
+        Files.writeString(repo.resolve("commons-lang3-3.17.0.pom"), """
+                <project><modelVersion>4.0.0</modelVersion><groupId>org.apache.commons</groupId>
+                <artifactId>commons-lang3</artifactId><version>3.17.0</version></project>
+                """);
+        assertTrue(invoke(0, libraryCommand(project, "install", "org.apache.commons:commons-lang3:3.17.0"))
+                .contains("Installed 1 Java dependency"));
+        for (String file : List.of("jingle.toml", "jingle.lock")) {
+            assertEquals(Files.readString(example.resolve(file)), Files.readString(project.resolve(file)));
+        }
+        invoke(0, libraryCommand(project, "install"));
+        var denied = libraryCommand(project, "check", ".");
+        denied.environment().remove("JINGLE_JAVA_ALLOW");
+        assertTrue(invoke(1, denied).contains("JGL114"));
+        assertEquals("OK .", invoke(0, libraryCommand(project, "check", ".")));
+        assertEquals("adA", JSON.readTree(invoke(0, libraryCommand(project, "eval", ".", "/reversals/reverse/Ada")))
+                .at("/body/value").asText());
+        invoke(0, libraryCommand(project, "remove", "org.apache.commons:commons-lang3"));
+        assertTrue(invoke(1, libraryCommand(project, "check", ".")).contains("JGL114"));
+        invoke(2, libraryCommand(project, "install", "bad"));
+    }
+
+    private ProcessBuilder libraryCommand(Path project, String... args) {
+        var builder = command(args).directory(project.toFile());
+        builder.command().add(1, "-Duser.home=" + directory);
+        builder.environment().put("JINGLE_JAVA_ALLOW", "org.apache.commons.lang3.StringUtils.reverse(Text):Text");
+        return builder;
+    }
+
+    @Test
     void evaluatesEmptyAndPopulatedArrays() throws Exception {
         String source = EXAMPLES.resolve("arrays.jgl").toString();
         assertEquals("{\"status\":200,\"body\":{\"items\":[]}}", invoke(0, "eval", source, "/people?empty=true"));

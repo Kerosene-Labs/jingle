@@ -1,0 +1,125 @@
+package com.kerosenelabs.jingle.dependencies;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.jar.Attributes;
+import java.util.jar.JarOutputStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DependenciesTest {
+    @TempDir Path temp;
+    private Path project;
+    private Path home;
+    private Dependencies dependencies;
+
+    @BeforeEach
+    void prepare() throws IOException {
+        project = temp.resolve("test project");
+        Files.createDirectories(project.resolve("resources"));
+        home = temp.resolve("home");
+        dependencies = new Dependencies(project, home);
+    }
+
+    @Test
+    void validatesBeforeWriting() throws IOException {
+        assertEquals(0, dependencies.install());
+        for (String invalid : List.of("x", "x:y", "x:y:1-SNAPSHOT", "x:y:RELEASE", "x:y:[1,2)",
+                "x:y:1/../../other", "x:y:jar:1", "x:y:1\n")) {
+            assertThrows(IOException.class, () -> dependencies.install(invalid), invalid);
+        }
+        assertFalse(Files.exists(project.resolve("jingle.toml")));
+        assertFalse(Files.exists(home));
+        assertThrows(IOException.class, () -> new Manifest("[dependencies]\n\"x:y\"=\"1\"\n\"x:y\"=\"2\""));
+        assertThrows(IOException.class, () -> DependencyLock.parse("jingle-v1 " + "0".repeat(64)
+                + "\n../../bad:a:jar:1 " + "1".repeat(64)));
+    }
+
+    @Test
+    void resolvesRuntimeOnlyAndRestoresWithoutPoms() throws IOException {
+        seed("child", "", false);
+        seed("parent", dependency("child", "runtime") + dependency("ignored", "test")
+                + dependency("provided", "provided"), false);
+        assertEquals(2, dependencies.install("example:parent:1"));
+        Path lock = project.resolve("jingle.lock");
+        String original = Files.readString(lock);
+        assertEquals(List.of("example:parent:jar:1", "example:child:jar:1"),
+                List.copyOf(DependencyLock.parse(original).jars().keySet()));
+        Files.delete(home.resolve("repository/example/parent/1/parent-1.pom"));
+        assertEquals(2, dependencies.install());
+        assertEquals(original, Files.readString(lock));
+        assertSame(ClassLoader.getPlatformClassLoader(), dependencies.classLoader().getParent());
+        Path other = temp.resolve("other");
+        Files.createDirectories(other.resolve("resources"));
+        Files.copy(project.resolve("jingle.toml"), other.resolve("jingle.toml"));
+        Files.copy(lock, other.resolve("jingle.lock"));
+        assertThrows(IOException.class, () -> new Dependencies(other, home).classLoader());
+        Files.writeString(lock, original.replaceFirst("1 [a-f0-9]{64}\\nexample:child", "1 " + "0".repeat(64) + "\nexample:child"));
+        assertThrows(IOException.class, dependencies::classLoader);
+        assertTrue(assertThrows(IOException.class, dependencies::install).getMessage().contains("SHA-256"));
+        Files.writeString(lock, original);
+        assertEquals(0, dependencies.remove("example:parent"));
+    }
+
+    @Test
+    void rejectsHiddenClasspathWithoutChangingWorkingInstallation() throws IOException {
+        seed("valid", "", false);
+        seed("invalid", "", true);
+        dependencies.install("example:valid:1");
+        String before = Files.readString(project.resolve("jingle.toml"));
+        assertThrows(IOException.class, () -> dependencies.install("example:invalid:1"));
+        assertEquals(before, Files.readString(project.resolve("jingle.toml")));
+        assertNotNull(dependencies.classLoader());
+        Files.writeString(project.resolve("jingle.toml"), before.replace("\"1\"", "\"2\""));
+        assertThrows(IOException.class, dependencies::classLoader);
+    }
+
+    @Test
+    void updatesInPlaceAndRepairsACorruptInstalledCopy() throws IOException {
+        seed("valid", "", false);
+        Path manifest = project.resolve("jingle.toml");
+        Files.writeString(manifest, "[dependencies]\n  \"example:valid\" = \"0\" # keep\n");
+        dependencies.install("example:valid:1");
+        assertEquals("[dependencies]\n  \"example:valid\" = \"1\" # keep\n", Files.readString(manifest));
+        var lock = DependencyLock.parse(Files.readString(project.resolve("jingle.lock")));
+        Path copy = home.resolve("lib/" + lock.jars().get("example:valid:jar:1") + ".jar");
+        Files.writeString(copy, "corrupt");
+        assertThrows(IOException.class, dependencies::classLoader);
+        dependencies.install();
+        assertNotNull(dependencies.classLoader());
+    }
+
+    @Test
+    void rollsBackMetadataWhenTheHostCannotRecordTheInstall() throws IOException {
+        seed("valid", "", false);
+        Files.createFile(home.resolve("projects"));
+        assertThrows(IOException.class, () -> dependencies.install("example:valid:1"));
+        assertFalse(Files.exists(project.resolve("jingle.toml")));
+        assertFalse(Files.exists(project.resolve("jingle.lock")));
+    }
+
+    private String dependency(String name, String scope) {
+        return "<dependency><groupId>example</groupId><artifactId>" + name
+                + "</artifactId><version>1</version><scope>" + scope + "</scope></dependency>";
+    }
+
+    private void seed(String name, String children, boolean hiddenClasspath) throws IOException {
+        Path directory = Files.createDirectories(home.resolve("repository/example/" + name + "/1"));
+        Files.writeString(directory.resolve(name + "-1.pom"), """
+                <project><modelVersion>4.0.0</modelVersion><groupId>example</groupId>
+                <artifactId>%s</artifactId><version>1</version><dependencies>%s</dependencies></project>
+                """.formatted(name, children));
+        var metadata = new java.util.jar.Manifest();
+        metadata.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        if (hiddenClasspath) metadata.getMainAttributes().put(Attributes.Name.CLASS_PATH, "other.jar");
+        try (var out = new JarOutputStream(Files.newOutputStream(directory.resolve(name + "-1.jar")), metadata)) {
+            out.setComment(name);
+        }
+    }
+}

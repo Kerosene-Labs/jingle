@@ -25,7 +25,7 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
             "java.lang.Long.parseLong(Text):Integer!java.lang.NumberFormatException");
 
     static JavaBinding link(Token site, String target, List<Property> parameters, Type result,
-                            Map<String, String> variants) {
+                            Map<String, String> variants, ClassLoader loader) {
         int split = target.lastIndexOf('.');
         if (split <= 0 || split == target.length() - 1 || !target.matches("[A-Za-z0-9_$.]+")) {
             throw invalid(site, "Expected a fully qualified Java method name.");
@@ -46,7 +46,6 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
         }
 
         try {
-            ClassLoader loader = JavaBinding.class.getClassLoader();
             Class<?> owner = Class.forName(target.substring(0, split), false, loader);
             String name = target.substring(split + 1);
             var candidates = Arrays.stream(owner.getDeclaredMethods())

@@ -3,6 +3,7 @@ package com.kerosenelabs.jingle;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kerosenelabs.jingle.analysis.AnalysisReport;
 import com.kerosenelabs.jingle.analysis.StaticAnalysis;
+import com.kerosenelabs.jingle.dependencies.Dependencies;
 import com.kerosenelabs.jingle.lsp.LanguageServer;
 import com.kerosenelabs.jingle.mcp.McpServer;
 import com.kerosenelabs.jingle.project.Sources;
@@ -33,7 +34,16 @@ public final class Main {
         void run(Arguments input) throws IOException, GeneralSecurityException, InterruptedException;
     }
 
-    private Main() throws DuplicateCommandException {
+    private Main(boolean restore) throws DuplicateCommandException {
+        // Arg has required positionals. Register the zero-argument form only for a bare install.
+        var install = register("install", "Restore Java dependencies or install group:artifact:version", input -> {
+            var dependencies = new Dependencies(Path.of(""));
+            installed(restore ? dependencies.install() : dependencies.install(input.argument("[COORDINATE]")));
+        });
+        if (!restore) install.argument("[COORDINATE]");
+        register("remove", "Remove a direct Java dependency", input ->
+                installed(new Dependencies(Path.of("")).remove(input.argument("GROUP:ARTIFACT"))))
+                .argument("GROUP:ARTIFACT");
         register("new", "Create a file or a resource project", this::create)
                 .argument("PATH").flag("project", "Create a new project directory");
         register("add", "Create a resource in this directory", this::add)
@@ -60,7 +70,7 @@ public final class Main {
     }
 
     public static void main(String[] args) throws DuplicateCommandException {
-        var cli = new Main();
+        var cli = new Main(args.length == 1 && args[0].equals("install"));
         try {
             cli.parser.parseOrThrow(args.length == 0 ? new String[]{"--help"} : args);
         } catch (UsageException e) {
@@ -112,6 +122,10 @@ public final class Main {
             Thread.currentThread().interrupt();
             exitCode = 130;
         }
+    }
+
+    private void installed(int count) {
+        System.out.println("Installed " + count + " Java " + (count == 1 ? "dependency" : "dependencies") + ".");
     }
 
     private void add(Arguments input) throws IOException {

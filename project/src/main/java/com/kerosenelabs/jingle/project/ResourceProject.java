@@ -1,6 +1,7 @@
 package com.kerosenelabs.jingle.project;
 
 import com.kerosenelabs.jingle.Program;
+import com.kerosenelabs.jingle.dependencies.Dependencies;
 import com.kerosenelabs.jingle.ResourceChecker;
 import com.kerosenelabs.jingle.ResourceNames;
 import com.kerosenelabs.jingle.SourceError;
@@ -18,7 +19,7 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 final class ResourceProject {
     private final Path root;
-    private final ResourceChecker checker = new ResourceChecker();
+    private ResourceChecker checker;
 
     private final Map<Path, String> buffers;
     private final Map<String, String> texts = new HashMap<>();
@@ -60,6 +61,7 @@ final class ResourceProject {
                     + "Use jingle new --project DIRECTORY or pass a standalone .jgl file.");
         }
         validateRoot();
+        checker = new ResourceChecker(new Dependencies(root).classLoader());
         types(root.resolve("types"));
         for (Path folder : children(resources)) resource(folder);
         return checker.check();

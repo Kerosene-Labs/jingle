@@ -8,6 +8,7 @@
     <packaging>pom</packaging>
     <modules>
         <module>interpreter</module>
+        <module>dependencies</module>
         <module>project</module>
         <module>analysis</module>
         <module>jsonrpc</module>

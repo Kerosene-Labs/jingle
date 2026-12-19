@@ -20,11 +20,17 @@ final class Parser {
     private static final JsonFactory JSON = new JsonFactory();
     private final List<Token> tokens;
     private final Symbols symbols;
+    private final ClassLoader libraries;
     private int position;
     private String resource;
     private boolean usesJava;
 
     Parser(String file, String source, Symbols symbols) {
+        this(file, source, symbols, Parser.class.getClassLoader());
+    }
+
+    Parser(String file, String source, Symbols symbols, ClassLoader libraries) {
+        this.libraries = libraries;
         tokens = Lexer.scan(source, file).stream().filter(token -> token.kind() != Kind.COMMENT).toList();
         this.symbols = symbols;
     }
@@ -33,6 +39,7 @@ final class Parser {
         tokens = source.tokens;
         position = source.position;
         symbols = source.symbols;
+        libraries = source.libraries;
         resource = source.resource;
     }
 
@@ -154,7 +161,7 @@ final class Parser {
         expect("end");
         endLine();
         var inputs = List.copyOf(parameters.values());
-        var binding = JavaBinding.link(site, target, inputs, result, failures);
+        var binding = JavaBinding.link(site, target, inputs, result, failures, libraries);
         symbols.declareImport(new Definition(name, inputs, true, result, List.of(), binding, end, true));
     }
 
