@@ -51,13 +51,14 @@ class CliIT {
     }
 
     @Test
-    void installsAndChecksTheDocumentedLibraryWithoutNetworkOrImplicitGrants() throws Exception {
+    void installsAndChecksTheDocumentedLibraryWithoutNetworkOrHostSettings() throws Exception {
         Path project = directory.resolve("reverse app");
         Path example = EXAMPLES.resolve("reverse");
         for (String file : List.of("resources/reversals/reversal.jgl", "types/result.jgl")) {
             Files.createDirectories(project.resolve(file).getParent());
             Files.copy(example.resolve(file), project.resolve(file));
         }
+        Files.writeString(project.resolve("jingle.toml"), "name = \"Text reverser\"\n");
         Path repo = Files.createDirectories(directory.resolve(".jingle/repository/org/apache/commons/commons-lang3/3.17.0"));
         Path jar = Path.of(org.apache.commons.lang3.StringUtils.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         Files.copy(jar, repo.resolve("commons-lang3-3.17.0.jar"));
@@ -71,9 +72,6 @@ class CliIT {
             assertEquals(Files.readString(example.resolve(file)), Files.readString(project.resolve(file)));
         }
         invoke(0, libraryCommand(project, "install"));
-        var denied = libraryCommand(project, "check", ".");
-        denied.environment().remove("JINGLE_JAVA_ALLOW");
-        assertTrue(invoke(1, denied).contains("JGL114"));
         assertEquals("OK .", invoke(0, libraryCommand(project, "check", ".")));
         assertEquals("adA", JSON.readTree(invoke(0, libraryCommand(project, "eval", ".", "/api/reversals/reverse/Ada")))
                 .at("/body/value").asText());
@@ -85,7 +83,6 @@ class CliIT {
     private ProcessBuilder libraryCommand(Path project, String... args) {
         var builder = command(args).directory(project.toFile());
         builder.command().add(1, "-Duser.home=" + directory);
-        builder.environment().put("JINGLE_JAVA_ALLOW", "org.apache.commons.lang3.StringUtils.reverse(Text):Text");
         return builder;
     }
 

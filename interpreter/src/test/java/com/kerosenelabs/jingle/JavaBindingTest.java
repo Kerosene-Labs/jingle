@@ -69,12 +69,20 @@ class JavaBindingTest {
     }
 
     @Test
-    void rejectsUnapprovedMethodsWrongSignaturesAndIndirectSharedCalls() throws Exception {
+    void importsAnyPublicStaticMethodWithoutHostSettings() throws Exception {
+        var program = Program.parse(example().replace("java.lang.Math.max", "java.lang.Long.sum"));
+        assertEquals(-7L, program.get("/api/numbers/-7").body().get("value"));
+        var missing = rejected(example().replace("java.lang.Math.max", "example.Missing.max"), "JGL114");
+        assertTrue(missing.getMessage().contains("example.Missing is not on the classpath"), missing.getMessage());
+    }
+
+    @Test
+    void rejectsWrongSignaturesAndIndirectSharedCalls() throws Exception {
         var source = example();
         rejected(source.replace("java.lang.Math.max", "java.lang.Math.pow"), "JGL114");
         rejected(source.replace("left as Integer", "left as Text"), "JGL114");
         rejected(source.replace("returns Integer", "returns Text"), "JGL114");
-        rejected(source.replace("    fails with InvalidInteger on \"java.lang.NumberFormatException\"\n", ""), "JGL114");
+        rejected(source.replace("    fails with InvalidInteger on \"java.lang.NumberFormatException\"\n", ""), "JGL115");
         rejected(source.replace("maximum(number, 0)", "maximum(raw, 0)"), "JGL109");
         rejected(source + "let shared as Integer be maximum(1, 2)\n", "JGL114");
         rejected(source + """

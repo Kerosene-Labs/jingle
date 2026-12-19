@@ -11,19 +11,10 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 
-/** A host-authorized call site. Nothing in a project can extend the host's grants. */
+/** A call site linked to the exact public static method that an import declares. */
 record JavaBinding(Token first, Type type, List<Property> parameters, MethodHandle handle,
                    Map<Class<?>, String> failures) implements Expression {
-    private static final Set<String> STANDARD = Set.of(
-            "java.lang.Math.max(Integer,Integer):Integer",
-            "java.lang.Math.min(Integer,Integer):Integer",
-            "java.lang.Long.toString(Integer):Text",
-            "java.lang.Boolean.toString(Boolean):Text",
-            "java.lang.Long.parseLong(Text):Integer!java.lang.NumberFormatException");
-
     static JavaBinding link(Token site, String target, List<Property> parameters, Type result,
                             Map<String, String> variants, ClassLoader loader) {
         int split = target.lastIndexOf('.');
@@ -32,19 +23,11 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
         }
         var raw = parameters.stream().map(p -> raw(site, p.type())).toArray(Class<?>[]::new);
         raw(site, result);
-        String signature = target + parameters.stream().map(p -> p.type().spelling())
-                .collect(Collectors.joining(",", "(", "):")) + result.spelling();
         for (String exception : variants.values()) {
             if (!exception.matches("[A-Za-z0-9_$.]+")) {
                 throw invalid(site, "Expected a Java exception class name.");
             }
-            signature += "!" + exception;
         }
-        String grants = System.getenv("JINGLE_JAVA_ALLOW");
-        if (!STANDARD.contains(signature) && (grants == null || !Arrays.asList(grants.split(";")).contains(signature))) {
-            throw invalid(site, "Java signature is not authorized by the host: " + signature + ".");
-        }
-
         try {
             Class<?> owner = Class.forName(target.substring(0, split), false, loader);
             String name = target.substring(split + 1);
@@ -78,6 +61,9 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
             }
             var handle = MethodHandles.publicLookup().unreflect(method);
             return new JavaBinding(site, result, parameters, handle, java.util.Collections.unmodifiableMap(failures));
+        } catch (ClassNotFoundException e) {
+            throw invalid(site, "Java class " + e.getMessage() + " is not on the classpath. "
+                    + "Run jingle install, or add your own library to JINGLE_JAVA_CLASSPATH.");
         } catch (ReflectiveOperationException | LinkageError | TypeNotPresentException
                  | java.lang.reflect.MalformedParameterizedTypeException | SecurityException e) {
             throw invalid(site, "Cannot resolve the exact public static Java signature on the host classpath.");

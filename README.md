@@ -10,7 +10,7 @@ Jingle is a statically typed, interpreted language for REST APIs. Routes, reques
 Here's the [Report resource](docs/examples/catalog/resources/reports/report.jgl) from the catalog example. It declares `GET /reports/{name}` and mounts it at `GET /api/reports/{name}` at runtime.
 
 ```jingle
-resource Report
+web resource Report
     endpoint GET "/{name}" returns Summary
         allow public
         accepts name as Text from path

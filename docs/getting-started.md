@@ -39,13 +39,13 @@ Change `"Report for "` in `store/resources/reports/lib/labels.jgl` and repeat th
 
 ### Name your app
 
-Put a `jingle.toml` beside `resources/` to choose the name people see in the [web console](ui.md). The [store example](examples/store/jingle.toml) has one.
+Put a `jingle.toml` beside `resources/` to choose the name people see in the [web console](ui.md). Each [example project](examples/) has one, such as the [store](examples/store/jingle.toml).
 
 ```toml
 name = "Corner store"
 ```
 
-Without it, the console uses the directory name.
+Without it, the console uses the directory name. `jingle new` leaves it out, so a new project starts with the name of its directory.
 
 ## Accept and check inputs
 

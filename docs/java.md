@@ -28,20 +28,17 @@ Run `./jingle check fixtures/invalid/missing-java-case.jgl`. It exits 1 with JGL
 
 ## Install a Maven Central library
 
-Use the [reverse project](examples/reverse/) to call Commons Lang. From the repository root, run the example in a subshell so the grant stays local.
+Use the [reverse project](examples/reverse/) to call Commons Lang. `jingle install` works on the current directory, so start there.
 
 ```sh
-(
-    export PATH="$PWD:$PATH"
-    cd docs/examples/reverse
-    jingle install
-    export JINGLE_JAVA_ALLOW='org.apache.commons.lang3.StringUtils.reverse(Text):Text'
-    jingle check .
-    jingle eval . /api/reversals/reverse/Ada
-)
+cd docs/examples/reverse
+../../../jingle install
+../../../jingle check .
+../../../jingle eval . /api/reversals/reverse/Ada
+../../../jingle run .
 ```
 
-Expect one installed dependency, `OK .` and `{"status":200,"body":{"value":"adA"}}`. Without the grant, checking fails with JGL114. Review the library before granting its signature.
+Expect one installed dependency, `OK .` and `{"status":200,"body":{"value":"adA"}}`. The last command serves the [web console](ui.md). Checking fails until the dependency is installed. Return to the repository root for the other examples.
 
 To add the same library to your own project, run the following in the directory containing `resources/`.
 
@@ -53,35 +50,30 @@ This adds a direct dependency to [jingle.toml](examples/reverse/jingle.toml). Us
 
 Remove the import and its callers before running `jingle remove org.apache.commons:commons-lang3`. If another dependency still needs Commons Lang, it stays on the classpath. The installed count includes transitive JARs.
 
-See the [dependency reference](reference.md#project-dependencies) for cache locations, supported versions and recovery. For a local adapter that calls an installed library, put the adapter JAR on `JINGLE_JAVA_CLASSPATH` and grant its entry points as below.
+See the [dependency reference](reference.md#project-dependencies) for cache locations, supported versions and recovery. For a local adapter that calls an installed library, put the adapter JAR on `JINGLE_JAVA_CLASSPATH` as below.
 
 ## Bring a library
 
-[Names.java](examples/java-library/Names.java) is a small Java library. Its [Jingle caller](examples/java-library/resources/names/name.jgl) handles a lookup timeout and passes a typed list to an uppercase helper. Compile just the library. Jingle source stays interpreted.
+[Names.java](examples/java-library/Names.java) is a small Java library. Its [Jingle caller](examples/java-library/resources/names/name.jgl) handles a lookup timeout and passes a typed list to an uppercase helper. Its [start script](examples/java-library/start.sh) compiles just the library and puts it on the classpath. Jingle source stays interpreted.
 
 ```sh
-mkdir -p cli/target/java-example
-javac --release 21 -d cli/target/java-example docs/examples/java-library/Names.java
-jar --create --file cli/target/names.jar -C cli/target/java-example .
-(
-    export JINGLE_JAVA_CLASSPATH="$PWD/cli/target/names.jar"
-    export JINGLE_JAVA_ALLOW='example.Names.uppercase(List of Text):List of Text;example.Names.lookup(Text):Text!java.util.concurrent.TimeoutException'
-    ./jingle check docs/examples/java-library
-    ./jingle eval docs/examples/java-library /api/names/Ada
-    ./jingle eval docs/examples/java-library /api/names/slow
-)
+./docs/examples/java-library/start.sh check
+./docs/examples/java-library/start.sh eval /api/names/Ada
+./docs/examples/java-library/start.sh eval /api/names/slow
+./docs/examples/java-library/start.sh run
 ```
 
 Expect `{"names":["ADA","LIN"]}` with status 200 for Ada. The fixture throws a timeout for the literal name `slow`. The example maps it to `{"error":"Lookup timed out"}` with status 400, one of the currently supported response statuses. No network request is made.
 
-Use the same settings when launching `run`, `lsp` or `mcp` for code that uses the library. Set them on the host process. Jingle does not read trust settings from project files. The subshell above keeps these permissions local to the example.
+To use your own library, compile it and set `JINGLE_JAVA_CLASSPATH` as the script does. Use the same setting when launching `run`, `lsp` or `mcp` for code that uses the library.
 
 ## Choose what to trust
 
-Java libraries run in the service JVM with its permissions. They can access secrets, write to files, block a worker, start threads or change shared state. Only put reviewed, version-pinned artifacts and their trusted dependencies on the classpath. The host is responsible for verifying those artifacts. Grants limit the methods Jingle source may call directly. They do not sandbox library code. All source loaded by that process shares its grants, including projects opened by an editor or MCP server.
+Java libraries run in the service JVM with its permissions. They can access secrets, write to files, block a worker, start threads or change shared state. Only put reviewed, version-pinned artifacts and their trusted dependencies on the classpath. The host is responsible for verifying those artifacts.
+
+An `import java` line is all a project needs to call a public static method of the JDK or of any class on the classpath. **Running a project runs its Java calls with your permissions**, so review a project from someone else before you use `run` or `eval`. `check`, `inspect`, `analyze`, `lsp` and `mcp` resolve the methods without calling them or initializing their classes.
 
 - The `./jingle` launcher appends `JINGLE_JAVA_CLASSPATH` to the packaged CLI classpath. Use absolute paths separated by colons on macOS or Linux. Avoid empty entries, wildcards and untrusted directories. Use the install command to download project dependencies. With direct Java invocation use `java -cp "cli/target/jingle.jar:$JINGLE_JAVA_CLASSPATH" com.kerosenelabs.jingle.Main` followed by the command and arguments.
-- `JINGLE_JAVA_ALLOW` adds exact signatures separated by semicolons. Each grant is `package.Class.method(Type,Type):Result!package.Exception`. Use Jingle type spellings, no spaces around commas or separators, and one `!fully.qualified.Exception` per mapping in declaration order. Omit that suffix for methods with no declared failures. The Jingle alias and parameter names do not affect the grant.
-- JGL114 means the import could not be authorized or linked. Check the spelling, overload, exception mappings, library version and host settings. Review the method before granting access.
+- JGL114 means the import could not be linked. Check the spelling, overload, exception mappings, library version and classpath.
 
-See the [language reference](reference.md#java-imports-and-match) for built-in grants, type mappings, limits and failure handling.
+See the [language reference](reference.md#java-imports-and-match) for type mappings, limits and failure handling.

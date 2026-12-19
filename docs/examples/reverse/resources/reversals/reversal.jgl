@@ -1,4 +1,4 @@
-resource Reversal
+web resource Reversal
     import java "org.apache.commons.lang3.StringUtils.reverse" as reverse
         accepts value as Text
         returns Text

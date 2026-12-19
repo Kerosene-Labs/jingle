@@ -28,13 +28,12 @@ class JavaLibraryIT {
         return jar;
     }
 
-    private String run(Path jar, String grants, int status, String... arguments) throws Exception {
+    private String run(Path jar, int status, String... arguments) throws Exception {
         var command = new ProcessBuilder("../jingle");
         command.command().addAll(List.of(arguments));
         command.environment().put("FIXTURE_COMMAND", arguments[0]);
         command.environment().put("JAVA_HOME", System.getProperty("java.home"));
         command.environment().put("JINGLE_JAVA_CLASSPATH", jar.toString());
-        command.environment().put("JINGLE_JAVA_ALLOW", grants);
         Path output = temp.resolve("output");
         var process = command.redirectErrorStream(true).redirectOutput(output.toFile()).start();
         try {
@@ -48,26 +47,24 @@ class JavaLibraryIT {
     }
 
     @Test
-    void loadsOnlyGrantedMethodsAndRequiresTimeoutHandling() throws Exception {
+    void loadsAnImportedLibraryAndRequiresTimeoutHandling() throws Exception {
         Path example = CliIT.EXAMPLES.resolve("java-library");
         Path jar = compile(example.resolve("Names.java"));
         String source = example.toString();
-        String grants = "example.Names.uppercase(List of Text):List of Text;"
-                + "example.Names.lookup(Text):Text!java.util.concurrent.TimeoutException";
-        assertTrue(run(jar, "", 1, "check", source).contains("JGL114"));
-        assertEquals("OK " + source, run(jar, grants, 0, "check", source));
+        String absent = run(temp.resolve("absent.jar"), 1, "check", source);
+        assertTrue(absent.contains("JGL114") && absent.contains("JINGLE_JAVA_CLASSPATH"), absent);
+        assertEquals("OK " + source, run(jar, 0, "check", source));
         assertEquals("{\"status\":200,\"body\":{\"names\":[\"ADA\",\"LIN\"]}}",
-                run(jar, grants, 0, "eval", source, "/api/names/Ada"));
+                run(jar, 0, "eval", source, "/api/names/Ada"));
         assertEquals("{\"status\":400,\"body\":{\"error\":\"Lookup timed out\"}}",
-                run(jar, grants, 0, "eval", source, "/api/names/slow"));
+                run(jar, 0, "eval", source, "/api/names/slow"));
         String text = Files.readString(example.resolve("resources/names/name.jgl"));
         Path missing = temp.resolve("missing.jgl");
         Files.writeString(missing, text.substring(0, text.indexOf("on Timeout")) + "end\nend\nend\n");
-        String diagnostic = run(jar, grants, 1, "check", missing.toString());
+        String diagnostic = run(jar, 1, "check", missing.toString());
         assertTrue(diagnostic.contains("JGL115") && diagnostic.contains("Timeout"), diagnostic);
         Files.writeString(missing, text.replace("List of Text", "List of Boolean"));
-        assertTrue(run(jar, grants.replace("List of Text", "List of Boolean"), 1, "check", missing.toString())
-                .contains("JGL114"));
+        assertTrue(run(jar, 1, "check", missing.toString()).contains("JGL114"));
     }
 
     @Test
@@ -117,22 +114,21 @@ class JavaLibraryIT {
                 end
                 """;
         Files.writeString(file, source);
-        String grant = "example.Fixture.convert(Text):Text";
-        assertEquals("OK " + file, run(jar, grant, 0, "check", file.toString()));
+        assertEquals("OK " + file, run(jar, 0, "check", file.toString()));
         assertEquals("{\"status\":200,\"body\":{\"value\":\"Ada1\"}}",
-                run(jar, grant, 0, "eval", project.toString(), "/api/names/Ada"));
+                run(jar, 0, "eval", project.toString(), "/api/names/Ada"));
         String sanitized = "{\"status\":500,\"body\":{\"code\":\"java_failure\"}}";
         for (String target : List.of("/api/names/bad", "/api/names/null", "/api/names/invalid")) {
-            assertEquals(sanitized, run(jar, grant, 0, "eval", project.toString(), target));
+            assertEquals(sanitized, run(jar, 0, "eval", project.toString(), target));
         }
         Files.writeString(file, source.replace("Fixture.convert", "Fixture.malformed").replace("returns Text", "returns List of Text"));
-        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", project.toString(), "/api/names/Ada"));
-        assertEquals(sanitized, run(jar, "example.Fixture.malformed(Text):List of Text", 0, "eval", project.toString(), "/api/names/lazy"));
+        assertEquals(sanitized, run(jar, 0, "eval", project.toString(), "/api/names/Ada"));
+        assertEquals(sanitized, run(jar, 0, "eval", project.toString(), "/api/names/lazy"));
         Files.writeString(file, source.replace("returns Text", "returns Integer"));
-        assertTrue(run(jar, "example.Fixture.convert(Text):Integer", 1, "check", file.toString()).contains("JGL114"));
+        assertTrue(run(jar, 1, "check", file.toString()).contains("JGL114"));
         for (String method : List.of("hidden", "instance", "missing")) {
             Files.writeString(file, source.replace("Fixture.convert", "Fixture." + method));
-            assertTrue(run(jar, grant.replace("convert", method), 1, "check", file.toString()).contains("JGL114"));
+            assertTrue(run(jar, 1, "check", file.toString()).contains("JGL114"));
         }
     }
 }

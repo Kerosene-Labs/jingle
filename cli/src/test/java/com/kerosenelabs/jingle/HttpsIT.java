@@ -222,7 +222,9 @@ class HttpsIT {
 
     @Test
     void servesWebUiAndAssetsWithCspOverTls(@TempDir Path directory) throws Exception {
-        Path source = CliIT.EXAMPLES.resolve("catalog");
+        // A new project has no jingle.toml, so the console takes its name from the directory.
+        Path source = directory.resolve("report_desk");
+        assertEquals(0, CliIT.command("new", source.toString()).start().waitFor());
         Path log = directory.resolve("server.log");
         Path errors = directory.resolve("events.log");
         Process process = CliIT.command("run", source.toString(), "--port", "0", "--log-format", "json")
@@ -253,7 +255,7 @@ class HttpsIT {
                 assertEquals(WebUi.CSP, web.headers().firstValue("Content-Security-Policy").orElseThrow());
                 assertEquals("nosniff", web.headers().firstValue("X-Content-Type-Options").orElseThrow());
                 assertEquals("no-store", web.headers().firstValue("Cache-Control").orElseThrow());
-                assertTrue(web.body().contains("<title>Find report | Catalog</title>") && web.body().contains("Find report"), web.body());
+                assertTrue(web.body().contains("<title>Find report | Report desk</title>") && web.body().contains("Find report"), web.body());
                 assertFalse(web.body().contains("/web/health"), web.body());
 
                 var css = client.send(HttpRequest.newBuilder(origin.resolve("/web/_assets/styles.css"))

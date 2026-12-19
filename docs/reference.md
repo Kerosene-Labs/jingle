@@ -80,23 +80,15 @@ An optional `jingle.toml` beside `resources/` can name the app. `name = "Corner 
 - A missing lock or a changed dependency list causes fresh Maven runtime resolution. Jingle ignores repositories in dependency POMs. Only release JARs are installed. JARs with a manifest `Class-Path` or an embedded JAR index are rejected to keep loading within the selected classpath.
 - `jingle.lock` records the direct input digest followed by Maven coordinates and SHA-256 hashes in classpath order. A matching lock restores those exact JARs without resolving the graph again. A checksum mismatch fails installation. Restore a known good lock and check the cached artifact before retrying. Deleting the lock requests a fresh resolution.
 - Installation caches downloads in `~/.jingle/repository/`, stores verified copies by hash in `~/.jingle/lib/` and records the installed lock for the project’s real path in `~/.jingle/projects/`. Only `install` and `remove` perform dependency resolution. Failed resolution leaves the project files intact. Removal keeps shared cached artifacts.
-- Project loading checks the installed lock and hashes locally. Missing or stale installations require `jingle install` under the same user and project path. The CLI, LSP and MCP share this check. Restart a running service after changing dependencies. For a managed classpath the Java platform is the parent loader, followed by explicit host entries from `JINGLE_JAVA_CLASSPATH` and then the locked JARs. Installation grants no Java signatures. [Host permissions](java.md#choose-what-to-trust) still apply.
+- Project loading checks the installed lock and hashes locally. Missing or stale installations require `jingle install` under the same user and project path. The CLI, LSP and MCP share this check. Restart a running service after changing dependencies. For a managed classpath the Java platform is the parent loader, followed by explicit host entries from `JINGLE_JAVA_CLASSPATH` and then the locked JARs. [Review a library](java.md#choose-what-to-trust) before installing it.
 
 ## Java imports and match
 
 [Try the JDK and external JAR examples](java.md). An `import java "package.Class.method" as alias` block declares ordered `accepts name as Type` parameters, a required `returns Type` and zero or more `fails with Variant on "package.Exception"` lines. Close the declaration with `end`. The alias shares the function namespace. Forward calls and resource-private helpers work across files. The words `import`, `java`, `fails`, `match`, `on` and `success` are reserved.
 
-The host must grant the exact signature. Jingle includes these grants by default.
+The declaration must match one method exactly. No approval or host setting is needed for classes on the classpath. [Running a project runs its Java calls](java.md#choose-what-to-trust) with the permissions of the process.
 
-```text
-java.lang.Math.max(Integer,Integer):Integer
-java.lang.Math.min(Integer,Integer):Integer
-java.lang.Long.toString(Integer):Text
-java.lang.Boolean.toString(Boolean):Text
-java.lang.Long.parseLong(Text):Integer!java.lang.NumberFormatException
-```
-
-Loading resolves each declared public static method on a public class without initializing that class. The checked program retains a method handle. Inherited methods, generic methods, raw lists, wildcards, Java arrays, objects and implicit conversions are unsupported. A missing class, denied signature or incompatible overload fails checking even when unused. A shared initializer cannot call Java directly or through a helper. Analysis reports the `JAVA` effect transitively.
+Loading resolves each declared public static method on a public class without initializing that class. The checked program retains a method handle. Inherited methods, generic methods, raw lists, wildcards, Java arrays, objects and implicit conversions are unsupported. A missing class or incompatible overload fails checking even when unused. A shared initializer cannot call Java directly or through a helper. Analysis reports the `JAVA` effect transitively.
 
 | Jingle | Java method parameter or result | Inside a Java list |
 | --- | --- | --- |
@@ -241,7 +233,7 @@ For JGL204, `error.field` carries `endpoint` (the declared route template, witho
 | JGL111 | Break a cycle between shared values or functions. |
 | JGL112 | Reduce nesting in arrays and objects (limit 16), calls and references (limit 64), or shorten a shared initializer that exceeds an evaluation limit. |
 | JGL113 | Match the number of arguments to the function's `accepts` declarations. |
-| JGL114 | Check the [host grants and classpath](java.md#choose-what-to-trust), exact Java signature and exception mappings. Move Java calls out of shared initializers. |
+| JGL114 | Check the [classpath](java.md#choose-what-to-trust), exact Java signature and exception mappings. Move Java calls out of shared initializers. |
 | JGL115 | Handle a fallible call directly in `match` with one success arm and each failure exactly once. |
 | JGL201 | Choose a non-reserved PascalCase resource name. |
 | JGL202 | Check the resource directory, definition name and placement of supporting files. |

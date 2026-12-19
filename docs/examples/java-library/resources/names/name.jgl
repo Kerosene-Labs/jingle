@@ -1,4 +1,4 @@
-resource Name
+web resource Name
     import java "example.Names.uppercase" as uppercase
         accepts names as List of Text
         returns List of Text
