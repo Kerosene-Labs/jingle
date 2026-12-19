@@ -1,34 +1,63 @@
 package com.kerosenelabs.jingle;
 
+import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Templates use whole segments. Two intersecting templates would make dispatch order significant. */
-record Route(List<String> segments, Set<String> parameters) {
+record Route(List<String> segments, Map<String, Lexer.Token> parameters) {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9_]*)}");
     private static final Pattern STATIC = Pattern.compile("[a-zA-Z0-9_-]+");
 
-    static Route parse(Lexer.Token token, String path) {
-        if (!path.startsWith("/")) {
+    static Route parse(Lexer.Token token, String local, String prefix) {
+        if (!local.startsWith("/")) {
             throw new SourceError(token, "JGL101", "Start the route with /.");
         }
+        String path = !prefix.isEmpty() && local.equals("/") ? prefix : prefix + local;
         List<String> segments = path.equals("/") ? List.of() : List.of(path.substring(1).split("/", -1));
-        Set<String> parameters = new LinkedHashSet<>();
         for (String segment : segments) {
-            var placeholder = PLACEHOLDER.matcher(segment);
-            if (placeholder.matches()) {
-                if (!parameters.add(placeholder.group(1))) {
-                    throw new SourceError(token, "JGL102", "Repeated path parameter " + segment + ".");
-                }
-            } else if (!STATIC.matcher(segment).matches()) {
+            if (!PLACEHOLDER.matcher(segment).matches() && !STATIC.matcher(segment).matches()) {
                 throw new SourceError(token, "JGL101", "Use literal path segments or whole {name} parameters.");
             }
         }
-        return new Route(segments, parameters);
+        var parameters = new LinkedHashMap<String, Lexer.Token>();
+        var matcher = PLACEHOLDER.matcher(local);
+        int decoded = 0;
+        int raw = 1; // Skip the opening quote. A JSON escape may occupy two or six source units.
+        while (matcher.find()) {
+            String name = matcher.group(1);
+            if (parameters.containsKey(name)) {
+                throw new SourceError(token, "JGL102", "Repeated path parameter {" + name + "}.");
+            }
+            while (decoded < matcher.start(1)) {
+                raw = next(token.text(), raw);
+                decoded++;
+            }
+            int start = raw;
+            while (decoded < matcher.end(1)) {
+                raw = next(token.text(), raw);
+                decoded++;
+            }
+            var parameter = new Lexer.Token(Lexer.wordKind(name), token.text().substring(start, raw),
+                    token.line(), token.column() + start, token.file());
+            if (parameter.kind() != Lexer.Kind.NAME) {
+                throw new SourceError(parameter, "JGL101", "Use a path parameter name that is not a reserved word.");
+            }
+            parameters.put(name, parameter);
+        }
+        return new Route(segments, Collections.unmodifiableMap(parameters));
+    }
+
+    private static int next(String source, int offset) {
+        if (source.charAt(offset) != '\\') return offset + 1;
+        return offset + (source.charAt(offset + 1) == 'u' ? 6 : 2);
+    }
+
+    String template() {
+        return "/" + String.join("/", segments);
     }
 
     boolean overlaps(Route other) {

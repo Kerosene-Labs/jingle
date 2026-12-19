@@ -51,33 +51,29 @@ Change `"Hello, "` in your copy and repeat the first `eval`. Try omitting `?visi
 
 ## Organize a service by resource
 
-Use the [resource walkthrough](resources.md) for a directory per resource, private helpers, reusable response types and read-only agent inspection. Start in an empty folder with `jingle add resource Customer`. The following section describes the alternative shared source layout.
+Start with `jingle add resource Customer` in an empty directory for a single resource, or create the [catalog](resources.md) below for a working example with two resources and typed responses.
 
 ## Work with multiple files
 
-From the checkout, choose an unused directory name. The project starter creates the same service with separate route and helper files.
+From the checkout, choose an unused directory name.
 
 ```sh
-./jingle new --project hello
-./jingle check hello
-./jingle eval hello '/hello/Ada?visits=2'
-./jingle eval hello /health
+./jingle new --project store
+./jingle check store
+./jingle eval store /reports/Ada
+./jingle eval store /health
 ```
 
 ```text
-Created hello
-OK hello
-{"status":200,"body":{"message":"Hello, Ada","visits":2}}
+Created store
+OK store
+{"status":200,"body":{"label":"Report for Ada"}}
 {"status":200,"body":{"ready":true}}
 ```
 
-- [src/routes/greeting.jgl](examples/directory/src/routes/greeting.jgl) calls `positive(visits)` and `greet(name)`.
-- [src/routes/health.jgl](examples/directory/src/routes/health.jgl) serves `/health` independently.
-- [src/shared.jgl](examples/directory/src/shared.jgl) defines both functions and the shared `prefix` value. Change `"Hello, "` here and repeat the request. The new value is available on the next invocation.
+If you have an older `src/routes/` project, [migrate its routes and helpers](reference.md#resource-projects) before checking the directory.
 
-Run `./jingle run hello` to serve both routes. With `jingle` on PATH, you can also run `jingle check .` or `jingle run .` inside the project. Restart the server after edits.
-
-If you check just `hello/src/routes/greeting.jgl`, you should see JGL108 for `positive` at line 5. Pass the project directory so Jingle sees [all shared definitions](reference.md#projects-and-shared-declarations). Use `./jingle check --json hello` for the file, line and column of a project error. A conflicting route also names the original declaration.
+Run `./jingle run store` to serve both routes. With `jingle` on PATH, run `jingle check .` inside the project. Use `jingle check --json .` to locate a misplaced source or a response that disagrees with its declared type. Restart the server after edits.
 
 ## Fix a source error
 
@@ -86,7 +82,7 @@ If you check just `hello/src/routes/greeting.jgl`, you should see JGL108 for `po
 ```
 
 ```text
-fixtures/invalid/unknown-name.jgl:4:22 [JGL108] Unknown name 'nmae'.
+fixtures/invalid/unknown-name.jgl:4:22 [JGL108] Unknown name 'nmae'. Did you mean 'name'?
 ```
 
 Exit code 1 means the program failed checking. In a copy of [the fixture](../fixtures/invalid/unknown-name.jgl), change `nmae` to `name` on line 4. The same check now passes. See the [reference](reference.md#diagnostics) for structured output.
@@ -107,4 +103,4 @@ The HTTP body is `{"message":"Hello, Ada","visits":2}`. The status travels in th
 
 If the address is in use, run `./jingle run docs/examples/greeting.jgl --port 0` for an available port. If the JAR is missing, rerun `./mvnw clean verify`. If TLS startup fails, check the selected JDK for `bin/keytool` and ensure loopback sockets are allowed.
 
-This is a public, local development service. Keep it on loopback and use sample data. For syntax highlighting, follow the [Zed guide](zed.md).
+This is a public, local development service. Keep it on loopback and use sample data. [Trace a change](analysis.md) in the terminal or use [Zed](zed.md) for live diagnostics and navigation.

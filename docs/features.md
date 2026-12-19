@@ -5,7 +5,7 @@ Use [open GitHub issues](https://github.com/Kerosene-Labs/jingle/issues?q=is%3Ai
 ## Where to start
 
 - **Review a change.** Start with [request tests](https://github.com/Kerosene-Labs/jingle/issues/2) so the examples in the [agent walkthrough](../README.md#replay-the-change) can become repeatable assertions.
-- **Understand a service.** Build the [route inventory](https://github.com/Kerosene-Labs/jingle/issues/3) first. Use its output to [compare contracts](https://github.com/Kerosene-Labs/jingle/issues/6) across revisions.
+- **Understand a service.** Start with the [route inventory and impact analysis](analysis.md). Use its output to [compare contracts](https://github.com/Kerosene-Labs/jingle/issues/6) across revisions.
 - **Work on language tooling.** Start with the [formatter](https://github.com/Kerosene-Labs/jingle/issues/1) and verify a second pass produces no changes.
 - **Work on HTTPS.** Start with [bounded request reads](https://github.com/Kerosene-Labs/jingle/issues/17). Follow the [upstream workflow](contributing.md#upstream-frameworks) for general transport changes.
 
@@ -22,7 +22,7 @@ For a handoff, record the behavior you changed, the commands you ran and a case 
 | [#1 Format Jingle files and check formatting without rewriting them](https://github.com/Kerosene-Labs/jingle/issues/1) | L3 | — |
 | [#2 Run request examples as tests with jingle test](https://github.com/Kerosene-Labs/jingle/issues/2) | T1 | — |
 | [#3 List routes, access rules and input types from a checked project](https://github.com/Kerosene-Labs/jingle/issues/3) | T1 | — |
-| [#4 Suggest a repair for unknown names in checker diagnostics](https://github.com/Kerosene-Labs/jingle/issues/4) | L3 | — |
+| [#4 Suggest a repair for unknown names in checker diagnostics](https://github.com/Kerosene-Labs/jingle/issues/4) | L3c | [Implemented for unique one-edit matches](analysis.md#fix-a-diagnostic) |
 | [#5 Explain which source lines produced an evaluated response](https://github.com/Kerosene-Labs/jingle/issues/5) | T1 | [#3](https://github.com/Kerosene-Labs/jingle/issues/3) |
 | [#6 Compare two service contracts before merging a change](https://github.com/Kerosene-Labs/jingle/issues/6) | T1 | [#3](https://github.com/Kerosene-Labs/jingle/issues/3) |
 

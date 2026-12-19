@@ -1,6 +1,8 @@
 package com.kerosenelabs.jingle;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kerosenelabs.jingle.analysis.AnalysisReport;
+import com.kerosenelabs.jingle.analysis.StaticAnalysis;
 import com.kerosenelabs.jingle.lsp.LanguageServer;
 import com.kerosenelabs.jingle.mcp.McpServer;
 import com.kerosenelabs.jingle.project.Sources;
@@ -17,7 +19,6 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
-import java.util.Map;
 import java.util.Objects;
 
 public final class Main {
@@ -33,7 +34,7 @@ public final class Main {
     }
 
     private Main() throws DuplicateCommandException {
-        register("new", "Create a file or a multi-file project", this::create)
+        register("new", "Create a file or a resource project", this::create)
                 .argument("PATH").flag("project", "Create a new project directory");
         register("add", "Create a resource in this directory", this::add)
                 .argument("KIND").argument("NAME");
@@ -44,11 +45,13 @@ public final class Main {
                 .option("project", "DIR", "Project directory (default current directory)");
         register("check", "Validate without serving", this::check)
                 .argument("FILE").flag("json", "Write structured diagnostics");
+        register("analyze", "List symbols, references and effects, or trace a change", this::analyze)
+                .argument("FILE").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
         register("eval", "Evaluate one GET, e.g. '/hello/Ada?visits=2'", this::evaluate)
                 .argument("FILE").argument("TARGET");
         register("run", "Serve local HTTPS (8443 by default, 0 for any free port)", this::serve)
                 .argument("FILE").option("port", "N", "Local HTTPS port");
-        register("lsp", "Serve highlighting over standard input/output",
+        register("lsp", "Serve diagnostics and semantic tools over stdio",
                 input -> exitCode = new LanguageServer(JSON).listen(System.in, System.out));
         register("--version", "Print the installed version",
                 input -> System.out.println("jingle " + VERSION));
@@ -76,7 +79,7 @@ public final class Main {
     private void help(PrintStream out) {
         out.println("Jingle — " + parser.getApplicationDescription());
         out.println();
-        out.println("For check, inspect, eval and run, FILE may also be a project directory.");
+        out.println("For check, analyze, inspect, eval and run, FILE may also be a project directory containing resources/.");
         out.println();
         for (Command command : parser.getCommands()) {
             out.printf("  jingle %-25s %s%n", command.getUsage(), command.getHelpText());
@@ -90,13 +93,15 @@ public final class Main {
             System.err.println("File already exists: " + e.getFile());
             exitCode = 2;
         } catch (SourceError e) {
-            var problem = e.diagnostic();
-            String file = e.file() == null ? input.argument("FILE") : e.file();
             if (input.has("json")) {
-                System.out.println(JSON.createObjectNode().put("file", file).set("error", JSON.valueToTree(problem)));
+                System.out.println(JSON.valueToTree(AnalysisReport.failure(e)).toString());
             } else {
-                System.err.printf("%s:%d:%d [%s] %s%n", file, problem.line(), problem.column(),
-                        problem.code(), problem.message());
+                for (var failure : e.failures()) {
+                    var problem = failure.diagnostic();
+                    String file = failure.file() == null ? input.argument("FILE") : failure.file();
+                    System.err.printf("%s:%d:%d [%s] %s%n", file, problem.line(), problem.column(),
+                            problem.code(), StaticAnalysis.message(failure));
+                }
             }
             exitCode = 1;
         } catch (IOException | GeneralSecurityException | InvalidPathException e) {
@@ -118,9 +123,15 @@ public final class Main {
         Path target = Path.of(input.argument("PATH"));
         if (input.has("project")) {
             Files.createDirectory(target);
-            Files.createDirectories(target.resolve("src/routes"));
-            for (String path : new String[]{"src/shared.jgl", "src/routes/greeting.jgl", "src/routes/health.jgl"}) {
-                copyExample("/directory/" + path, target.resolve(path));
+            for (String path : new String[]{
+                    "types/status.jgl",
+                    "resources/health/health.jgl",
+                    "resources/reports/report.jgl",
+                    "resources/reports/types/summary.jgl",
+                    "resources/reports/lib/labels.jgl"}) {
+                Path file = target.resolve(path);
+                Files.createDirectories(file.getParent());
+                copyExample("/catalog/" + path, file);
             }
         } else {
             copyExample("/greeting.jgl", target);
@@ -142,11 +153,50 @@ public final class Main {
     }
 
     private void check(Arguments input) throws IOException {
-        load(input);
         String file = input.argument("FILE");
-        System.out.println(input.has("json")
-                ? JSON.writeValueAsString(Map.of("file", file, "ok", true))
-                : "OK " + file);
+        var analysis = StaticAnalysis.check(Path.of(file));
+        if (input.has("json")) {
+            var result = JSON.createObjectNode().put("file", file).put("ok", true);
+            if (!analysis.warnings().isEmpty()) result.set("warnings", JSON.valueToTree(new AnalysisReport(analysis).warnings()));
+            System.out.println(JSON.writeValueAsString(result));
+        } else {
+            for (var warning : analysis.warnings()) {
+                var span = warning.at();
+                System.out.printf("%s:%d:%d [%s] %s%n", span.file(), span.start().line() + 1,
+                        span.start().character() + 1, warning.code(), warning.message());
+            }
+            System.out.println("OK " + file);
+        }
+    }
+
+    private void analyze(Arguments input) throws IOException {
+        var analysis = StaticAnalysis.check(Path.of(input.argument("FILE")));
+        var report = new AnalysisReport(analysis);
+        var at = input.value("at");
+        if (at.isEmpty()) {
+            System.out.println(JSON.writeValueAsString(report.inventory()));
+            return;
+        }
+        String location = at.get();
+        int column = location.lastIndexOf(':');
+        int line = location.lastIndexOf(':', column - 1);
+        if (line <= 0) throw new UsageException("Use --at FILE:LINE:COLUMN with a source path from analyze.");
+        String file = location.substring(0, line);
+        var point = new SemanticModel.Position(coordinate(location.substring(line + 1, column)),
+                coordinate(location.substring(column + 1)));
+        var impact = report.impactAt(file, point).orElseThrow(() ->
+                new UsageException("No declaration or reference at " + location + "."));
+        System.out.println(JSON.writeValueAsString(impact));
+    }
+
+    private static int coordinate(String value) {
+        try {
+            int number = Integer.parseInt(value);
+            if (number > 0) return number - 1;
+        } catch (NumberFormatException ignored) {
+            // Use the same diagnostic for non-numeric and out-of-range positions.
+        }
+        throw new UsageException("Use positive line and column numbers.");
     }
 
     private void evaluate(Arguments input) throws IOException {

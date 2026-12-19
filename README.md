@@ -121,19 +121,21 @@ Try the [deliberately misspelled fixture](fixtures/invalid/unknown-name.jgl). Th
     "line": 4,
     "column": 22,
     "length": 4,
-    "message": "Unknown name 'nmae'."
+    "message": "Unknown name 'nmae'.",
+    "suggestion": "name"
   }
 }
 ```
 
-An agent can use the file and span to locate the reference, compare it with the declared input `name`, and fix the typo in a working copy. Checking stops at the first error, so run it again after each repair. The [diagnostic reference](docs/reference.md#diagnostics) lists the codes, position units, and suggested fixes.
+An agent can use the file and span to locate the reference, compare it with the declared input `name`, and fix the typo in a working copy. Independent endpoint failures appear together. Recheck after repairing any blocking declaration errors. The [diagnostic reference](docs/reference.md#diagnostics) lists the codes, position units, and suggested fixes.
 
 ## Give an agent a map of the service
 
-Jingle can expose its checked route inventory to an agent through a built-in, read-only MCP server. A reviewer can inspect the same inventory from the terminal.
+Jingle exposes the checked route inventory, symbol references, call hierarchy and change impact through a read-only MCP server. An agent can [check proposed files](docs/resources.md#try-a-field-change-without-writing-files) in memory or preview a rename. A reviewer can [trace the affected callers](docs/analysis.md) from the terminal.
 
 ```sh
 ./jingle inspect docs/examples/catalog
+./jingle analyze docs/examples/catalog --at resources/reports/types/summary.jgl:2:9
 ./jingle eval docs/examples/catalog /reports/Ada
 ```
 
@@ -143,34 +145,33 @@ The [Report resource](docs/examples/catalog/resources/reports/report.jgl) owns `
 
 ## Follow a request across files
 
-For a larger change, start a separate project. This creates a fresh copy of the **original** positive-visits rule, independent of the edited `hello.jgl`.
+Create a working copy of the catalog in an unused directory.
 
 ```sh
-./jingle new --project hello
-./jingle check hello
-./jingle eval hello '/hello/Ada?visits=2'
-./jingle eval hello /health
+./jingle new --project store
+./jingle check store
+./jingle eval store /reports/Ada
+./jingle eval store /health
 ```
 
 ```text
-hello/
-└── src/
-    ├── routes/
-    │   ├── greeting.jgl
-    │   └── health.jgl
-    └── shared.jgl
+store/
+├── resources/
+│   ├── health/
+│   │   └── health.jgl
+│   └── reports/
+│       ├── report.jgl
+│       ├── lib/labels.jgl
+│       └── types/summary.jgl
+└── types/status.jgl
 ```
 
-Start at [the greeting route](docs/examples/directory/src/routes/greeting.jgl). It calls `positive(visits)` to choose a branch and `greet(name)` to format the message. Both live in [shared.jgl](docs/examples/directory/src/shared.jgl). The [health route](docs/examples/directory/src/routes/health.jgl) calls neither.
-
-If the rule changes for greetings alone, review every caller before changing `positive`. If other routes still require a positive count, give the greeting its own condition.
-
-Pass the **directory** to check the whole service. In this shared layout, Jingle reads `.jgl` files recursively in sorted order under `src/` when present, otherwise under the supplied directory. Files share top-level values and functions. Forward references work, cycles and duplicate names fail. Passing one file checks it in isolation. See [project loading and scope](docs/reference.md#projects-and-shared-declarations).
+Change the label in `store/resources/reports/lib/labels.jgl` and repeat the report request. Run `jingle add resource Customer` inside `store/` to add a third resource. Pass the project root to [check the whole service](docs/reference.md#resource-projects).
 
 ## Serve the same program over HTTPS
 
 ```sh
-./jingle run hello --port 0
+./jingle run store --port 0
 ```
 
 [Kindling](docs/kindling.md) listens on `127.0.0.1` using an available port. Startup prints the URL and a temporary certificate path. Follow the [verified curl walkthrough](docs/getting-started.md#serve-the-program-locally) to make a request. Over HTTPS, the status travels in the HTTP response and the body contains just the JSON object. Restart after edits. Press Ctrl+C to stop.
@@ -199,9 +200,9 @@ Start with a behavior you can demonstrate in a small example. The [GitHub issues
 | Goal | Start here |
 | --- | --- |
 | Write or review a service | [Getting started](docs/getting-started.md) · [Runnable examples](docs/examples/) · [CLI reference](docs/reference.md#command-line) |
-| Highlight Jingle in Zed | [Setup guide](docs/zed.md) · [Zed extension](editors/zed/) · Built-in `jingle lsp` for highlighting |
+| Edit Jingle in Zed | [Setup guide](docs/zed.md) · [Zed extension](editors/zed/) · [Semantic tools](docs/analysis.md) via `jingle lsp` |
 | Trace a request | [Interpreter](interpreter/) · [Program tests](interpreter/src/test/java/com/kerosenelabs/jingle/ProgramTest.java) · [Kindling adapter](cli/src/main/java/com/kerosenelabs/jingle/LocalServer.java) |
 | Change the tools | [Maven build](pom.xml) · [Arg commands](cli/src/main/java/com/kerosenelabs/jingle/Main.java) · [Packaged CLI tests](cli/src/test/java/com/kerosenelabs/jingle/CliIT.java) |
 | Coordinate Claude and Codex | [Implementation board](docs/implementation.md) · [Contribution workflow](docs/contributing.md) · [Documentation index](docs/README.md) |
 
-The [six Maven modules](docs/dependencies.md#maven-modules) share a Java 21 runtime. The MCP and LSP servers can each be built and tested independently. The Maven wrapper builds the executable JAR at `cli/target/jingle.jar`. Run `./mvnw clean verify` from the root before handing off a change. Include the source diff, a request that demonstrates the intended behavior, and one that should still fail.
+The [seven Maven modules](docs/dependencies.md#maven-modules) share a Java 21 runtime. The MCP and LSP servers can each be built and tested independently. The Maven wrapper builds the executable JAR at `cli/target/jingle.jar`. Run `./mvnw clean verify` from the root before handing off a change. Include the source diff, a request that demonstrates the intended behavior, and one that should still fail.

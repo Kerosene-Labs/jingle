@@ -2,7 +2,7 @@ id = "jingle"
 name = "Jingle"
 version = "0.1.0"
 schema_version = 1
-description = "Lightweight .jgl highlighting using jingle lsp."
+description = "Jingle diagnostics, navigation, completion, rename and semantic highlighting."
 languages = ["languages/jingle"]
 
 [language_servers.jingle]

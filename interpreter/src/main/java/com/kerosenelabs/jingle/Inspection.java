@@ -18,13 +18,14 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
                             List<Input> inputs, String responseType, Location source) {}
 
     public static Inspection of(Program program) {
-        var routes = program.endpoints().stream().map(endpoint -> new Operation(endpoint.resource(), "GET",
-                "/" + String.join("/", endpoint.path().segments()), "public", endpoint.inputs().stream()
-                        .map(b -> new Input(b.name(), b.type().name(), b.source().name())).toList(),
-                endpoint.returns(), new Location(endpoint.origin()))).toList();
-        var types = program.shapes.values().stream().map(shape -> {
+        var routes = program.tree.scopes().stream().flatMap(scope -> scope.endpoints().stream().map(endpoint -> new Operation(
+                scope.resource() == null ? null : scope.resource().text(), "GET",
+                endpoint.path().template(), "public", endpoint.inputs().stream()
+                        .map(b -> new Input(b.name().text(), b.type().name(), b.source().name())).toList(),
+                endpoint.returns() == null ? null : endpoint.returns().text(), new Location(endpoint.origin())))).toList();
+        var types = program.tree.shapes().values().stream().map(shape -> {
             var fields = new LinkedHashMap<String, String>();
-            shape.fields().forEach((name, type) -> fields.put(name, type.name()));
+            shape.fields().forEach((name, type) -> fields.put(name, type.type().name()));
             return new Shape(shape.name().text(), Collections.unmodifiableMap(fields), new Location(shape.name()));
         }).toList();
         return new Inspection(routes.stream().map(Operation::resource).filter(java.util.Objects::nonNull)

@@ -1,0 +1,4 @@
+type Summary
+    has label as Text
+    has active as Boolean
+end

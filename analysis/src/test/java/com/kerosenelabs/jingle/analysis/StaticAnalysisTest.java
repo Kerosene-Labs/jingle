@@ -1,0 +1,324 @@
+package com.kerosenelabs.jingle.analysis;
+
+import com.kerosenelabs.jingle.Program;
+import com.kerosenelabs.jingle.SemanticModel.*;
+import com.kerosenelabs.jingle.SourceError;
+import com.kerosenelabs.jingle.project.Sources;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class StaticAnalysisTest {
+    private static final Path EXAMPLES = Path.of("../docs/examples");
+
+    private static Symbol symbol(StaticAnalysis analysis, String name) {
+        return analysis.model().symbols().stream().filter(s -> s.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void indexesOnlyResolvedUsesDuringAFieldChangeAndRejectsIncompleteLinks() {
+        var project = Path.of("../fixtures/invalid/response-fields");
+        var mismatch = assertThrows(SourceError.class, () -> Sources.load(project));
+        assertEquals(4, mismatch.failures().size());
+        assertNotNull(mismatch.linkedModel());
+        var analysis = new StaticAnalysis(mismatch.linkedModel());
+        var tools = new SemanticTools(analysis);
+        var label = symbol(analysis, "label");
+        assertEquals(2, analysis.references(label).size());
+        assertEquals(2, analysis.responsesFor(label).size());
+        String report = "resources/reports/report.jgl";
+        assertTrue(tools.at(report, new Position(5, 34)).isEmpty(), "An extra key has no field declaration");
+        assertTrue(analysis.model().symbols().stream().noneMatch(s -> s.name().equals("extra")));
+        var active = analysis.model().symbols().stream()
+                .filter(s -> s.kind() == Kind.FIELD && s.name().equals("active")).findFirst().orElseThrow();
+        assertTrue(analysis.references(active).isEmpty());
+        assertTrue(analysis.affectedBy(active).contains(symbol(analysis, "GET /reports")));
+
+        var mixed = assertThrows(SourceError.class, () -> Sources.loadProject(project, Map.of(
+                "resources/orders/order.jgl", """
+                        resource Order
+                            endpoint GET "/"
+                                allow public
+                                return {"name": missing} with 200
+                            end
+                        end
+                        """)));
+        assertTrue(mixed.failures().stream().anyMatch(f -> f.field() != null));
+        assertTrue(mixed.failures().stream().anyMatch(f -> f.diagnostic().code().equals("JGL108")));
+        assertNull(mixed.linkedModel());
+    }
+
+    @Test
+    void separatesCallsFromReadsAndTracesIndirectImpactThroughInitializers() throws Exception {
+        var analysis = StaticAnalysis.check(EXAMPLES.resolve("analysis.jgl"));
+        var greet = symbol(analysis, "greet");
+        var prefix = symbol(analysis, "prefix");
+        var endpoint = symbol(analysis, "GET /hello/{name}");
+        assertEquals(List.of(prefix), analysis.summary(greet).captures());
+        assertEquals(StaticAnalysis.Execution.REQUIRES_CONSTANTS, analysis.summary(greet).execution());
+        assertEquals(List.of(Effect.READ_PATH, Effect.RESPOND), analysis.summary(endpoint).effects());
+        assertEquals(StaticAnalysis.Execution.LOCAL_ONLY, analysis.summary(endpoint).execution());
+        assertEquals(List.of("welcome", "greet", "GET /hello/{name}", "message"),
+                analysis.affectedBy(prefix).stream().map(Symbol::name).toList());
+        assertEquals(greet.at(), analysis.outgoingCalls(endpoint).getFirst().call().target());
+        assertEquals(endpoint.at(), analysis.caller(analysis.incomingCalls(greet).getFirst().call()));
+        assertEquals(Relation.READ, analysis.references(prefix).getFirst().relation());
+        assertEquals(Relation.CALL, analysis.references(greet).getFirst().relation());
+        assertTrue(analysis.warnings().isEmpty());
+    }
+
+    @Test
+    void separatesGuardDependenciesFromIndependentInputsAndJoinsResults() throws Exception {
+        var program = Sources.load(EXAMPLES.resolve("calls.jgl"));
+        var analysis = new StaticAnalysis(program);
+        var report = new AnalysisReport(analysis);
+        var calls = report.impact(symbol(analysis, "GET /tags")).calls();
+        assertEquals(List.of("valid", "decorate", "decorate", "combine"),
+                calls.stream().map(c -> c.target().name()).toList());
+        assertTrue(calls.getFirst().guards().isEmpty());
+        for (int i = 1; i < calls.size(); i++) {
+            var guard = calls.get(i).guards().getFirst();
+            assertTrue(guard.expected());
+            assertEquals("left", guard.reads().getFirst().name());
+            assertEquals(List.of(calls.getFirst().source()), guard.requiredCalls());
+        }
+        var incoming = report.hierarchy(symbol(analysis, "decorate")).incoming();
+        assertEquals(calls.subList(1, 3), incoming);
+        for (int i = 0; i < 2; i++) {
+            var arg = incoming.get(i).arguments().getFirst();
+            assertEquals(i == 0 ? "left" : "right", arg.reads().getFirst().name());
+            assertEquals("value", arg.parameter().name());
+            assertTrue(arg.requiredCalls().isEmpty());
+            var join = calls.getLast().arguments().get(i);
+            assertEquals(i == 0 ? "first" : "second", join.parameter().name());
+            assertEquals(List.of(incoming.get(i).source()), join.requiredCalls());
+        }
+        assertEquals(Map.of("tags", "[one] [two]"), program.get("/tags?left=one&right=two").body());
+        assertEquals(400, program.get("/tags?left=&right=two").status());
+    }
+
+    @Test
+    void followsAliasedConstantsAndNestedCallsInTheElseBranch() {
+        var program = Program.parse("""
+                function tag returns Text
+                    accepts value as Text
+                    return value
+                end
+                let prefix be tag("hello")
+                endpoint GET "/"
+                    allow public
+                    accepts enabled as Boolean from query
+                    if enabled
+                        return {"text": "yes"} with 200
+                    else
+                        let alias be prefix
+                        return {"text": tag(tag(alias))} with 200
+                    end
+                end
+                """);
+        var report = new AnalysisReport(new StaticAnalysis(program));
+        var calls = report.inventory().calls();
+        assertEquals(3, calls.size());
+        assertFalse(calls.getLast().guards().getFirst().expected());
+        assertEquals("enabled", calls.getLast().guards().getFirst().reads().getFirst().name());
+        assertEquals(List.of(calls.getFirst().source()), calls.getLast().arguments().getFirst().requiredCalls());
+        assertEquals(List.of(calls.getLast().source(), calls.getFirst().source()),
+                calls.get(1).arguments().getFirst().requiredCalls());
+    }
+
+    @Test
+    void keepsFunctionParametersSeparateFromEndpointInputsAndHighlightsDeadHelpers() {
+        var program = Program.parse("""
+                function dead returns Text
+                    accepts name as Text
+                    return other()
+                end
+                function other returns Text
+                    return "unused"
+                end
+                endpoint GET "/{name}"
+                    allow public
+                    accepts name as Text from path
+                    let unused be "!"
+                    return {"name": name} with 200
+                end
+                """);
+        var analysis = new StaticAnalysis(program);
+        assertEquals(4, analysis.warnings().size());
+        var tools = new SemanticTools(analysis);
+        var input = tools.at("", new Position(7, 16)).orElseThrow().declaration();
+        assertEquals(Kind.INPUT, input.kind());
+        assertEquals(List.of(Relation.PLACEHOLDER, Relation.READ),
+                analysis.references(input).stream().map(Reference::relation).toList());
+        assertEquals(Kind.PARAMETER, tools.at("", new Position(1, 12)).orElseThrow().declaration().kind());
+        assertEquals(input, tools.at("", new Position(11, 21)).orElseThrow().declaration());
+        assertTrue(tools.at("", new Position(11, 25)).isEmpty());
+    }
+
+    @Test
+    void scopesCompletionsAndRenamesToOneBranchEvenWithSameSpelling() {
+        var snapshot = Sources.Snapshot.standalone(Map.of("file", """
+                endpoint GET "/"
+                    allow public
+                    accepts enabled as Boolean from query
+                    if enabled
+                        let label be "yes"
+                        let suffix be "!"
+                        return {"label": label + suffix} with 200
+                    else
+                        let label be "no"
+                        return {"label": label} with 200
+                    end
+                end
+                """));
+        var analysis = new StaticAnalysis(snapshot.program());
+        var tools = new SemanticTools(analysis);
+        var yes = tools.at("file", new Position(6, 26)).orElseThrow().declaration();
+        var no = tools.at("file", new Position(9, 26)).orElseThrow().declaration();
+        assertNotEquals(yes.at(), no.at());
+        assertEquals(2, Rename.preview(snapshot, tools, yes, "answer").size());
+        assertEquals(List.of("enabled", "label"), tools.complete("file", new Position(9, 26), false)
+                .stream().map(SemanticTools.Completion::name).toList());
+        assertEquals(List.of("enabled"), tools.complete("file", new Position(4, 14), false)
+                .stream().map(SemanticTools.Completion::name).toList());
+        assertThrows(IllegalArgumentException.class, () -> Rename.preview(snapshot, tools, yes, "suffix"));
+    }
+
+    @Test
+    void renamesOnlyTheRawParameterSpanInsideEscapedPathTemplates() {
+        String path = "\"\\/api/\\u007bna\\u006de\\u007d/{id}\"";
+        var snapshot = Sources.Snapshot.standalone(Map.of("route", """
+                endpoint GET %s
+                    allow public
+                    accepts name as Text from path
+                    accepts id as Integer from path
+                    return {"name": name, "id": id} with 200
+                end
+                """.formatted(path)));
+        var analysis = new StaticAnalysis(snapshot.program());
+        var tools = new SemanticTools(analysis);
+        var input = symbol(analysis, "name");
+        var escaped = analysis.references(input).getFirst().at();
+        assertEquals(9, escaped.end().character() - escaped.start().character());
+        assertEquals(input, tools.at("route", escaped.start()).orElseThrow().declaration());
+        var edits = Rename.preview(snapshot, tools, input, "person");
+        assertEquals(3, edits.size());
+        var text = Rename.apply(snapshot.texts().get("route"), edits);
+        assertTrue(text.contains("\\u007bperson\\u007d/{id}"));
+        assertEquals("Ada", Program.parse(text).get("/api/Ada/1").body().get("name"));
+    }
+
+    @Test
+    void rejectsSilentCaptureEvenWhenTheNewProgramTypeChecks() {
+        var snapshot = Sources.Snapshot.standalone(Map.of("file", """
+                let prefix be "a"
+                function greet returns Text
+                    accepts name as Text
+                    return prefix + name
+                end
+                endpoint GET "/"
+                    allow public
+                    return {"v": greet("b")} with 200
+                end
+                """));
+        var analysis = new StaticAnalysis(snapshot.program());
+        var tools = new SemanticTools(analysis);
+        var prefix = symbol(analysis, "prefix");
+        var collision = assertThrows(IllegalArgumentException.class, () -> Rename.preview(snapshot, tools, prefix, "name"));
+        assertTrue(collision.getMessage().contains("resolves"));
+        for (String word : List.of("return", "function", "resource", "type", "has", "returns")) {
+            assertThrows(IllegalArgumentException.class, () -> Rename.preview(snapshot, tools, prefix, word));
+        }
+        assertEquals(2, Rename.preview(snapshot, tools, prefix, "start").size());
+    }
+
+    @Test
+    void resolvesTypedKeysButSkipsUnrelatedErrorPayloads() throws Exception {
+        Path catalog = EXAMPLES.resolve("catalog");
+        String report = "resources/reports/report.jgl";
+        var snapshot = Sources.loadProject(catalog, Map.of(report, """
+                resource Report
+                    endpoint GET "/" returns Summary
+                        allow public
+                        if true
+                            return {"label": label("hi")} with 200
+                        else
+                            return {"label": "unrelated"} with 404
+                        end
+                    end
+                end
+                """));
+        var analysis = new StaticAnalysis(snapshot.program());
+        var tools = new SemanticTools(analysis);
+        var field = tools.at(report, new Position(4, 21)).orElseThrow().declaration();
+        assertEquals(Kind.FIELD, field.kind());
+        assertEquals(1, analysis.references(field).size());
+        assertTrue(tools.at(report, new Position(6, 21)).isEmpty());
+        assertEquals(2, Rename.preview(snapshot, tools, field, "message").size());
+        assertEquals(2, Rename.preview(snapshot, tools, symbol(analysis, "Summary"), "ReportSummary").size());
+        assertEquals(List.of("label"), tools.complete(report, new Position(4, 30), false).stream()
+                .map(SemanticTools.Completion::name).toList());
+        assertTrue(tools.complete("resources/health/health.jgl", new Position(3, 5), false).isEmpty());
+    }
+
+    @Test
+    void tracesOnlyTheFieldsFedByAHelperAndTheBranchesSelectedByAnInput() throws Exception {
+        String report = "resources/reports/report.jgl";
+        var snapshot = Sources.loadProject(EXAMPLES.resolve("catalog"), Map.of(
+                "resources/reports/types/summary.jgl", """
+                        type Summary
+                            has label as Text
+                            has visible as Boolean
+                        end
+                        """, report, """
+                        resource Report
+                            endpoint GET "/" returns Summary
+                                allow public
+                                accepts enabled as Boolean from query
+                                if enabled
+                                    let title be label("yes")
+                                    return {"label": title, "visible": true} with 200
+                                else
+                                    return {"label": "hidden", "visible": false} with 200
+                                end
+                            end
+                        end
+                        """));
+        var analysis = new StaticAnalysis(snapshot.program());
+        var reportView = new AnalysisReport(analysis);
+        var helper = symbol(analysis, "label");
+        var helperImpact = reportView.impact(helper).responses();
+        assertEquals(1, helperImpact.size());
+        var produced = helperImpact.getFirst();
+        assertEquals("GET /reports", produced.endpoint().name());
+        assertEquals("label", produced.field().name());
+        assertEquals("title", produced.reads().getFirst().name());
+        assertEquals("label", produced.calls().getFirst().target().name());
+        assertEquals(6, produced.calls().getFirst().source().line());
+        var field = analysis.model().symbols().stream().filter(s -> s.kind() == Kind.FIELD && s.name().equals("label"))
+                .findFirst().orElseThrow();
+        assertEquals(2, analysis.responsesFor(field).size());
+        assertTrue(new SemanticTools(analysis).hover(field).contains("Returned by GET /reports"));
+        var guarded = analysis.responsesFor(symbol(analysis, "enabled"));
+        assertEquals(List.of(true, true, false, false), guarded.stream().map(v -> v.guards().getFirst().expected()).toList());
+        assertEquals(4, analysis.responsesFor(symbol(analysis, "Summary")).size());
+    }
+
+    @Test
+    void handlesUniqueSingleEditsAndRejectsDistantOrTiedRepairs() {
+        for (var typo : List.of("nmae", "nam", "namee", "namo", "Name", "other")) {
+            var problem = assertThrows(SourceError.class, () -> Program.parse("""
+                    endpoint GET "/"
+                        allow public
+                        accepts name as Text from query
+                        return {"v": %s} with 200
+                    end
+                    """.formatted(typo)));
+            assertEquals(typo.equals("other") ? null : "name", StaticAnalysis.suggestion(problem));
+        }
+    }
+}

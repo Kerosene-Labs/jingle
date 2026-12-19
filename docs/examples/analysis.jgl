@@ -1,0 +1,18 @@
+function welcome returns Text
+    accepts person as Text
+    return prefix + person
+end
+
+let prefix be "Hello, "
+
+function greet returns Text
+    accepts name as Text
+    return welcome(name) + "!"
+end
+
+endpoint GET "/hello/{name}"
+    allow public
+    accepts name as Text from path
+    let message be greet(name)
+    return {"message": message} with 200
+end

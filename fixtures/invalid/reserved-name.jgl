@@ -1,0 +1,5 @@
+let function be "hello"
+endpoint GET "/"
+    allow public
+    return {"message": function} with 200
+end

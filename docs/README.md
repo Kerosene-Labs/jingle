@@ -5,14 +5,15 @@
 1. [Run your first endpoint](getting-started.md) in a terminal and over HTTPS.
 2. [Build a multi-file service](getting-started.md#work-with-multiple-files) or read the [four-line health check](examples/health.jgl) and [greeting service](examples/greeting.jgl).
 3. [Organize resources and expose types](resources.md) or [connect an MCP client](resources.md#connect-an-agent-over-mcp).
-4. [Enable highlighting in Zed](zed.md) with `jingle lsp`.
+4. [Enable language tools in Zed](zed.md) with `jingle lsp`.
 5. Look up [grammar, request rules, diagnostics and exit codes](reference.md).
 
 ## Review an agent’s change
 
 1. [Replay a policy change](../README.md#replay-the-change) and compare the status and body on both sides of the boundary.
-2. [Check the whole project](reference.md#projects-and-shared-declarations) to catch errors in shared declarations and overlapping routes.
-3. [Interpret structured diagnostics](reference.md#diagnostics) and [command exit codes](reference.md#command-line).
+2. [Check the whole project](reference.md#projects-and-shared-declarations) to catch errors in resource declarations and overlapping routes.
+3. [Trace a change](analysis.md) from a field or helper to its callers.
+4. [Interpret structured diagnostics](reference.md#diagnostics) and [command exit codes](reference.md#command-line).
 
 ## Work on Jingle
 

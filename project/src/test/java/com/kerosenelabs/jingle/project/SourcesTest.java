@@ -3,6 +3,8 @@ package com.kerosenelabs.jingle.project;
 import com.kerosenelabs.jingle.SourceError;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -25,6 +27,52 @@ class SourcesTest {
         var problem = assertThrows(SourceError.class, () -> Sources.load(project));
         assertEquals(code, problem.diagnostic().code(), problem::getMessage);
         return problem;
+    }
+
+    @Test
+    void overlaysNewAndChangedFilesButNeverFollowsLinksOrEscapesTheRoot(@TempDir Path other) throws Exception {
+        Path original = Sources.addResource(project, "Customer");
+        String text = Files.readString(original);
+        String route = "resources/customers/customer.jgl";
+        String helper = "resources/customers/lib/new/helper.jgl";
+        var buffers = Map.of(route, text.replace("{}", "{\"name\": label}"), helper, "let label be \"new\"");
+        var snapshot = Sources.loadProject(project, buffers);
+        assertEquals(Map.of("name", "new"), snapshot.program().get("/customers").body());
+        assertEquals(buffers, snapshot.texts());
+        assertFalse(Files.exists(project.resolve(helper)));
+        assertEquals(text, Files.readString(original));
+        for (String path : java.util.List.of("../outside.jgl", "types/../file.jgl", original.toString())) {
+            assertThrows(IllegalArgumentException.class, () -> Sources.loadProject(project, Map.of(path, "bad")));
+        }
+        String nested = route + "/unreachable.jgl";
+        var blocked = assertThrows(SourceError.class, () -> Sources.loadProject(project, Map.of(nested, "invalid")));
+        assertEquals("JGL202", blocked.diagnostic().code());
+        assertEquals(nested, blocked.file());
+        Files.createSymbolicLink(project.resolve("resources/customers/lib"), other);
+        assertThrows(SourceError.class, () -> Sources.loadProject(project, buffers));
+        assertTrue(Sources.projectRoot(project, project.resolve(helper)).isEmpty());
+        assertTrue(Sources.projectRoot(project, other.resolve("file.jgl")).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stray.jgl", "routes/extra.jgl", "resouces/users/user.jgl", "lib/nested/helper.jgl",
+            "resources/extra.jgl", "resources/customers/foo.jgl", "resources/customers/lib/notes.txt",
+            "resources/customers/types/notes.txt", "types/notes.txt"})
+    void rejectsUnexpectedFilesEvenWhenTheServiceIsValid(String path) throws Exception {
+        Sources.addResource(project, "Customer");
+        write("README.md", "Notes");
+        write(".zed/settings.json", "{}");
+        assertEquals(200, Sources.load(project).get("/customers").status());
+        write(path, "# misplaced");
+        assertEquals(path, fails("JGL202").file());
+        assertEquals(path, assertThrows(SourceError.class, () -> Sources.inspect(project)).file());
+    }
+
+    @Test
+    void rejectsADefinitionThatDisagreesWithItsPath() throws Exception {
+        Path file = Sources.addResource(project, "Customer");
+        Files.writeString(file, Files.readString(file).replace("Customer", "Report"));
+        assertEquals("resources/customers/customer.jgl", fails("JGL202").file());
     }
 
     @Test

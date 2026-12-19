@@ -1,9 +1,9 @@
 package com.kerosenelabs.jingle;
 
 import com.fasterxml.jackson.core.JsonFactory;
+import com.kerosenelabs.jingle.Ast.*;
 import com.kerosenelabs.jingle.Lexer.Kind;
 import com.kerosenelabs.jingle.Lexer.Token;
-import com.kerosenelabs.jingle.Program.*;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -14,14 +14,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
-/** Check scopes and types while building the immutable instructions for each endpoint. */
+/** Check scopes and types while building a source-bearing tree for declarations and endpoints. */
 final class Parser {
     private static final JsonFactory JSON = new JsonFactory();
     private final List<Token> tokens;
     private final Symbols symbols;
     private int position;
     private String resource;
-    private Shape responseType;
 
     Parser(String file, String source, Symbols symbols) {
         tokens = Lexer.scan(source, file).stream().filter(token -> token.kind() != Kind.COMMENT).toList();
@@ -41,25 +40,26 @@ final class Parser {
         Token name = newName(Map.of());
         if (!name.text().matches("[A-Z][A-Za-z0-9]*")) throw new SourceError(name, "JGL203", "Use a PascalCase type name.");
         endLine();
-        var fields = new LinkedHashMap<String, Type>();
+        var fields = new LinkedHashMap<String, Property>();
         while (take("has")) {
             Token field = newName(fields);
             expect("as");
-            fields.put(field.text(), type());
+            fields.put(field.text(), new Property(field, type()));
             endLine();
         }
         if (fields.isEmpty()) throw syntax("Declare at least one field with 'has'.");
         expect("end");
         endLine();
         if (!at(Kind.EOF)) throw new SourceError(current(), "JGL203", "Declare exactly one type per file.");
-        return new Shape(name, java.util.Collections.unmodifiableMap(fields));
+        return new Shape(name, java.util.Collections.unmodifiableMap(fields), previousLineEnd());
     }
 
     Token resource(List<Parser> endpoints) {
         blankLines();
         expect("resource");
-        Token name = newName(Map.of());
+        Token name = current();
         ResourceNames.validate(name);
+        position++;
         resource = name.text();
         endLine();
         int start = endpoints.size();
@@ -99,7 +99,7 @@ final class Parser {
                 throw syntax("Expected endpoint, function or let.");
             }
             Token name = newName(Map.of());
-            var parameters = new LinkedHashMap<String, Type>();
+            var parameters = new LinkedHashMap<String, Property>();
             Type result = null;
             if (function) {
                 expect("returns");
@@ -108,7 +108,7 @@ final class Parser {
                 while (take("accepts")) {
                     Token parameter = newName(parameters);
                     expect("as");
-                    parameters.put(parameter.text(), type());
+                    parameters.put(parameter.text(), new Property(parameter, type()));
                     endLine();
                 }
                 expect("return");
@@ -141,14 +141,21 @@ final class Parser {
         endLine();
     }
 
-    Expression checkedExpression(Map<String, Type> parameters, Type result) {
+    Definition definition(Token name, Map<String, Property> parameters, Type result) {
         Token start = current();
         Expression value = expression(parameters);
         endLine();
         if (result != null) {
             requireType(start, value, result, "Function result does not match its declared type.");
         }
-        return value;
+        return new Definition(name, List.copyOf(parameters.values()), result != null, value.type(), value,
+                result == null ? value.last() : current());
+    }
+
+    Token previousLineEnd() {
+        int index = position - 1;
+        while (tokens.get(index).kind() == Kind.NEWLINE) index--;
+        return tokens.get(index);
     }
 
     Token current() {
@@ -164,13 +171,17 @@ final class Parser {
         expect("GET");
         Token path = current();
         String relative = string();
-        if (!relative.startsWith("/")) throw new SourceError(path, "JGL101", "Start the route with /.");
         String prefix = resource == null ? "" : "/" + ResourceNames.directory(ResourceNames.stem(resource));
-        Route route = Route.parse(path, !prefix.isEmpty() && relative.equals("/") ? prefix : prefix + relative);
+        Route route = Route.parse(path, relative, prefix);
+        Token returns = null;
+        Shape responseType = null;
         if (take("returns")) {
-            Token type = newName(Map.of());
-            responseType = shapes.get(type.text());
-            if (responseType == null) throw new SourceError(type, "JGL203", "Unknown response type '" + type.text() + "'.");
+            if (!at(Kind.NAME)) throw new SourceError(current(), "JGL001", "Expected a response type.",
+                    List.copyOf(shapes.keySet()));
+            returns = newName(Map.of());
+            responseType = shapes.get(returns.text());
+            if (responseType == null) throw new SourceError(returns, "JGL203",
+                    "Unknown response type '" + returns.text() + "'.", List.copyOf(shapes.keySet()));
         }
         for (var earlier : routes.entrySet()) {
             if (route.overlaps(earlier.getKey())) {
@@ -180,7 +191,7 @@ final class Parser {
         }
         routes.put(route, path);
         endLine();
-        return endpoint(route, path);
+        return endpointBody(route, path, returns, responseType);
     }
 
     private Type type() {
@@ -194,14 +205,14 @@ final class Parser {
         return type;
     }
 
-    private Endpoint endpoint(Route route, Token path) {
+    private Endpoint endpointBody(Route route, Token path, Token returns, Shape responseType) {
         if (!take("allow") || !take("public")) {
             throw new SourceError(current(), "JGL104", "Declare 'allow public' before the endpoint body.");
         }
         endLine();
         var inputs = new ArrayList<Binding>();
-        var scope = new HashMap<String, Type>();
-        var missing = new LinkedHashSet<>(route.parameters());
+        var scope = new HashMap<String, Property>();
+        var missing = new LinkedHashSet<>(route.parameters().keySet());
         while (take("accepts")) {
             Token name = newName(scope);
             expect("as");
@@ -217,8 +228,8 @@ final class Parser {
                 expect("query");
                 source = Source.QUERY;
             }
-            inputs.add(new Binding(name.text(), type, source));
-            scope.put(name.text(), type);
+            inputs.add(new Binding(name, type, source));
+            scope.put(name.text(), new Property(name, type));
             endLine();
         }
         if (!missing.isEmpty()) {
@@ -227,11 +238,10 @@ final class Parser {
         Block block = block(scope, 0);
         expect("end");
         endLine();
-        return new Endpoint(route, List.copyOf(inputs), block, path, resource,
-                responseType == null ? null : responseType.name().text());
+        return new Endpoint(route, List.copyOf(inputs), block, path, returns, responseType, previousLineEnd());
     }
 
-    private Block block(Map<String, Type> scope, int depth) {
+    private Block block(Map<String, Property> scope, int depth) {
         if (depth > 32) {
             throw syntax("Use at most 32 nested conditions.");
         }
@@ -240,8 +250,8 @@ final class Parser {
             Token name = newName(scope);
             expect("be");
             Expression value = expression(scope);
-            locals.add(new Local(name.text(), value));
-            scope.put(name.text(), value.type());
+            locals.add(new Local(name, value));
+            scope.put(name.text(), new Property(name, value.type()));
             endLine();
         }
         Result result;
@@ -262,10 +272,10 @@ final class Parser {
         } else {
             throw syntax("Expected a let binding, an if condition or a return statement.");
         }
-        return new Block(List.copyOf(locals), result);
+        return new Block(List.copyOf(locals), result, current());
     }
 
-    private Return response(Map<String, Type> scope) {
+    private Return response(Map<String, Property> scope) {
         expect("{");
         var fields = new ArrayList<Field>();
         var names = new HashSet<String>();
@@ -277,31 +287,19 @@ final class Parser {
                     throw new SourceError(key, "JGL106", "Duplicate response field.");
                 }
                 expect(":");
-                fields.add(new Field(name, expression(scope)));
+                fields.add(new Field(key, name, expression(scope)));
             } while (take(","));
             expect("}");
         }
+        Token closingBrace = tokens.get(position - 1);
         expect("with");
-        int status = switch (current().text()) {
-            case "200" -> 200;
-            case "400" -> 400;
-            case "404" -> 404;
-            default -> throw syntax("Expected status 200, 400 or 404.");
-        };
-        if (status == 200 && responseType != null) {
-            var actual = new LinkedHashMap<String, Type>();
-            for (Field field : fields) actual.put(field.name(), field.expression().type());
-            if (!actual.equals(responseType.fields())) {
-                throw new SourceError(current(), "JGL204", "Expected " + responseType.name().text()
-                        + " " + responseType.fields() + " but got " + actual + ".");
-            }
-        }
-        position++;
+        Token code = current();
+        if (!take("200") && !take("400") && !take("404")) throw syntax("Expected status 200, 400 or 404.");
         endLine();
-        return new Return(List.copyOf(fields), status);
+        return new Return(List.copyOf(fields), closingBrace, code);
     }
 
-    private Expression expression(Map<String, Type> scope) {
+    private Expression expression(Map<String, Property> scope) {
         Expression left = joined(scope);
         Token operator = current();
         if (!take("is")) {
@@ -320,7 +318,7 @@ final class Parser {
         return new Comparison(left, op, right);
     }
 
-    private Expression joined(Map<String, Type> scope) {
+    private Expression joined(Map<String, Property> scope) {
         Token start = current();
         Expression first = atom(scope);
         if (!take("+")) {
@@ -339,63 +337,77 @@ final class Parser {
         return new Join(List.copyOf(parts));
     }
 
-    private Expression atom(Map<String, Type> scope) {
+    private Expression atom(Map<String, Property> scope) {
         Token token = current();
         return switch (token.kind()) {
-            case STRING -> new Literal(Type.TEXT, string());
+            case STRING -> new Literal(token, Type.TEXT, string());
             case BOOLEAN -> {
                 position++;
-                yield new Literal(Type.BOOLEAN, Boolean.parseBoolean(token.text()));
+                yield new Literal(token, Type.BOOLEAN, Boolean.parseBoolean(token.text()));
             }
             case INTEGER -> {
                 position++;
                 try {
-                    yield new Literal(Type.INTEGER, Long.parseLong(token.text()));
+                    yield new Literal(token, Type.INTEGER, Long.parseLong(token.text()));
                 } catch (NumberFormatException e) {
                     throw new SourceError(token, "JGL107", "Integer is outside the signed 64-bit range.");
                 }
             }
             case NAME -> {
                 position++;
-                Type local = scope.get(token.text());
+                Property local = scope.get(token.text());
                 if (local != null) {
-                    yield new Variable(local, token.text());
+                    yield new Variable(token, local);
                 }
-                var definition = symbols.resolve(token);
+                var definition = symbols.resolve(token, scope.keySet());
                 if (!definition.function()) {
-                    yield definition.value();
+                    yield new Shared(token, definition);
                 }
                 yield call(token, definition, scope);
             }
-            default -> throw syntax("Expected a value or a declared name.");
+            default -> throw new SourceError(current(), "JGL001", "Expected a value or a declared name.",
+                    List.copyOf(symbols.visible(scope.keySet())));
         };
     }
 
-    private Call call(Token name, Symbols.Definition function, Map<String, Type> scope) {
+    private Call call(Token name, Definition function, Map<String, Property> scope) {
         expect("(");
-        var parameters = List.copyOf(function.parameters().keySet());
+        var separators = new ArrayList<Token>();
+        separators.add(tokens.get(position - 1));
+        var parameters = function.parameters();
         var args = new ArrayList<Expression>();
-        if (!take(")")) {
-            do {
-                Token start = current();
-                symbols.enter(start);
-                Expression value = expression(scope);
-                symbols.leave();
-                if (args.size() < parameters.size()) {
-                    String parameter = parameters.get(args.size());
-                    requireType(start, value, function.parameters().get(parameter),
-                            "Wrong type for '" + parameter + "' in '" + name.text() + "'.");
+        try {
+            if (!take(")")) {
+                while (true) {
+                    Token start = current();
+                    Expression value;
+                    try {
+                        symbols.enter(start);
+                        value = expression(scope);
+                    } finally {
+                        symbols.leave();
+                    }
+                    if (args.size() < parameters.size()) {
+                        Property parameter = parameters.get(args.size());
+                        requireType(start, value, parameter.type(),
+                                "Wrong type for '" + parameter.name().text() + "' in '" + name.text() + "'.");
+                    }
+                    args.add(value);
+                    if (!take(",")) break;
+                    separators.add(tokens.get(position - 1));
                 }
-                args.add(value);
-            } while (take(","));
-            expect(")");
+                expect(")");
+            }
+        } catch (SourceError error) {
+            throw error.inCall(function, separators, current());
         }
+        Token close = tokens.get(position - 1);
         if (args.size() != parameters.size()) {
             throw new SourceError(name, "JGL113", "Expected " + parameters.size()
                     + (parameters.size() == 1 ? " argument" : " arguments")
-                    + " for '" + name.text() + "', received " + args.size() + ".");
+                    + " for '" + name.text() + "', received " + args.size() + ".").inCall(function, separators, close);
         }
-        return new Call(function.value().type(), function.value(), parameters, List.copyOf(args));
+        return new Call(name, function, List.copyOf(args), List.copyOf(separators), close);
     }
 
     private void requireType(Token token, Expression value, Type expected, String message) {
@@ -422,7 +434,7 @@ final class Parser {
         }
     }
 
-    private Token newName(Map<String, Type> scope) {
+    private Token newName(Map<String, ?> scope) {
         Token name = current();
         if (!at(Kind.NAME)) {
             throw syntax("Expected a name that is not a reserved word.");

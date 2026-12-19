@@ -23,6 +23,8 @@ expression  = joined, [ "is", [ "not" | "less", "than" | "greater", "than" ], jo
 joined      = atom, { "+", atom } ;
 atom        = string | integer | "true" | "false" | name, [ "(", [ expression, { ",", expression } ], ")" ] ;
 
+(* A name cannot be a quoted keyword, HTTP verb, scalar type or Boolean literal
+   from these productions. This also applies to decoded template names. *)
 name        = letter, { letter | digit | "_" } ;
 integer     = [ "-" ], digit, { digit } ;
 letter      = ? ASCII A to Z or a to z ? ;

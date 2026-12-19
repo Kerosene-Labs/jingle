@@ -1,0 +1,11 @@
+resource Report
+    endpoint GET "/" returns Summary
+        allow public
+        accepts active as Boolean from query
+        if active
+            return {"label": 42, "extra": true} with 200
+        else
+            return {"label": "inactive"} with 200
+        end
+    end
+end

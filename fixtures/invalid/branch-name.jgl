@@ -1,0 +1,10 @@
+endpoint GET "/"
+    allow public
+    accepts first as Boolean from query
+    if first
+        let label be "first"
+        return {"value": label} with 200
+    else
+        return {"value": lable} with 200
+    end
+end

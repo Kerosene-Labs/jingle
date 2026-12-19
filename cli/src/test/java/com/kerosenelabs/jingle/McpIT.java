@@ -31,6 +31,56 @@ class McpIT {
     }
 
     @Test
+    void checksUnsavedChangesTogetherWithoutWritingOrReusingThem() throws Exception {
+        Path root = CliIT.EXAMPLES.resolve("catalog");
+        String summary = "resources/reports/types/summary.jgl";
+        String report = "resources/reports/report.jgl";
+        String helper = "resources/reports/lib/greeting.jgl";
+        String original = Files.readString(root.resolve(summary));
+        String endpoint = Files.readString(root.resolve(report));
+        var server = CliIT.command("mcp", "--project", root.toString()).start();
+        try {
+            output = server.inputReader();
+            input = new PrintWriter(server.outputWriter(), true);
+            request("initialize", "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}");
+            input.println("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+            var changes = CliIT.JSON.createObjectNode();
+            var files = changes.putObject("files");
+            files.put(summary, original.replace("end", "    has greeting as Text\nend"));
+            var failure = call("check_changes", changes.toString()).path("result");
+            assertTrue(failure.path("isError").asBoolean());
+            assertEquals("MISSING", failure.at("/structuredContent/error/field/reason").asText());
+            assertEquals(summary, failure.at("/structuredContent/error/field/declaration/file").asText());
+            assertEquals(report, failure.at("/structuredContent/file").asText());
+            assertEquals("GET /reports/{name}", failure.at("/structuredContent/error/field/endpoint").asText());
+            files.put(report, endpoint.replace("label(name)", "label(name), \"greeting\": welcome"));
+            files.put(helper, "let welcome be \"hello\"");
+            var result = call("check_changes", changes.toString()).path("result");
+            assertFalse(result.path("isError").asBoolean(true));
+            assertTrue(result.at("/structuredContent/ok").asBoolean());
+            assertFalse(result.toString().contains("hello"));
+            files.removeAll();
+            files.put(report + "/mistake.jgl", "let broken be");
+            assertEquals("JGL202", call("check_changes", changes.toString()).at("/result/structuredContent/error/code").asText());
+            assertFalse(Files.exists(root.resolve(helper)));
+            assertEquals(original, Files.readString(root.resolve(summary)));
+            assertEquals(endpoint, Files.readString(root.resolve(report)));
+            assertTrue(call("list_symbols", "{\"query\":\"welcome\"}").at("/result/structuredContent/symbols").isEmpty());
+            for (var bad : new String[]{"{}", "{\"files\":{}}", "{\"files\":{\"types/a.jgl\":42}}",
+                    "{\"files\":{\"resources/../x.jgl\":\"\"}}", "{\"files\":{\"/other.jgl\":\"\"}}",
+                    "{\"files\":{\"types//a.jgl\":\"\"}}", "{\"files\":{\".git/x.jgl\":\"\"}}"}) {
+                assertEquals(-32602, call("check_changes", bad).at("/error/code").intValue());
+            }
+            assertTrue(call("check_project", "{}").at("/result/structuredContent/ok").asBoolean());
+            input.close();
+            assertTrue(server.waitFor(5, TimeUnit.SECONDS));
+            assertEquals(0, server.exitValue());
+        } finally {
+            server.destroyForcibly();
+        }
+    }
+
+    @Test
     void inspectsWithoutExecutingAndRefreshesAfterSourceFailures(@TempDir Path project) throws Exception {
         Path example = CliIT.EXAMPLES.resolve("catalog");
         try (var paths = Files.walk(example)) {
@@ -48,7 +98,12 @@ class McpIT {
             var init = request("initialize", "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}");
             assertTrue(init.at("/result/capabilities").has("tools"));
             input.println("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
-            assertEquals(4, request("tools/list", "{}").at("/result/tools").size());
+            var tools = request("tools/list", "{}").at("/result/tools");
+            assertEquals(10, tools.size());
+            for (var tool : tools) {
+                assertTrue(tool.at("/annotations/readOnlyHint").asBoolean());
+                assertFalse(tool.at("/inputSchema/additionalProperties").asBoolean(true));
+            }
             assertTrue(call("check_project", "{\"path\":\"../\"}").has("error"));
             assertTrue(call("execute", "{}").has("error"));
             var inventory = call("list_resources", "{}").at("/result/structuredContent");
@@ -59,12 +114,80 @@ class McpIT {
                     .at("/result/structuredContent/types/0/name").asText());
             assertEquals("resources/health/health.jgl", call("explain_route", "{\"path\":\"/health\"}")
                     .at("/result/structuredContent/source/file").asText());
+            var analysis = call("analyze_project", "{}").at("/result/structuredContent");
+            var analyze = CliIT.command("analyze", project.toString()).start();
+            assertEquals(CliIT.JSON.readTree(analyze.getInputStream()), analysis);
+            assertTrue(analyze.waitFor(5, TimeUnit.SECONDS));
+            assertEquals(0, analyze.exitValue());
+            assertFalse(analysis.toString().contains("Report for "));
+            assertFalse(analysis.toString().contains(project.toString()));
+            var symbols = call("list_symbols", "{\"query\":\"label\"}").at("/result/structuredContent/symbols");
+            assertEquals(2, symbols.size());
+            assertEquals("FUNCTION", symbols.at("/0/kind").asText());
+            String symbol = symbols.at("/0/id").asText();
+            var args = CliIT.JSON.createObjectNode().put("symbol", symbol);
+            var impact = call("analyze_impact", args.toString()).at("/result/structuredContent");
+            assertEquals("GET /reports/{name}", impact.at("/affected/0/name").asText());
+            assertEquals("ARGUMENTS_ONLY", impact.at("/symbol/execution").asText());
+            assertEquals("CALL", impact.at("/references/0/relation").asText());
+            assertEquals("FIELD", impact.at("/responses/0/field/kind").asText());
+            assertEquals(symbol, impact.at("/responses/0/calls/0/target/id").asText());
+            assertEquals("name", impact.at("/responses/0/reads/0/name").asText());
+            var hierarchy = call("call_hierarchy", args.toString()).at("/result/structuredContent");
+            assertEquals("GET /reports/{name}", hierarchy.at("/incoming/0/from/name").asText());
+            assertEquals(0, hierarchy.path("outgoing").size());
+            assertEquals(analysis.at("/calls/0"), hierarchy.at("/incoming/0"));
+            assertEquals("PARAMETER", hierarchy.at("/incoming/0/arguments/0/parameter/kind").asText());
+            assertEquals("INPUT", hierarchy.at("/incoming/0/arguments/0/reads/0/kind").asText());
+            assertTrue(hierarchy.at("/incoming/0/arguments/0/requiredCalls").isEmpty());
+            assertTrue(call("preview_rename", args.toString()).has("error"));
+            assertTrue(call("preview_rename", args.put("newName", "if").toString()).at("/result/isError").asBoolean());
+            var preview = call("preview_rename", args.put("newName", "heading").toString()).at("/result/structuredContent");
+            assertEquals(2, preview.path("edits").size());
+            assertEquals("heading", preview.at("/edits/0/newText").asText());
+            assertEquals("resources/reports/report.jgl", preview.at("/edits/1/source/file").asText());
+            assertTrue(Files.readString(project.resolve("resources/reports/lib/labels.jgl")).contains("function label"));
+            assertTrue(call("list_symbols", "{\"query\":2}").has("error"));
+            assertTrue(call("list_symbols", "{\"path\":\"../\"}").has("error"));
+            assertTrue(call("analyze_impact", "{\"symbol\":\"../outside.jgl:1:1\"}").at("/result/isError").asBoolean());
+            Path report = project.resolve("resources/reports/report.jgl");
+            String source = Files.readString(report);
+            Files.writeString(report, source.replace("label(name)", "label(nmae)"));
+            var typo = call("check_project", "{}").at("/result/structuredContent/error");
+            assertEquals("name", typo.at("/suggestion").asText());
+            assertEquals("label", typo.at("/call/name").asText());
+            assertEquals("Text", typo.at("/call/parameters/0/type").asText());
+            Files.writeString(report, source);
+            Path consumer = project.resolve("resources/health/health.jgl");
+            String health = Files.readString(consumer);
+            Files.writeString(consumer, health.replace("Status", "Summary"));
+            Files.writeString(report, source.replace("label(name)", "42"));
+            var failures = call("check_project", "{}").at("/result/structuredContent");
+            assertEquals("JGL204", failures.at("/error/code").asText());
+            assertEquals("resources/health/health.jgl", failures.path("file").asText());
+            assertEquals("UNEXPECTED", failures.at("/error/field/reason").asText());
+            assertEquals("MISSING", failures.at("/additional/0/error/field/reason").asText());
+            assertEquals("resources/reports/report.jgl", failures.at("/additional/1/file").asText());
+            var field = failures.at("/additional/1/error/field");
+            assertEquals("WRONG_TYPE", field.path("reason").asText());
+            assertEquals("label", field.path("name").asText());
+            assertEquals("Text", field.path("expected").asText());
+            assertEquals("Integer", field.path("actual").asText());
+            assertEquals("resources/reports/types/summary.jgl", field.at("/declaration/file").asText());
+            var check = CliIT.command("check", "--json", project.toString()).start();
+            assertEquals(CliIT.JSON.readTree(check.getInputStream()), failures);
+            assertTrue(check.waitFor(5, TimeUnit.SECONDS));
+            assertEquals(1, check.exitValue());
+            Files.writeString(report, source);
+            Files.writeString(consumer, health);
             Path file = project.resolve("resources/health/health.jgl");
             String original = Files.readString(file);
             Files.writeString(file, original.replace("true", "42"));
             assertEquals("JGL204", call("list_resources", "{}").at("/result/structuredContent/error/code").asText());
             Files.writeString(file, original);
             assertTrue(call("check_project", "{}").at("/result/structuredContent/ok").asBoolean());
+            Files.move(project.resolve("resources"), project.resolve("src"));
+            assertEquals("JGL202", call("check_project", "{}").at("/result/structuredContent/error/code").asText());
             input.close();
             assertTrue(server.waitFor(5, TimeUnit.SECONDS));
             assertEquals(0, server.exitValue());

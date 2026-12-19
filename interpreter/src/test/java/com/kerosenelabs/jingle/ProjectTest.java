@@ -119,6 +119,33 @@ class ProjectTest {
     }
 
     @Test
+    void checksConstantBoundsAndKeepsTheirOriginalTypesAndValues() {
+        String source = """
+                function twice returns Text
+                    accepts value as Text
+                    return value + value
+                end
+                let s0 be "x"
+                let equal be "A" is "A"
+                let different be "A" is "B"
+                let positive be 3 is greater than 2
+                endpoint GET "/"
+                    allow public
+                    return {"a": equal, "b": different, "c": positive, "text": s0} with 200
+                end
+                """;
+        var program = Program.parse(source);
+        assertEquals(Map.of("a", true, "b", false, "c", true, "text", "x"), program.get("/").body());
+        var growing = new StringBuilder(source);
+        for (int i = 1; i <= 21; i++) {
+            growing.append("let s").append(i).append(" be twice(s").append(i - 1).append(")\n");
+        }
+        var problem = assertThrows(SourceError.class, () -> Program.parse(growing.toString()));
+        assertEquals("JGL112", problem.diagnostic().code());
+        assertEquals("s21", problem.token());
+    }
+
+    @Test
     void preventsRunawayExpansionOfAcyclicCalls() {
         var source = new StringBuilder("function f0 returns Text\nreturn \"\"\nend\n");
         for (int i = 1; i <= 14; i++) {

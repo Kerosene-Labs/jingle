@@ -37,7 +37,7 @@ public final class ResourceNames {
 
     static void validate(Lexer.Token name) {
         String stem = stem(name.text());
-        if (SUPPORT.contains(stem) || RESERVED.contains(stem)) {
+        if (SUPPORT.contains(stem) || RESERVED.contains(stem) || Lexer.wordKind(name.text()) != Lexer.Kind.NAME) {
             throw new SourceError(name, "JGL201", "Reserved resource name '" + name.text() + "'.");
         }
         if (!name.text().matches("[A-Z][a-zA-Z0-9]*")) {

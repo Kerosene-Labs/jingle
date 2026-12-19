@@ -11,16 +11,17 @@ Use a full JDK 21 and run the following commands from the Jingle root. Choose **
 
 ## Maven modules
 
-The [root build](../pom.xml) assembles six modules. Only the CLI requires Arg and Kindling. The launcher still runs one executable JAR.
+The [root build](../pom.xml) assembles seven modules. Only the CLI requires Arg and Kindling. The launcher still runs one executable JAR.
 
 | Module | Responsibility | Direct Jingle dependencies |
 | --- | --- | --- |
 | [interpreter](../interpreter/) | Lexer, checking, execution and the typed [inspection result](../interpreter/src/main/java/com/kerosenelabs/jingle/Inspection.java) | None |
 | [project](../project/) | [Sources](../project/src/main/java/com/kerosenelabs/jingle/project/Sources.java) discovers files, scaffolds resources and loads programs for execution or inspection | interpreter |
+| [analysis](../analysis/) | [Static checks and impact](analysis.md), symbol navigation, rename validation and CLI/MCP reports | project, interpreter |
 | [jsonrpc](../jsonrpc/) | Shared [response envelopes](../jsonrpc/src/main/java/com/kerosenelabs/jingle/jsonrpc/JsonRpc.java) preserve request IDs, null results and errors | None |
-| [lsp](../lsp/) | [LanguageServer](../lsp/src/main/java/com/kerosenelabs/jingle/lsp/LanguageServer.java) highlights open buffers and handles byte-counted messages | interpreter, jsonrpc |
-| [mcp](../mcp/) | [McpServer](../mcp/src/main/java/com/kerosenelabs/jingle/mcp/McpServer.java) handles line-delimited tool requests for a project | project, interpreter, jsonrpc |
-| [cli](../cli/) | Arg commands, local HTTPS, protocol startup and executable packaging | interpreter, project, lsp, mcp |
+| [lsp](../lsp/) | [LanguageServer](../lsp/src/main/java/com/kerosenelabs/jingle/lsp/LanguageServer.java) merges open buffers with project sources and serves editor requests | analysis, project, interpreter, jsonrpc |
+| [mcp](../mcp/) | [McpServer](../mcp/src/main/java/com/kerosenelabs/jingle/mcp/McpServer.java) handles line-delimited tool requests for a project | analysis, project, interpreter, jsonrpc |
+| [cli](../cli/) | Arg commands, local HTTPS, protocol startup and executable packaging | interpreter, project, analysis, lsp, mcp |
 
 To run both server suites with their dependencies, use the following command from the repository root with JDK 21. This build uses Maven Central and skips the CLI and its packaged integration tests.
 

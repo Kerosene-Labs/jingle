@@ -1,0 +1,248 @@
+package com.kerosenelabs.jingle;
+
+import com.kerosenelabs.jingle.Ast.*;
+import com.kerosenelabs.jingle.Lexer.Token;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+
+/** Immutable source facts projected from the checked tree, without request data or literal values. */
+public record SemanticModel(List<Symbol> symbols, List<Reference> references, List<CallSite> calls,
+                            List<ResponseValue> responses) {
+    public SemanticModel {
+        symbols = List.copyOf(symbols);
+        references = List.copyOf(references);
+        calls = List.copyOf(calls);
+        responses = List.copyOf(responses);
+    }
+
+    public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL }
+    public enum Relation { READ, CALL, RETURNS, FIELD, PLACEHOLDER }
+    public enum Effect { READ_PATH, READ_QUERY, RESPOND }
+
+    /** Zero-based UTF-16 position. End positions are exclusive. */
+    public record Position(int line, int character) implements Comparable<Position> {
+        @Override public int compareTo(Position other) {
+            int order = Integer.compare(line, other.line);
+            return order == 0 ? Integer.compare(character, other.character) : order;
+        }
+    }
+
+    public record Span(String file, Position start, Position end) {
+        public boolean contains(String source, Position point) {
+            return file.equals(source) && start.compareTo(point) <= 0 && point.compareTo(end) < 0;
+        }
+    }
+
+    /**
+     * A declaration's name span is its identity. Owner links to the enclosing declaration.
+     * Visibility bounds lexical bindings. Helpers share their owner's resource scope.
+     */
+    public record Symbol(String name, Kind kind, String type, Span at, Span extent, Span owner,
+                         Span visibility, List<Effect> effects) {
+        public Symbol {
+            effects = List.copyOf(effects);
+        }
+    }
+
+    /** The enclosing definition, reference site, and resolved declaration, including cross-file links. */
+    public record Reference(Span from, Span at, Span target, Relation relation) {}
+
+    public record Parameter(String name, String type) {}
+    public record Signature(String name, String resultType, List<Parameter> parameters) {
+        public Signature {
+            parameters = List.copyOf(parameters);
+        }
+
+        static Signature of(Definition function) {
+            return new Signature(function.name().text(), function.type().spelling, function.parameters().stream()
+                    .map(p -> new Parameter(p.name().text(), p.type().spelling)).toList());
+        }
+    }
+
+    /** Each argument starts immediately after its opening parenthesis or comma. */
+    public record ArgumentList(String file, List<Position> starts, Position close) {
+        public ArgumentList {
+            starts = List.copyOf(starts);
+        }
+
+        static ArgumentList of(List<Token> separators, Token closing) {
+            return new ArgumentList(at(separators.getFirst()).file(),
+                    separators.stream().map(t -> at(t).end()).toList(), at(closing).start());
+        }
+    }
+
+    public record Argument(Span parameter, Span expression) {}
+    public record Guard(Span condition, boolean expected) {}
+
+    /** A particular call expression and the control-flow decisions required to reach it. */
+    public record CallSite(Reference call, ArgumentList positions, List<Argument> arguments, List<Guard> guards) {
+        public CallSite {
+            arguments = List.copyOf(arguments);
+            guards = List.copyOf(guards);
+        }
+    }
+
+    /** A field in a typed 200 response, its value expression and the path through the endpoint. */
+    public record ResponseValue(Reference field, Span expression, List<Guard> guards) {
+        public ResponseValue {
+            guards = List.copyOf(guards);
+        }
+    }
+
+    public static SemanticModel of(Program program) {
+        return linked(program.tree.scopes(), program.tree.shapes().values());
+    }
+
+    /** All names resolved. A 200 response may still contain undeclared keys while a contract is edited. */
+    static SemanticModel linked(List<Scope> scopes, Iterable<Shape> shapes) {
+        var index = new Index();
+        for (var shape : shapes) index.shape(shape);
+        for (var scope : scopes) index.scope(scope);
+        var order = Comparator.comparing(Span::file).thenComparing(Span::start);
+        index.symbols.sort(Comparator.comparing(Symbol::at, order));
+        index.references.sort(Comparator.comparing(Reference::at, order));
+        index.calls.sort(Comparator.comparing(c -> c.call().at(), order));
+        index.responses.sort(Comparator.comparing(r -> r.field().at(), order));
+        return new SemanticModel(index.symbols, index.references, index.calls, index.responses);
+    }
+
+    static Span at(Token token) {
+        return new Span(Objects.toString(token.file(), ""), new Position(token.line(), token.column()),
+                new Position(token.line(), token.column() + token.text().length()));
+    }
+
+    private static Span through(Token first, Token last) {
+        return new Span(at(first).file(), at(first).start(), at(last).end());
+    }
+
+    private static final class Index {
+        private final List<Symbol> symbols = new ArrayList<>();
+        private final List<Reference> references = new ArrayList<>();
+        private final List<CallSite> calls = new ArrayList<>();
+        private final List<ResponseValue> responses = new ArrayList<>();
+        private final List<Guard> guards = new ArrayList<>();
+
+        private void declare(Token name, Kind kind, String type, Token end, Span owner, Span visibility) {
+            symbols.add(new Symbol(name.text(), kind, type, at(name), through(name, end), owner, visibility, List.of()));
+        }
+
+        void shape(Shape shape) {
+            declare(shape.name(), Kind.TYPE, shape.name().text(), shape.end(), null, null);
+            for (var field : shape.fields().values()) {
+                declare(field.name(), Kind.FIELD, field.type().spelling, field.name(), at(shape.name()), null);
+            }
+        }
+
+        void scope(Scope scope) {
+            Span owner = null;
+            if (scope.resource() != null) {
+                owner = at(scope.resource());
+                declare(scope.resource(), Kind.RESOURCE, scope.resource().text(), scope.end(), null, null);
+            }
+            for (var definition : scope.definitions()) {
+                var name = definition.name();
+                declare(name, definition.function() ? Kind.FUNCTION : Kind.CONSTANT,
+                        definition.type().spelling, definition.end(), owner, null);
+                for (var parameter : definition.parameters()) {
+                    declare(parameter.name(), Kind.PARAMETER, parameter.type().spelling, parameter.name(),
+                            at(name), through(parameter.name(), definition.end()));
+                }
+                expression(at(name), definition.value());
+            }
+            for (var endpoint : scope.endpoints()) endpoint(endpoint, owner);
+        }
+
+        private void endpoint(Endpoint endpoint, Span owner) {
+            var origin = at(endpoint.origin());
+            var effects = new ArrayList<Effect>();
+            for (var input : endpoint.inputs()) {
+                var effect = input.source() == Source.PATH ? Effect.READ_PATH : Effect.READ_QUERY;
+                if (!effects.contains(effect)) effects.add(effect);
+                var inputAt = at(input.name());
+                symbols.add(new Symbol(input.name().text(), Kind.INPUT, input.type().spelling, inputAt, inputAt,
+                        origin, through(input.name(), endpoint.end()), List.of(effect)));
+                if (input.source() == Source.PATH) {
+                    var placeholder = endpoint.path().parameters().get(input.name().text());
+                    references.add(new Reference(origin, at(placeholder), inputAt, Relation.PLACEHOLDER));
+                }
+            }
+            effects.add(Effect.RESPOND);
+            String path = endpoint.name();
+            Token result = endpoint.returns();
+            symbols.add(new Symbol(path, Kind.ENDPOINT, result == null ? "JSON" : result.text(), origin,
+                    through(endpoint.origin(), endpoint.end()), owner, null, effects));
+            if (result != null) {
+                references.add(new Reference(origin, at(result), at(endpoint.responseType().name()), Relation.RETURNS));
+            }
+            block(origin, endpoint.block(), endpoint.responseType());
+        }
+
+        private void block(Span owner, Block block, Shape responseType) {
+            for (var local : block.locals()) {
+                var value = local.expression();
+                var visibility = new Span(owner.file(), at(value.last()).end(), at(block.boundary()).start());
+                declare(local.name(), Kind.LOCAL, value.type().spelling, value.last(), owner, visibility);
+                expression(at(local.name()), value);
+            }
+            switch (block.result()) {
+                case Branch branch -> {
+                    expression(owner, branch.condition());
+                    var condition = through(branch.condition().first(), branch.condition().last());
+                    guards.add(new Guard(condition, true));
+                    block(owner, branch.yes(), responseType);
+                    guards.set(guards.size() - 1, new Guard(condition, false));
+                    block(owner, branch.no(), responseType);
+                    guards.removeLast();
+                }
+                case Return response -> {
+                    for (var field : response.fields()) {
+                        Property property = responseType == null ? null : responseType.fields().get(field.name());
+                        if (property != null && response.status().text().equals("200")) {
+                            Token target = property.name();
+                            var key = field.key();
+                            var site = new Span(owner.file(), new Position(key.line(), key.column() + 1),
+                                    new Position(key.line(), key.column() + key.text().length() - 1));
+                            var ref = new Reference(owner, site, at(target), Relation.FIELD);
+                            references.add(ref);
+                            var expression = field.expression();
+                            responses.add(new ResponseValue(ref, through(expression.first(), expression.last()), guards));
+                        }
+                        expression(owner, field.expression());
+                    }
+                }
+            }
+        }
+
+        private void expression(Span owner, Expression value) {
+            switch (value) {
+                case Literal ignored -> {}
+                case Variable variable -> read(owner, variable.first(), variable.declaration().name());
+                case Shared shared -> read(owner, shared.first(), shared.declaration().name());
+                case Call call -> {
+                    var ref = new Reference(owner, at(call.first()), at(call.declaration().name()), Relation.CALL);
+                    references.add(ref);
+                    var arguments = new ArrayList<Argument>();
+                    for (int i = 0; i < call.arguments().size(); i++) {
+                        var valueAt = call.arguments().get(i);
+                        var parameter = call.declaration().parameters().get(i);
+                        arguments.add(new Argument(at(parameter.name()), through(valueAt.first(), valueAt.last())));
+                        expression(owner, valueAt);
+                    }
+                    calls.add(new CallSite(ref, ArgumentList.of(call.separators(), call.last()), arguments, guards));
+                }
+                case Join join -> join.parts().forEach(part -> expression(owner, part));
+                case Comparison comparison -> {
+                    expression(owner, comparison.left());
+                    expression(owner, comparison.right());
+                }
+            }
+        }
+
+        private void read(Span owner, Token token, Token declaration) {
+            references.add(new Reference(owner, at(token), at(declaration), Relation.READ));
+        }
+    }
+}

@@ -123,7 +123,8 @@ class ProgramTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"missing-policy,JGL104,2,5", "unknown-name,JGL108,4,22", "ambiguous,JGL103,7,14"})
+    @CsvSource({"missing-policy,JGL104,2,5", "unknown-name,JGL108,4,22", "ambiguous,JGL103,7,14",
+            "reserved-name,JGL001,1,5"})
     void reportsTheOffendingToken(String fixture, String code, int line, int column) throws Exception {
         String input = Files.readString(Path.of("../fixtures/invalid/" + fixture + ".jgl"));
         var problem = assertThrows(SourceError.class, () -> Program.parse(input)).diagnostic();
@@ -167,6 +168,16 @@ class ProgramTest {
             var program = Program.parse(source + "return {" + fields + "} with 200\nelse\nreturn {} with 200\nend\nend");
             assertEquals(new Program.Response(500, Map.of("code", "text_limit")), program.get("/?expand=true"));
             assertEquals(new Program.Response(200, Map.of()), program.get("/?expand=false"));
+        }
+    }
+
+    @Test
+    void consistentlyReservesDeclarationKeywordsInBindingsAndPathParameters() {
+        for (var word : new String[]{"resource", "type", "has", "function", "returns"}) {
+            var declaration = assertThrows(SourceError.class, () -> Program.parse("let " + word + " be 1\n" + HELLO));
+            assertEquals("JGL001", declaration.diagnostic().code());
+            var parameter = assertThrows(SourceError.class, () -> Program.parse(HELLO.replace("{who}", "{" + word + "}")));
+            assertEquals("JGL101", parameter.diagnostic().code());
         }
     }
 

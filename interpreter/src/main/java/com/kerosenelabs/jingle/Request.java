@@ -93,7 +93,7 @@ record Request(List<String> segments, Map<String, String> query) {
         }
     }
 
-    static Object convert(Program.Type type, String name, String raw) {
+    static Object convert(Ast.Type type, String name, String raw) {
         if (raw == null) {
             throw new BadInput("missing_input", name);
         }

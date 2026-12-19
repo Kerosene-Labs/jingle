@@ -9,6 +9,11 @@
     <dependencies>
         <dependency>
             <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-analysis</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
             <artifactId>jingle-project</artifactId>
             <version>${project.version}</version>
         </dependency>

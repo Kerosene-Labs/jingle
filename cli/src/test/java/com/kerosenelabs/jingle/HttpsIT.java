@@ -24,11 +24,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class HttpsIT {
     @ParameterizedTest
-    @ValueSource(strings = {"greeting.jgl", "directory", "catalog"})
+    @ValueSource(strings = {"greeting.jgl", "catalog"})
     void servesTheSameProgramOverVerifiedLoopbackTls(String example, @TempDir Path directory) throws Exception {
         Path source = CliIT.EXAMPLES.resolve(example);
-        var program = example.equals("catalog") ? Sources.load(source)
-                : Program.parse(Files.readString(CliIT.EXAMPLES.resolve("greeting.jgl")));
+        var program = Sources.load(source);
         Path log = directory.resolve("server.log");
         Process process = CliIT.command("run", source.toString(), "--port", "0")
                 .redirectError(ProcessBuilder.Redirect.INHERIT).redirectOutput(log.toFile()).start();

@@ -1,5 +1,7 @@
 package com.kerosenelabs.jingle;
 
+import com.kerosenelabs.jingle.Lexer.Token;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -7,8 +9,8 @@ import java.util.Map;
 
 /** Collect named source text in discovery order, then resolve endpoints against all exposed types. */
 public final class ResourceChecker {
-    private final Map<String, Program.Shape> shapes = new LinkedHashMap<>();
-    private final List<Parser> pending = new ArrayList<>();
+    private final Map<String, Ast.Shape> shapes = new LinkedHashMap<>();
+    private final List<Scope> scopes = new ArrayList<>();
 
     public void type(String file, String source) {
         var shape = new Parser(file, source, new Symbols()).shape();
@@ -17,13 +19,15 @@ public final class ResourceChecker {
                 "Type already declared at " + previous.name().location() + ".");
     }
 
-    /** A fresh helper scope per resource. Type names and pending routes belong to the project. */
     public Scope newScope() {
         return new Scope();
     }
 
     public final class Scope {
         private final Symbols symbols = new Symbols();
+        private final List<Parser> pending = new ArrayList<>();
+        private Token resource;
+        private Token end;
 
         private Scope() {}
 
@@ -32,12 +36,15 @@ public final class ResourceChecker {
         }
 
         public void definition(String file, String source) {
-            var name = new Parser(file, source, symbols).resource(pending);
-            String expected = ResourceNames.stem(name.text()) + ".jgl";
+            var parser = new Parser(file, source, symbols);
+            resource = parser.resource(pending);
+            end = parser.previousLineEnd();
+            String expected = ResourceNames.stem(resource.text()) + ".jgl";
             if (!file.endsWith("/" + expected) && !file.equals(expected)) {
-                throw new SourceError(name, "JGL202", "Expected definition file " + expected + ".");
+                throw new SourceError(resource, "JGL202", "Expected definition file " + expected + ".");
             }
             symbols.checkAll();
+            scopes.add(this);
         }
     }
 
@@ -46,9 +53,16 @@ public final class ResourceChecker {
     }
 
     public Program check() {
-        if (pending.isEmpty()) {
+        if (scopes.isEmpty()) {
             throw SourceError.layout("resources", "Create a resource directory with a singular definition file.");
         }
-        return Program.linkEndpoints(pending, shapes);
+        var routes = new LinkedHashMap<Route, Token>();
+        var failures = new ArrayList<SourceError>();
+        var linked = scopes.stream()
+                .map(s -> s.symbols.link(s.resource, s.end, s.pending, routes, shapes, failures)).toList();
+        // Keep navigation usable while changing a response. No executable Program escapes a failed check.
+        boolean fullyLinked = !failures.isEmpty() && failures.stream().allMatch(error -> error.field() != null);
+        SourceError.reject(failures, fullyLinked ? SemanticModel.linked(linked, shapes.values()) : null);
+        return new Program(linked, shapes);
     }
 }

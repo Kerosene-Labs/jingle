@@ -3,7 +3,10 @@ package com.kerosenelabs.jingle.mcp;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kerosenelabs.jingle.Inspection;
 import com.kerosenelabs.jingle.SourceError;
+import com.kerosenelabs.jingle.analysis.AnalysisReport;
+import com.kerosenelabs.jingle.analysis.StaticAnalysis;
 import com.kerosenelabs.jingle.jsonrpc.JsonRpc;
 import com.kerosenelabs.jingle.project.Sources;
 
@@ -14,25 +17,79 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
-/** A single stdio session is bound to its launch directory. No tool accepts a filesystem path. */
+/** A single stdio session is bound to its launch directory. Symbol IDs are matched against checked declarations, never resolved as paths. */
 public final class McpServer {
     private static final String PROTOCOL_VERSION = "2025-11-25";
-    private static final List<Tool> TOOLS = List.of(
-            new Tool("check_project", "Check the project on disk and report the first diagnostic.", null),
-            new Tool("list_resources", "List resources, exposed types and checked GET routes.", null),
-            new Tool("inspect_resource", "Show a resource by name, including routes and owned types.", "name"),
-            new Tool("explain_route", "Look up an exact GET route template, including its source and inputs.", "path"));
+    private static final Argument NAME = Argument.text("name", "Resource name, such as Report.", true);
+    private static final Argument PATH = Argument.text("path", "GET route template, such as /reports/{name}.", true);
+    private static final Argument QUERY = Argument.text("query", "Case-sensitive substring of a declaration name.", false);
+    private static final Argument SYMBOL = Argument.text("symbol", "Exact declaration id from list_symbols.", true);
+    private static final Argument NEW_NAME = Argument.text("newName", "Proposed Jingle identifier.", true);
+    private static final Argument FILES = new Argument("files", true, Map.of(
+            "type", "object", "minProperties", 1,
+            "description", "Complete proposed file contents keyed by project-relative paths under resources/ or types/.",
+            "propertyNames", Map.of("pattern", "^(resources|types)/.+[.]jgl$"),
+            "additionalProperties", Map.of("type", "string")), McpServer::validFiles);
 
-    private record Tool(String name, String description, String argument) {
+    private static final List<Tool> TOOLS = List.of(
+            new Tool("check_project", "Check saved files and report warnings or source diagnostics."),
+            new Tool("check_changes", "Check proposed additions or replacements in memory. No files are written.", FILES),
+            new Tool("list_resources", "List resources, exposed types and checked GET routes."),
+            new Tool("inspect_resource", "Show a resource by name, including routes and owned types.", NAME),
+            new Tool("explain_route", "Look up an exact GET route template, including its source and inputs.", PATH),
+            new Tool("list_symbols", "Find declarations by optional case-sensitive name substring. Use the returned id as symbol.", QUERY),
+            new Tool("analyze_project", "List checked symbols, signatures, effects, references, calls and unused declarations."),
+            new Tool("analyze_impact", "Show a symbol's direct references, execution constraints and transitive dependents.", SYMBOL),
+            new Tool("call_hierarchy", "Show direct incoming and outgoing calls with argument dependencies and branch conditions.", SYMBOL),
+            new Tool("preview_rename", "Check a rename and return proposed edits without writing files.", SYMBOL, NEW_NAME));
+
+    private static boolean validFiles(JsonNode files) {
+        if (!files.isObject() || files.isEmpty()) return false;
+        for (var entry : files.properties()) {
+            String path = entry.getKey();
+            if (!entry.getValue().isTextual() || !Sources.relativeSource(path)
+                    || !(path.startsWith("resources/") || path.startsWith("types/"))) return false;
+        }
+        return true;
+    }
+
+    private record Argument(String name, boolean required, Map<String, Object> schema, Predicate<JsonNode> valid) {
+        static Argument text(String name, String description, boolean required) {
+            return new Argument(name, required, Map.of("type", "string", "minLength", 1, "description", description),
+                    value -> value.isTextual() && !value.textValue().isEmpty());
+        }
+    }
+
+    private record Tool(String name, String description, List<Argument> arguments) {
+        Tool(String name, String description, Argument... arguments) {
+            this(name, description, List.of(arguments));
+        }
+
+        boolean accepts(JsonNode args) {
+            if (!args.isObject()) return false;
+            int count = 0;
+            for (var argument : arguments) {
+                var value = args.get(argument.name());
+                if (value == null && !argument.required()) continue;
+                if (value == null || !argument.valid().test(value)) return false;
+                count++;
+            }
+            return count == args.size();
+        }
+
         Map<String, Object> descriptor() {
-            var properties = argument == null ? Map.of() : Map.of(argument, Map.of("type", "string", "minLength", 1));
+            var properties = new LinkedHashMap<String, Object>();
+            for (var arg : arguments) properties.put(arg.name(), arg.schema());
+            var required = arguments.stream().filter(Argument::required).map(Argument::name).toList();
             return Map.of("name", name, "description", description,
                     "inputSchema", Map.of("type", "object", "properties", properties,
-                            "required", argument == null ? List.of() : List.of(argument), "additionalProperties", false),
+                            "required", required, "additionalProperties", false),
                     "annotations", Map.of("readOnlyHint", true, "openWorldHint", false));
         }
     }
@@ -97,18 +154,23 @@ public final class McpServer {
         Tool tool = TOOLS.stream().filter(t -> t.name().equals(name)).findFirst().orElse(null);
         if (tool == null) return rpc.error(id, -32602, "Unknown tool");
         var args = params.has("arguments") ? params.get("arguments") : json.createObjectNode();
-        String key = tool.argument();
-        if (!args.isObject() || args.size() != (key == null ? 0 : 1)
-                || key != null && (!args.path(key).isTextual() || args.path(key).asText().isEmpty())) {
+        if (!tool.accepts(args)) {
             return rpc.error(id, -32602, "Invalid tool arguments");
         }
         try {
             if (!java.nio.file.Files.isDirectory(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 return toolResult(id, Map.of("error", "Project directory unavailable."), true);
             }
-            var view = Sources.inspect(root);
+            var buffers = new LinkedHashMap<String, String>();
+            if (name.equals("check_changes")) {
+                for (var file : args.get("files").properties()) buffers.put(file.getKey(), file.getValue().textValue());
+            }
+            var snapshot = Sources.loadProject(root, buffers);
+            if (!name.equals("list_resources") && !name.equals("inspect_resource") && !name.equals("explain_route")) {
+                return analyze(id, name, args, snapshot);
+            }
+            var view = Inspection.of(snapshot.program());
             Object answer = switch (name) {
-                case "check_project" -> Map.of("ok", true);
                 case "list_resources" -> view;
                 case "inspect_resource" -> view.resource(args.get("name").asText());
                 case "explain_route" -> view.routes().stream()
@@ -118,9 +180,41 @@ public final class McpServer {
             return answer == null ? toolResult(id, Map.of("error", "No matching resource or route."), true)
                     : toolResult(id, answer, false);
         } catch (SourceError e) {
-            return toolResult(id, Map.of("file", e.file(), "error", e.diagnostic()), true);
+            return toolResult(id, AnalysisReport.failure(e), true);
         } catch (IOException e) {
             return toolResult(id, Map.of("error", "Cannot read project sources."), true);
+        }
+    }
+
+    private JsonNode analyze(JsonNode id, String name, JsonNode args, Sources.Snapshot snapshot) {
+        var analysis = new StaticAnalysis(snapshot.program());
+        var report = new AnalysisReport(analysis);
+        switch (name) {
+            case "check_project", "check_changes" -> {
+                return toolResult(id, analysis.warnings().isEmpty() ? Map.of("ok", true)
+                        : Map.of("ok", true, "warnings", report.warnings()), false);
+            }
+            case "analyze_project" -> { return toolResult(id, report.inventory(), false); }
+            case "list_symbols" -> {
+                return toolResult(id, Map.of("symbols", report.symbols(args.path("query").asText(""))), false);
+            }
+        }
+        String key = args.path("symbol").asText();
+        var match = analysis.model().symbols().stream().filter(s -> AnalysisReport.identifier(s).equals(key)).findFirst();
+        if (match.isEmpty()) {
+            return toolResult(id, Map.of("error", "Unknown symbol. Get a current id from list_symbols."), true);
+        }
+        var symbol = match.get();
+        try {
+            Object result = switch (name) {
+                case "analyze_impact" -> report.impact(symbol);
+                case "call_hierarchy" -> report.hierarchy(symbol);
+                case "preview_rename" -> report.preview(snapshot, symbol, args.path("newName").asText());
+                default -> throw new AssertionError(name);
+            };
+            return toolResult(id, result, false);
+        } catch (IllegalArgumentException invalid) {
+            return toolResult(id, Map.of("error", invalid.getMessage()), true);
         }
     }
 

@@ -8,7 +8,11 @@ import com.kerosenelabs.jingle.SourceError;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeSet;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
@@ -16,27 +20,47 @@ final class ResourceProject {
     private final Path root;
     private final ResourceChecker checker = new ResourceChecker();
 
-    ResourceProject(Path root) {
+    private final Map<Path, String> buffers;
+    private final Map<String, String> texts = new HashMap<>();
+
+    ResourceProject(Path root, Map<Path, String> buffers) {
         this.root = root;
+        this.buffers = Map.copyOf(buffers);
     }
 
-    static void validateRoot(Path root) throws IOException {
-        try (var paths = Files.list(root)) {
-            for (Path path : paths.sorted().toList()) {
-                String name = path.getFileName().toString();
-                if (name.equals("src") || name.equals("application") || name.equals("endpoints")
-                        || name.endsWith(".jgl")) {
-                    throw SourceError.layout(name,
-                            "Cannot combine " + name + " with resources/. Put endpoints in a resource definition.");
-                }
+    void validateRoot() throws IOException {
+        for (Path path : entries(root)) {
+            String name = path.getFileName().toString();
+            if (name.equals("resources") || name.equals("types")) continue;
+            if (name.equalsIgnoreCase("resources") || name.equalsIgnoreCase("types")) {
+                throw SourceError.layout(name, "Use lowercase resources/ and types/ directories.");
             }
+            if (name.equals("src") || name.equals("application") || name.equals("endpoints")) {
+                throw SourceError.layout(name,
+                        "Move endpoints from " + name + " into resources/<plural>/<singular>.jgl.");
+            }
+            rejectMisplacedSources(path);
         }
     }
 
+    private void rejectMisplacedSources(Path path) throws IOException {
+        String name = path.getFileName().toString();
+        if (name.toLowerCase(Locale.ROOT).endsWith(".jgl")) {
+            throw SourceError.layout(relative(path),
+                    "Place Jingle sources under resources/ or shared types under types/.");
+        }
+        if (!directory(path) || name.equals(".git")) return;
+        for (Path child : entries(path)) rejectMisplacedSources(child);
+    }
+
     Program load() throws IOException {
-        validateRoot(root);
-        types(root.resolve("types"));
         Path resources = root.resolve("resources");
+        if (!directory(resources)) {
+            throw layout(resources, "Expected a resources/ directory without symlinks. "
+                    + "Use jingle new --project DIRECTORY or pass a standalone .jgl file.");
+        }
+        validateRoot();
+        types(root.resolve("types"));
         for (Path folder : children(resources)) resource(folder);
         return checker.check();
     }
@@ -51,14 +75,14 @@ final class ResourceProject {
                 types(file);
             } else if (name.equals("lib")) {
                 helpers(file, scope);
-            } else if (name.endsWith(".jgl") && Files.isRegularFile(file, NOFOLLOW_LINKS)) {
+            } else if (name.endsWith(".jgl") && regularFile(file)) {
                 String stem = name.substring(0, name.length() - 4);
                 if (ResourceNames.directory(stem).equals(directory)) {
                     if (definition != null) throw layout(file, "Multiple definitions for " + directory + ".");
                     definition = file;
                 } else if (ResourceNames.SUPPORT.contains(stem)) {
-                    if (stem.equals("service")) scope.helper(relative(file), Sources.read(file));
-                    else checker.reserved(relative(file), Sources.read(file));
+                    if (stem.equals("service")) scope.helper(relative(file), read(file));
+                    else checker.reserved(relative(file), read(file));
                 } else {
                     throw layout(file, "Unrecognized file. Put helpers in lib/" + name + ".");
                 }
@@ -67,26 +91,26 @@ final class ResourceProject {
             }
         }
         if (definition == null) throw layout(folder, "Missing singular resource definition in " + directory + ".");
-        scope.definition(relative(definition), Sources.read(definition));
+        scope.definition(relative(definition), read(definition));
     }
 
     private void helpers(Path folder, ResourceChecker.Scope scope) throws IOException {
         for (Path file : children(folder)) {
-            if (Files.isDirectory(file, NOFOLLOW_LINKS)) helpers(file, scope);
+            if (directory(file)) helpers(file, scope);
             else scope.helper(relative(file), source(file));
         }
     }
 
     private void types(Path folder) throws IOException {
-        if (!Files.exists(folder, NOFOLLOW_LINKS)) return;
+        if (!Files.exists(folder, NOFOLLOW_LINKS) && !directory(folder)) return;
         for (Path file : children(folder)) checker.type(relative(file), source(file));
     }
 
     private String source(Path file) throws IOException {
-        if (!file.toString().endsWith(".jgl") || !Files.isRegularFile(file, NOFOLLOW_LINKS)) {
+        if (!file.toString().endsWith(".jgl") || !regularFile(file)) {
             throw layout(file, "Expected a regular .jgl file.");
         }
-        return Sources.read(file);
+        return read(file);
     }
 
     private String relative(Path file) {
@@ -94,10 +118,46 @@ final class ResourceProject {
     }
 
     private List<Path> children(Path folder) throws IOException {
-        if (!Files.isDirectory(folder, NOFOLLOW_LINKS)) throw layout(folder, "Expected a directory without symlinks.");
-        try (var stream = Files.list(folder)) {
-            return stream.sorted().toList();
+        if (!directory(folder)) throw layout(folder, "Expected a directory without symlinks.");
+        return entries(folder);
+    }
+
+    // An unsaved document may introduce a file or directory, never replace a symlink or special file.
+    private boolean regularFile(Path file) {
+        return Files.isRegularFile(file, NOFOLLOW_LINKS)
+                || buffers.containsKey(file) && Files.notExists(file, NOFOLLOW_LINKS);
+    }
+
+    private boolean directory(Path folder) {
+        if (Files.isDirectory(folder, NOFOLLOW_LINKS)) return true;
+        return Files.notExists(folder, NOFOLLOW_LINKS)
+                && buffers.keySet().stream().anyMatch(file -> !file.equals(folder) && file.startsWith(folder));
+    }
+
+    private String read(Path file) throws IOException {
+        String buffer = buffers.get(file);
+        String text = buffer != null ? buffer : Sources.read(file);
+        texts.put(relative(file), text);
+        return text;
+    }
+
+    Map<String, String> texts() {
+        return Map.copyOf(texts);
+    }
+
+    private List<Path> entries(Path folder) throws IOException {
+        var paths = new TreeSet<Path>();
+        if (Files.isDirectory(folder, NOFOLLOW_LINKS)) {
+            try (var stream = Files.list(folder)) {
+                stream.forEach(paths::add);
+            }
         }
+        for (Path file : buffers.keySet()) {
+            if (!file.equals(folder) && file.startsWith(folder)) {
+                paths.add(folder.resolve(folder.relativize(file).getName(0)));
+            }
+        }
+        return List.copyOf(paths);
     }
 
     private SourceError layout(Path file, String message) {

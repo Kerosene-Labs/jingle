@@ -1,4 +1,4 @@
-# Highlight Jingle in Zed
+# Edit Jingle in Zed
 
 Open [greeting.jgl](examples/greeting.jgl) in this project after installing the extension. The status bar should say **Jingle**. Keywords, strings, numbers, types, variables, comments, booleans and `+` receive colors from your theme. Try editing a string before saving. Highlighting works while the program is incomplete.
 
@@ -28,6 +28,19 @@ If Zed cannot find the command in your shell environment, add the following top-
 }
 ```
 
+## Use the language server
+
+After rebuilding the JAR, focus a `.jgl` editor and run **editor: restart language server** from the command palette. Open the [catalog](examples/catalog/) as a folder or open this repository and navigate to [report.jgl](examples/catalog/resources/reports/report.jgl).
+
+- Hover over `label(name)` to see the typed signature. Jump to its definition in `lib/labels.jgl`. On the JSON key `"label"`, the definition is the typed field in `types/summary.jgl`.
+- In `types/summary.jgl`, add `has active as Boolean` before `end`. The server reports a missing field in the report endpoint. Clients that support related locations can jump to the new declaration. Try jumping from `label(name)` to the helper while the field is still missing. Undo the edit.
+- Change `name` to `nmae` in the call without saving. JGL108 identifies the typo. The server offers a quick fix if it can verify the repair. Undo the change or apply the fix to clear the diagnostic.
+- In [calls.jgl](examples/calls.jgl), request signature help after the comma in `combine(a, b)`. It highlights `second as Text` even if you delete the second argument.
+- Search for `label` with workspace symbols. Open projects include checked sibling files. Inspect references or a call hierarchy, request completions, open the symbol outline or rename a binding. The available UI actions depend on the editor. A rename must preserve binding identity. Resource names and endpoint templates require manual file or route changes.
+- If only the response shapes fail, navigation still follows the current bindings. Renames require a passing check. An unresolved name or incomplete syntax can limit the editor to lexical highlighting, contextual completions and signature help. The server discards stale bindings on each edit.
+
+For IntelliJ IDEA, configure a stdio language server with the absolute launcher path, argument `lsp`, and filename pattern `*.jgl`. Use a Java 21 runtime. After rebuilding, choose **Jingle** in the status bar’s **Language Services** menu and restart that server. Both editors share [the CLI's analysis](analysis.md).
+
 ## Troubleshooting
 
 - **Plain Text** means the extension has not claimed the file. Check that its suffix is `.jgl` and that the Jingle extension is installed. Zed’s [language extension guide](https://zed.dev/docs/extensions/languages) describes suffix registration.
@@ -36,9 +49,11 @@ If Zed cannot find the command in your shell environment, add the following top-
 
 ## Implementation and verification
 
-[LanguageServer.java](../lsp/src/main/java/com/kerosenelabs/jingle/lsp/LanguageServer.java) speaks JSON-RPC over standard input and output with UTF-8 byte lengths. It tracks only open buffers, uses full-document synchronization and serves `textDocument/semanticTokens/full` with UTF-16 positions. It uses the same [lexer](../interpreter/src/main/java/com/kerosenelabs/jingle/Lexer.java) as the checker. It never executes the program, binds a port or reads paths from document URIs. The server provides highlighting only. Run `jingle check` on the project directory for source diagnostics.
+[LanguageServer.java](../lsp/src/main/java/com/kerosenelabs/jingle/lsp/LanguageServer.java) speaks JSON-RPC over stdio with UTF-8 byte lengths, zero-based UTF-16 positions and full-document sync. It publishes diagnostics, clears obsolete findings and serves full semantic tokens, completion, [signature help](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_signatureHelp), hover, definition, references, document and [workspace symbols](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_symbol), call hierarchy, quick fixes and rename. It never runs an endpoint or opens a listener.
 
-[LanguageServerIT](../cli/src/test/java/com/kerosenelabs/jingle/LanguageServerIT.java) starts the packaged CLI, edits an unsaved document and decodes the returned colors. The Maven build runs this test without Zed or Rust. To check the adapter separately, use Rust with the `wasm32-wasip2` target installed.
+Open documents inside a local workspace folder or `rootUri` can use a resource project. Jingle combines saved sibling sources with all unsaved buffers in that project. Full changes and saves refresh the index. Closing a buffer restores the saved version for other open documents. Outside a workspace or without a project, analysis uses the supplied buffer alone. For cross-file navigation open the project root, including `resources/` and any `types/` directory.
+
+[LanguageServerIT](../cli/src/test/java/com/kerosenelabs/jingle/LanguageServerIT.java) starts the packaged CLI, edits unsaved documents, checks cross-file results and decodes the returned colors. The Maven build runs this test without Zed or Rust. To check the adapter separately, use Rust with the `wasm32-wasip2` target installed.
 
 ```sh
 cd editors/zed

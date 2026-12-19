@@ -1,0 +1,55 @@
+package com.kerosenelabs.jingle;
+
+import com.kerosenelabs.jingle.Ast.*;
+import com.kerosenelabs.jingle.SourceError.FieldMismatch;
+import com.kerosenelabs.jingle.SourceError.Mismatch;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+
+/** Check every success branch against its declared shape, including branches that cannot run today. */
+final class ResponseChecker {
+    private ResponseChecker() {}
+
+    static void check(Endpoint endpoint, Block block, List<SourceError> failures) {
+        switch (block.result()) {
+            case Branch branch -> {
+                check(endpoint, branch.yes(), failures);
+                check(endpoint, branch.no(), failures);
+            }
+            case Return response -> {
+                if (response.status().text().equals("200")) checkFields(endpoint, response, failures);
+            }
+        }
+    }
+
+    private static void checkFields(Endpoint endpoint, Return response, List<SourceError> failures) {
+        Shape shape = endpoint.responseType();
+        String route = endpoint.name();
+        String type = shape.name().text();
+        var missing = new LinkedHashMap<>(shape.fields());
+        for (var field : response.fields()) {
+            var declaration = missing.remove(field.name());
+            String actual = field.expression().type().spelling;
+            if (declaration == null) {
+                failures.add(new SourceError(field.key(), type + " has no field " + field.key().text() + " in " + route + ".",
+                        new FieldMismatch(route, type, field.name(), Mismatch.UNEXPECTED, null, actual,
+                                SemanticModel.at(shape.name()))));
+            } else if (declaration.type() != field.expression().type()) {
+                String expected = declaration.type().spelling;
+                failures.add(new SourceError(field.expression().first(),
+                        type + "." + field.name() + " expects " + expected + " but " + route + " returned " + actual + ".",
+                        new FieldMismatch(route, type, field.name(), Mismatch.WRONG_TYPE, expected, actual,
+                                SemanticModel.at(declaration.name()))));
+            }
+        }
+        for (var declaration : missing.values()) {
+            String name = declaration.name().text();
+            String expected = declaration.type().spelling;
+            failures.add(new SourceError(response.closingBrace(),
+                    "Missing " + type + "." + name + " (" + expected + ") in the 200 response from " + route + ".",
+                    new FieldMismatch(route, type, name, Mismatch.MISSING, expected, null,
+                            SemanticModel.at(declaration.name()))));
+        }
+    }
+}

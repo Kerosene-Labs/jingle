@@ -21,6 +21,11 @@
     <dependencies>
         <dependency>
             <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-analysis</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
             <artifactId>jingle-interpreter</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -62,7 +67,7 @@
                 <directory>../docs/examples</directory>
                 <includes>
                     <include>greeting.jgl</include>
-                    <include>directory/src/**/*.jgl</include>
+                    <include>catalog/**/*.jgl</include>
                 </includes>
             </resource>
         </resources>

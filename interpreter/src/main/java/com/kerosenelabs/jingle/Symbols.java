@@ -1,25 +1,25 @@
 package com.kerosenelabs.jingle;
 
+import com.kerosenelabs.jingle.Ast.*;
 import com.kerosenelabs.jingle.Lexer.Token;
-import com.kerosenelabs.jingle.Program.Expression;
-import com.kerosenelabs.jingle.Program.Type;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Project-wide names exist only during checking. The runtime retains resolved expressions. */
+/** One resource's declaration pass, followed by dependency-ordered checking and linking. */
 final class Symbols {
-    private record Declaration(Token name, Map<String, Type> parameters, Type result, Parser body) {}
-    record Definition(Map<String, Type> parameters, boolean function, Expression value) {}
+    private record Declaration(Token name, Map<String, Property> parameters, Type result, Parser body) {}
 
     private final Map<String, Declaration> declarations = new LinkedHashMap<>();
     private final Map<String, Definition> resolved = new LinkedHashMap<>();
     private final Set<String> resolving = new HashSet<>();
     private int depth;
 
-    void declare(Token name, Map<String, Type> parameters, Type result, Parser body) {
+    void declare(Token name, Map<String, Property> parameters, Type result, Parser body) {
         var previous = declarations.putIfAbsent(name.text(), new Declaration(name, parameters, result, body));
         if (previous != null) {
             throw new SourceError(name, "JGL110", "Name '" + name.text()
@@ -28,28 +28,47 @@ final class Symbols {
     }
 
     void checkAll() {
-        for (var declaration : declarations.values()) {
-            resolve(declaration.name());
-        }
+        for (var declaration : declarations.values()) resolve(declaration.name(), Set.of());
     }
 
-    Definition resolve(Token reference) {
+    Scope link(Token resource, Token end, List<Parser> pending, Map<Route, Token> routes,
+               Map<String, Shape> shapes, List<SourceError> failures) {
+        var endpoints = new ArrayList<Endpoint>();
+        for (var parser : pending) {
+            try {
+                var endpoint = parser.endpoint(routes, shapes);
+                if (endpoint.responseType() != null) {
+                    ResponseChecker.check(endpoint, endpoint.block(), failures);
+                }
+                endpoints.add(endpoint);
+            } catch (SourceError problem) {
+                // Endpoint cursors are independent. Never execute or index a partially linked program.
+                failures.add(problem);
+            }
+        }
+        return new Scope(resource, end, List.copyOf(resolved.values()), List.copyOf(endpoints));
+    }
+
+    Set<String> visible(Set<String> locals) {
+        var visible = new java.util.TreeSet<>(locals);
+        visible.addAll(declarations.keySet());
+        return visible;
+    }
+
+    Definition resolve(Token reference, Set<String> locals) {
         String name = reference.text();
         var known = resolved.get(name);
         if (known != null) return known;
         var declaration = declarations.get(name);
         if (declaration == null) {
-            throw new SourceError(reference, "JGL108", "Unknown name '" + name + "'.");
+            throw SourceError.unknown(reference, visible(locals));
         }
         if (!resolving.add(name)) {
             throw new SourceError(reference, "JGL111", "Circular reference to '" + name
                     + "' declared at " + declaration.name().location() + ".");
         }
         enter(reference);
-        var value = declaration.body().checkedExpression(declaration.parameters(), declaration.result());
-        boolean function = declaration.result() != null;
-        if (!function) value = Program.constant(declaration.name(), value);
-        var definition = new Definition(declaration.parameters(), function, value);
+        var definition = declaration.body().definition(declaration.name(), declaration.parameters(), declaration.result());
         resolved.put(name, definition);
         resolving.remove(name);
         leave();
@@ -57,9 +76,7 @@ final class Symbols {
     }
 
     void enter(Token token) {
-        if (++depth > 64) {
-            throw new SourceError(token, "JGL112", "Too many nested calls or references.");
-        }
+        if (++depth > 64) throw new SourceError(token, "JGL112", "Too many nested calls or references.");
     }
 
     void leave() {

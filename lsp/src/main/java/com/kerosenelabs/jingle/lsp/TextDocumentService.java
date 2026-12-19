@@ -1,0 +1,303 @@
+package com.kerosenelabs.jingle.lsp;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.kerosenelabs.jingle.Lexer;
+import com.kerosenelabs.jingle.SemanticModel.*;
+import com.kerosenelabs.jingle.SourceError;
+import com.kerosenelabs.jingle.analysis.Rename;
+import com.kerosenelabs.jingle.analysis.SemanticTools;
+import com.kerosenelabs.jingle.analysis.StaticAnalysis;
+import com.kerosenelabs.jingle.lsp.Workspace.Document;
+import com.kerosenelabs.jingle.lsp.Workspace.Location;
+import com.kerosenelabs.jingle.lsp.Workspace.Range;
+import com.kerosenelabs.jingle.lsp.Workspace.Snapshot;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** Translate LSP positions, edits and symbol kinds at the protocol boundary. */
+final class TextDocumentService {
+    private static final List<String> LEGEND = List.of("keyword", "type", "string", "number",
+            "comment", "variable", "operator", "enumMember", "function", "parameter", "property", "class");
+    private final Document document;
+    private final Snapshot snapshot;
+
+    TextDocumentService(Document document, Snapshot snapshot) {
+        this.document = document;
+        this.snapshot = snapshot;
+    }
+
+    static Map<String, Object> capabilities() {
+        var capabilities = new LinkedHashMap<String, Object>();
+        capabilities.put("textDocumentSync", Map.of("openClose", true, "change", 1, "save", true));
+        capabilities.put("semanticTokensProvider", Map.of("full", true, "legend",
+                Map.of("tokenTypes", LEGEND, "tokenModifiers", List.of())));
+        capabilities.put("completionProvider", Map.of());
+        capabilities.put("signatureHelpProvider", Map.of("triggerCharacters", List.of("(", ",")));
+        capabilities.put("workspaceSymbolProvider", true);
+        capabilities.put("hoverProvider", true);
+        capabilities.put("definitionProvider", true);
+        capabilities.put("referencesProvider", true);
+        capabilities.put("documentSymbolProvider", true);
+        capabilities.put("renameProvider", Map.of("prepareProvider", true));
+        capabilities.put("codeActionProvider", true);
+        capabilities.put("callHierarchyProvider", true);
+        return capabilities;
+    }
+
+    Object request(String method, JsonNode params) {
+        return switch (method) {
+            case "textDocument/semanticTokens/full" -> Map.of("data", highlight());
+            case "textDocument/completion" -> completion(position(params.path("position")));
+            case "textDocument/signatureHelp" -> signatureHelp(position(params.path("position")));
+            case "textDocument/codeAction" -> quickFix(params.path("range"));
+            case "textDocument/documentSymbol" -> outline();
+            case "callHierarchy/incomingCalls", "callHierarchy/outgoingCalls" ->
+                    hierarchy(params.path("item"), method.equals("callHierarchy/incomingCalls"));
+            case "textDocument/hover", "textDocument/definition", "textDocument/references",
+                 "textDocument/rename", "textDocument/prepareRename", "textDocument/prepareCallHierarchy" ->
+                    at(method, params, position(params.path("position")));
+            default -> throw new UnsupportedOperationException();
+        };
+    }
+
+    private static Position position(JsonNode point) {
+        var line = point.path("line");
+        var column = point.path("character");
+        if (!line.isIntegralNumber() || !column.isIntegralNumber() || !line.canConvertToInt()
+                || !column.canConvertToInt() || line.intValue() < 0 || column.intValue() < 0) {
+            throw new IllegalArgumentException("Expected a non-negative line and character.");
+        }
+        return new Position(line.intValue(), column.intValue());
+    }
+
+    private Object at(String method, JsonNode params, Position point) {
+        if (snapshot.tools == null) return null;
+        if (snapshot.checked == null && (method.equals("textDocument/prepareRename")
+                || method.equals("textDocument/rename"))) return null;
+        var selection = snapshot.tools.at(document.file(), point);
+        if (selection.isEmpty()) return null;
+        var selected = selection.get();
+        var symbol = selected.declaration();
+        return switch (method) {
+            case "textDocument/hover" -> Map.of("range", new Range(selected.site()), "contents",
+                    Map.of("kind", "plaintext", "value", snapshot.tools.hover(symbol)));
+            case "textDocument/definition" -> location(symbol.at());
+            case "textDocument/references" -> snapshot.tools.references(symbol,
+                    params.path("context").path("includeDeclaration").asBoolean()).stream().map(this::location).toList();
+            case "textDocument/prepareRename" -> Rename.supported(symbol)
+                    ? Map.of("range", new Range(selected.site()), "placeholder", symbol.name()) : null;
+            case "textDocument/rename" -> workspaceEdit(Rename.preview(snapshot.checked, snapshot.tools, symbol, params.path("newName").asText("")));
+            case "textDocument/prepareCallHierarchy" -> switch (symbol.kind()) {
+                case FUNCTION, CONSTANT, ENDPOINT -> List.of(item(symbol));
+                default -> null;
+            };
+            default -> throw new UnsupportedOperationException();
+        };
+    }
+
+    private Location location(Span span) {
+        return new Location(snapshot.uri(span.file()), new Range(span));
+    }
+
+    private Object signatureHelp(Position point) {
+        var help = snapshot.tools == null
+                ? SemanticTools.signatureAt(snapshot.errors, document.file(), point)
+                : snapshot.tools.signatureAt(document.file(), point);
+        if (help.isEmpty()) return null;
+        var signature = help.get();
+        var parameters = signature.labels().stream().map(label -> Map.of("label", label)).toList();
+        var result = new LinkedHashMap<String, Object>();
+        result.put("signatures", List.of(Map.of("label", signature.label(), "parameters", parameters)));
+        result.put("activeSignature", 0);
+        if (signature.activeParameter() >= 0) result.put("activeParameter", signature.activeParameter());
+        return result;
+    }
+
+    static List<?> search(List<Snapshot> snapshots, String query) {
+        String term = query.toLowerCase(Locale.ROOT);
+        var results = new ArrayList<Map<String, Object>>();
+        for (var snapshot : snapshots) {
+            if (snapshot.analysis == null) continue;
+            for (var symbol : snapshot.analysis.model().symbols()) {
+                if (symbol.name().toLowerCase(Locale.ROOT).contains(term)) {
+                    results.add(symbolInformation(snapshot, symbol));
+                }
+            }
+        }
+        return results;
+    }
+
+    private static Map<String, Object> symbolInformation(Snapshot snapshot, Symbol symbol) {
+        var location = new Location(snapshot.uri(symbol.at().file()), new Range(symbol.at()));
+        return Map.of("name", symbol.name(), "kind", symbolKind(symbol.kind()), "location", location);
+    }
+
+    private List<?> outline() {
+        if (snapshot.tools == null) return List.of();
+        return snapshot.analysis.model().symbols().stream().filter(s -> s.at().file().equals(document.file()))
+                .map(s -> symbolInformation(snapshot, s))
+                .toList();
+    }
+
+    private static int symbolKind(Kind kind) {
+        return switch (kind) {
+            case RESOURCE -> 5;
+            case TYPE -> 23;
+            case FIELD -> 8;
+            case ENDPOINT -> 6;
+            case FUNCTION -> 12;
+            case CONSTANT -> 14;
+            case LOCAL, PARAMETER, INPUT -> 13;
+        };
+    }
+
+    private Map<String, Object> item(Symbol symbol) {
+        return Map.of("name", symbol.name(), "kind", symbolKind(symbol.kind()), "uri", snapshot.uri(symbol.at().file()),
+                "range", new Range(symbol.extent()), "selectionRange", new Range(symbol.at()), "data", document.uri());
+    }
+
+    private List<?> hierarchy(JsonNode item, boolean incoming) {
+        if (snapshot.tools == null) return List.of();
+        var start = position(item.at("/selectionRange/start"));
+        String uri = item.path("uri").asText();
+        var subject = snapshot.analysis.model().symbols().stream()
+                .filter(s -> s.at().start().equals(start) && snapshot.uri(s.at().file()).equals(uri)
+                        && s.name().equals(item.path("name").asText())).findFirst();
+        if (subject.isEmpty()) return List.of();
+        var calls = new LinkedHashMap<Span, List<Range>>();
+        var sites = incoming ? snapshot.analysis.incomingCalls(subject.get()) : snapshot.analysis.outgoingCalls(subject.get());
+        for (var site : sites) {
+            var ref = site.call();
+            var peer = incoming ? snapshot.analysis.caller(ref) : ref.target();
+            calls.computeIfAbsent(peer, ignored -> new ArrayList<>()).add(new Range(ref.at()));
+        }
+        return calls.entrySet().stream().map(entry -> Map.of(incoming ? "from" : "to",
+                item(snapshot.analysis.declaration(entry.getKey())), "fromRanges", entry.getValue())).toList();
+    }
+
+    private Map<String, ?> workspaceEdit(List<Rename.Edit> edits) {
+        var changes = new LinkedHashMap<String, List<Map<String, Object>>>();
+        for (var edit : edits) {
+            changes.computeIfAbsent(snapshot.uri(edit.at().file()), ignored -> new ArrayList<>())
+                    .add(Map.of("range", new Range(edit.at()), "newText", edit.newText()));
+        }
+        return Map.of("changes", changes);
+    }
+
+    private List<?> quickFix(JsonNode range) {
+        var start = position(range.path("start"));
+        var end = position(range.path("end"));
+        var error = snapshot.errors.stream().filter(e -> document.file().equals(e.file())
+                && start.compareTo(Snapshot.errorRange(e).end()) <= 0
+                && end.compareTo(Snapshot.errorRange(e).start()) >= 0).findFirst().orElse(null);
+        if (error == null) return List.of();
+        String suggestion = StaticAnalysis.suggestion(error);
+        if (suggestion == null) return List.of();
+        Range problem = Snapshot.errorRange(error);
+        var edits = List.of(new Rename.Edit(new Span(document.file(), problem.start(), problem.end()), suggestion));
+        var preview = new HashMap<>(snapshot.texts);
+        preview.put(document.file(), Rename.apply(document.text(), edits));
+        try {
+            snapshot.unit.load(preview);
+        } catch (SourceError e) {
+            var remaining = snapshot.errors.stream().filter(other -> other != error).toList();
+            if (e.failures().size() != remaining.size()) return List.of();
+            for (int i = 0; i < remaining.size(); i++) {
+                var actual = e.failures().get(i);
+                var expected = remaining.get(i);
+                if (!actual.file().equals(expected.file()) || !actual.diagnostic().equals(expected.diagnostic())) {
+                    return List.of();
+                }
+            }
+        } catch (IOException e) {
+            return List.of();
+        }
+        return List.of(Map.of("title", "Replace '" + error.token() + "' with '" + suggestion + "'",
+                "kind", "quickfix", "isPreferred", true,
+                "edit", workspaceEdit(edits)));
+    }
+
+    private List<?> completion(Position point) {
+        String line = document.text().lines().skip(point.line()).findFirst().orElse("");
+        String prefix = line.substring(0, Math.min(line.length(), point.character())).stripLeading();
+        if (prefix.matches(".*\\b(as|returns)\\s+\\w*") && !prefix.startsWith("endpoint ")) {
+            return labels(List.of("Text", "Integer", "Boolean"), 7);
+        }
+        boolean response = prefix.startsWith("endpoint ") && prefix.matches(".*\\breturns\\s+\\w*");
+        for (var error : snapshot.errors) {
+            if (document.file().equals(error.file()) && Snapshot.errorRange(error).start().line() == point.line()
+                    && !error.candidates().isEmpty()) {
+                return labels(error.candidates(), response ? 22 : 6);
+            }
+        }
+        if (prefix.matches(".*\\bfrom\\s+\\w*")) return labels(List.of("path", "query"), 14);
+        if (prefix.matches(".*\\ballow\\s+\\w*")) return labels(List.of("public"), 14);
+        if (snapshot.tools == null) return labels(List.of("resource", "endpoint", "function", "accepts",
+                "allow", "let", "if", "else", "return", "end"), 14);
+        return snapshot.tools.complete(document.file(), point, response).stream()
+                .map(c -> Map.of("label", c.name(), "detail", c.detail(), "kind", switch (c.kind()) {
+                    case FUNCTION -> 3;
+                    case CONSTANT -> 21;
+                    case TYPE -> 22;
+                    default -> 6;
+                })).toList();
+    }
+
+    private static List<?> labels(List<String> names, int kind) {
+        return names.stream().map(name -> Map.of("label", name, "kind", kind)).toList();
+    }
+
+    private List<Integer> highlight() {
+        var data = new ArrayList<Integer>();
+        var kinds = new HashMap<Position, Kind>();
+        if (snapshot.analysis != null) {
+            for (var symbol : snapshot.analysis.model().symbols()) {
+                if (symbol.at().file().equals(document.file())) kinds.put(symbol.at().start(), symbol.kind());
+            }
+            for (var ref : snapshot.analysis.model().references()) {
+                if (ref.at().file().equals(document.file())) {
+                    kinds.put(ref.at().start(), snapshot.analysis.declaration(ref.target()).kind());
+                }
+            }
+        }
+        int lastLine = 0;
+        int lastColumn = 0;
+        for (var token : Lexer.scan(document.text())) {
+            Kind kind = kinds.get(new Position(token.line(), token.column()));
+            String style = switch (token.kind()) {
+                case KEYWORD -> "keyword";
+                case TYPE -> "type";
+                case STRING -> "string";
+                case INTEGER -> "number";
+                case COMMENT -> "comment";
+                case NAME -> switch (kind) {
+                    case FUNCTION -> "function";
+                    case PARAMETER, INPUT -> "parameter";
+                    case RESOURCE -> "class";
+                    case FIELD -> "property";
+                    case TYPE -> "type";
+                    case null, default -> "variable";
+                };
+                case SYMBOL -> token.text().equals("+") ? "operator" : null;
+                case BOOLEAN -> "enumMember";
+                default -> null;
+            };
+            if (style == null) continue;
+            int lines = token.line() - lastLine;
+            data.add(lines);
+            data.add(lines == 0 ? token.column() - lastColumn : token.column());
+            data.add(token.text().length());
+            data.add(LEGEND.indexOf(style));
+            data.add(0);
+            lastLine = token.line();
+            lastColumn = token.column();
+        }
+        return data;
+    }
+}
