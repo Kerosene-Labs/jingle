@@ -33,7 +33,7 @@ final class Parser {
 
     Parser(String file, String source, Symbols symbols, ClassLoader libraries) {
         this.libraries = libraries;
-        tokens = Lexer.scan(source, file).stream().filter(token -> token.kind() != Kind.COMMENT).toList();
+        tokens = Layout.of(source, file);
         this.symbols = symbols;
     }
 
@@ -51,6 +51,7 @@ final class Parser {
         Token name = newName(Map.of());
         if (!name.text().matches("[A-Z][A-Za-z0-9]*")) throw new SourceError(name, "JGL203", "Use a PascalCase type name.");
         endLine();
+        open();
         var fields = new LinkedHashMap<String, Property>();
         while (take("has")) {
             Token field = newName(fields);
@@ -59,8 +60,7 @@ final class Parser {
             endLine();
         }
         if (fields.isEmpty()) throw syntax("Declare at least one field with 'has'.");
-        expect("end");
-        endLine();
+        close();
         if (!at(Kind.EOF)) throw new SourceError(current(), "JGL203", "Declare exactly one type per file.");
         return new Shape(name, java.util.Collections.unmodifiableMap(fields), previousLineEnd());
     }
@@ -79,11 +79,11 @@ final class Parser {
         position++;
         resource = name.text();
         endLine();
+        open();
         int start = endpoints.size();
         declarations(endpoints);
         if (start == endpoints.size()) throw syntax("Declare an endpoint in the resource definition.");
-        expect("end");
-        endLine();
+        close();
         if (!at(Kind.EOF)) throw syntax("Expected one resource per definition.");
         return name;
     }
@@ -108,11 +108,11 @@ final class Parser {
     // Save a cursor at each initializer or function body. Resolve it after all files are indexed.
     void declarations(List<Parser> endpoints) {
         blankLines();
-        while (!at(Kind.EOF)) {
-            if (resource != null && current().text().equals("end")) return;
+        while (!at(Kind.EOF) && !at(Kind.DEDENT)) {
             if (take("endpoint")) {
                 endpoints.add(new Parser(this));
                 skipLine();
+                open();
                 skipBody();
                 continue;
             }
@@ -130,6 +130,7 @@ final class Parser {
             Type result = type();
             if (function) {
                 endLine();
+                open();
                 readParameters(parameters);
             } else {
                 expect("be");
@@ -156,6 +157,7 @@ final class Parser {
         expect("as");
         Token name = newName(Map.of());
         endLine();
+        open();
         var parameters = new LinkedHashMap<String, Property>();
         readParameters(parameters);
         expect("returns");
@@ -169,23 +171,28 @@ final class Parser {
             failures.put(variant.text(), string());
             endLine();
         }
-        Token end = current();
-        expect("end");
-        endLine();
+        Token end = previousLineEnd();
+        Token boundary = close();
         var inputs = List.copyOf(parameters.values());
         var binding = JavaBinding.link(site, target, inputs, result, failures, libraries);
-        symbols.declareImport(new Definition(name, inputs, true, result, List.of(), binding, end, true));
+        symbols.declareImport(new Definition(name, inputs, true, result, List.of(), binding, end, true, boundary));
     }
 
     // Index declarations before resolving any names inside function or endpoint bodies.
+    // The cursor starts inside the open block and stops after its matching DEDENT.
     private void skipBody() {
         int depth = 1;
-        while (!at(Kind.EOF) && depth > 0) {
-            if (take("if") || take("for") || take("match")) depth++;
-            else if (take("end")) depth--;
-            skipLine();
+        while (depth > 0) {
+            if (at(Kind.INDENT)) {
+                open();
+                depth++;
+            } else if (at(Kind.DEDENT)) {
+                close();
+                depth--;
+            } else {
+                skipLine();
+            }
         }
-        if (depth > 0) throw syntax("Expected 'end' before the end of this file.");
     }
 
     private void skipLine() {
@@ -207,9 +214,10 @@ final class Parser {
             if (usesJava) throw new SourceError(name, "JGL114", "Shared values cannot call Java, even through helpers.");
         }
         endLine();
-        Token end = function ? current() : value.last();
-        if (function) expect("end");
-        return new Definition(name, List.copyOf(parameters.values()), function, result, statements, value, end, usesJava);
+        Token end = value.last();
+        Token boundary = function ? close() : end;
+        return new Definition(name, List.copyOf(parameters.values()), function, result, statements, value, end, usesJava,
+                boundary);
     }
 
     private Expression initializer(Map<String, Property> scope, Type declared) {
@@ -223,8 +231,15 @@ final class Parser {
 
     Token previousLineEnd() {
         int index = position - 1;
-        while (tokens.get(index).kind() == Kind.NEWLINE) index--;
+        while (isLayout(tokens.get(index))) index--;
         return tokens.get(index);
+    }
+
+    private static boolean isLayout(Token token) {
+        return switch (token.kind()) {
+            case NEWLINE, INDENT, DEDENT -> true;
+            default -> false;
+        };
     }
 
     Token current() {
@@ -265,6 +280,7 @@ final class Parser {
         }
         routes.put(route, path);
         endLine();
+        open();
         return endpointBody(route, path, returns, responseType);
     }
 
@@ -342,9 +358,9 @@ final class Parser {
             throw new SourceError(current(), "JGL105", "Declare the path input {" + missing.getFirst() + "}.");
         }
         Block block = block(scope, 0, new HashSet<>());
-        expect("end");
-        endLine();
-        return new Endpoint(route, List.copyOf(inputs), block, path, returns, responseType, previousLineEnd());
+        Token end = previousLineEnd();
+        Token boundary = close();
+        return new Endpoint(route, List.copyOf(inputs), block, path, returns, responseType, end, boundary);
     }
 
     private List<Statement> statements(Map<String, Property> scope, int depth, Set<String> arrays) {
@@ -360,12 +376,12 @@ final class Parser {
                 statements.add(new Local(declaration, value));
                 scope.put(name.text(), declaration);
                 if (declaration.type() instanceof ListType) arrays.add(name.text());
+                endLine();
             } else if (take("for")) {
                 statements.add(loop(scope, depth, arrays));
             } else {
                 return List.copyOf(statements);
             }
-            endLine();
         }
     }
 
@@ -378,6 +394,7 @@ final class Parser {
             throw new SourceError(source.first(), "JGL109", "The source of a for each loop must be a list.");
         }
         endLine();
+        open();
         var item = new Property(name, list.element());
         var inner = new HashMap<>(scope);
         inner.put(name.text(), item);
@@ -394,9 +411,7 @@ final class Parser {
         requireType(value.first(), value, output.element(), "Expected " + output.element().spelling()
                 + " for list '" + target.text() + "'.");
         endLine();
-        Token end = current();
-        expect("end");
-        return new Loop(item, source, statements, value, target, destination, end);
+        return new Loop(item, source, statements, value, target, destination, target, close());
     }
 
     private Block block(Map<String, Property> scope, int depth, Set<String> arrays) {
@@ -407,12 +422,14 @@ final class Parser {
             Expression condition = expression(scope);
             requireType(start, condition, Scalar.BOOLEAN, "An if condition must be Boolean.");
             endLine();
+            open();
             Block yes = block(new HashMap<>(scope), depth + 1, new HashSet<>(arrays));
+            close();
             expect("else");
             endLine();
+            open();
             Block no = block(new HashMap<>(scope), depth + 1, new HashSet<>(arrays));
-            expect("end");
-            endLine();
+            close();
             result = new Branch(condition, yes, no);
         } else if (take("match")) {
             result = match(scope, depth, arrays);
@@ -431,6 +448,7 @@ final class Parser {
         if (!function.fallible()) throw new SourceError(name, "JGL115", "Expected a call with declared failures.");
         var call = call(name, function, scope);
         endLine();
+        open();
         var remaining = new LinkedHashSet<String>();
         remaining.add("success");
         remaining.addAll(((JavaBinding) function.value()).failures().values());
@@ -449,14 +467,15 @@ final class Parser {
                 inner.put(binding.text(), payload);
             }
             endLine();
+            open();
             arms.put(variant.text(), block(inner, depth + 1, new HashSet<>(arrays)));
+            close();
         }
         if (!remaining.isEmpty()) {
             throw new SourceError(name, "JGL115", "Missing match cases for '" + name.text() + "': "
                     + String.join(", ", remaining) + ".");
         }
-        expect("end");
-        endLine();
+        close();
         return new Match(call, java.util.Collections.unmodifiableMap(arms), payload);
     }
 
@@ -719,6 +738,21 @@ final class Parser {
         if (!take(text)) {
             throw syntax("Expected '" + text + "'.");
         }
+    }
+
+    private void open() {
+        if (!at(Kind.INDENT)) throw syntax("Expected an indented block.");
+        position++;
+    }
+
+    /** Returns the DEDENT that closes the block, which is placed at the next token. */
+    private Token close() {
+        Token boundary = current();
+        if (!at(Kind.DEDENT)) throw syntax("Expected the end of this block.");
+        position++;
+        // No line starts with a name, so this is the old block terminator.
+        if (current().text().equals("end")) throw syntax("Remove 'end'. Indentation already closes this block.");
+        return boundary;
     }
 
     private void endLine() {

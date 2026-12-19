@@ -1,6 +1,9 @@
 (* Jingle grammar. Commas mean sequence. Brackets mark an optional part.
-   Braces mean zero or more repetitions. The lexer skips horizontal spaces,
-   comments and blank lines. EOF may replace the last line break. *)
+   Braces mean zero or more repetitions. Indentation alone marks a block: its
+   body sits exactly four spaces deeper than its header, between indent and dedent.
+   Top-level declarations start in the first column. Spaces and tabs between tokens,
+   comments and blank lines are skipped, and never open or close a block.
+   EOF may replace the last line break and closes every open block. *)
 
 (* A single file passed to check. It can also be a resourceFile. At least one endpoint
    is required. Only resource projects can run. *)
@@ -9,15 +12,15 @@ file        = { shared | function | javaImport | endpoint } ;
    literals, including nested ones, carry their own type annotation. *)
 shared      = "let", name, "as", type, "be", initializer, line ;
 initializer = elements | expression ;
-function    = "function", name, "returns", type, line,
+function    = "function", name, "returns", type, line, indent,
               { "accepts", name, "as", type, line },
-              { local }, "return", expression, line, "end", line ;
-javaImport  = "import", "java", string, "as", name, line,
+              { local }, "return", expression, line, dedent ;
+javaImport  = "import", "java", string, "as", name, line, indent,
               { "accepts", name, "as", type, line }, "returns", type, line,
-              { "fails", "with", name, "on", string, line }, "end", line ;
-endpoint    = "endpoint", method, string, line,
+              { "fails", "with", name, "on", string, line }, dedent ;
+endpoint    = "endpoint", method, string, line, indent,
               "allow", "public", line,
-              { input }, block, "end", line ;
+              { input }, block, dedent ;
 method      = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" ;
 input       = "accepts", name, "as", type, "from", ("path" | "query" | "body"), line ;
 type        = scalar | listType | objectType ;
@@ -28,12 +31,13 @@ scalar      = "Text" | "Integer" | "Boolean" ;
 
 block       = { local }, (branch | match | response) ;
 local       = shared | loop ;
-loop        = "for", "each", name, "in", expression, line,
-              { local }, "add", expression, "to", name, line, "end", line ;
-branch      = "if", expression, line, block, "else", line, block, "end", line ;
+loop        = "for", "each", name, "in", expression, line, indent,
+              { local }, "add", expression, "to", name, line, dedent ;
+branch      = "if", expression, line, indent, block, dedent,
+              "else", line, indent, block, dedent ;
 (* Exactly one success arm and one arm per declared failure, in any order. *)
-match       = "match", call, line, arm, { arm }, "end", line ;
-arm         = "on", ("success", name | name), line, block ;
+match       = "match", call, line, indent, arm, { arm }, dedent ;
+arm         = "on", ("success", name | name), line, indent, block, dedent ;
 response    = "return", object, "with", ("200" | "201" | "204" | "400" | "404" | "409"), line ;
 object      = "{", [ field, { ",", field } ], "}" ;
 array       = elements, "as", listType ;
@@ -52,6 +56,9 @@ letter      = ? ASCII A to Z or a to z ? ;
 digit       = ? ASCII 0 to 9 ? ;
 string      = ? double-quoted JSON string with valid Unicode scalar values ? ;
 line        = ? LF, CRLF or CR ? ;
+(* Leading whitespace is spaces only. A line at any other depth is an error. *)
+indent      = ? the next statement starts four spaces deeper than the block's header ? ;
+dedent      = ? the next statement starts at the header's depth or less, or EOF ? ;
 
 (* The decoded endpoint string is a separate path template. *)
 template    = "/", [ segment, { "/", segment } ] ;
@@ -60,10 +67,10 @@ literalChar = letter | digit | "-" | "_" ;
 
 (* A resource project has a separate scope per resource. Helper files contain
    only shared, function and Java import declarations. Type files define one response shape. *)
-resourceFile = [ "web" ], "resource", name, line, { shared | function | javaImport | resourceGet },
-               "end", line ;
-resourceGet  = "endpoint", method, string, [ "returns", name ], line,
-               "allow", "public", line, { input }, block, "end", line ;
-typeFile     = "type", name, line, typeField, { typeField }, "end", line ;
+resourceFile = [ "web" ], "resource", name, line, indent,
+               { shared | function | javaImport | resourceGet }, dedent ;
+resourceGet  = "endpoint", method, string, [ "returns", name ], line, indent,
+               "allow", "public", line, { input }, block, dedent ;
+typeFile     = "type", name, line, indent, typeField, { typeField }, dedent ;
 typeField    = "has", name, "as", type, line ;
 helperFile   = { shared | function | javaImport } ;

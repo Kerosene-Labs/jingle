@@ -2,5 +2,3 @@ resource Health
     endpoint GET "/"
         allow public
         return {"ready": true} with 200
-    end
-end

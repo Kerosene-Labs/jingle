@@ -2,13 +2,11 @@ web resource Name
     import java "example.Names.uppercase" as uppercase
         accepts names as List of Text
         returns List of Text
-    end
 
     import java "example.Names.lookup" as lookup
         accepts name as Text
         returns Text
         fails with Timeout on "java.util.concurrent.TimeoutException"
-    end
 
     endpoint GET "/{name}"
         allow public
@@ -19,6 +17,3 @@ web resource Name
                 return {"names": uppercase(names)} with 200
             on Timeout
                 return {"error": "Lookup timed out"} with 400
-        end
-    end
-end

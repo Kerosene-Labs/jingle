@@ -6,5 +6,3 @@ endpoint GET "/"
         return {"value": label} with 200
     else
         return {"value": lable} with 200
-    end
-end

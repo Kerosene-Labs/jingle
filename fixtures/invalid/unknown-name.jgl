@@ -2,4 +2,3 @@ endpoint GET "/hello/{name}"
     allow public
     accepts name as Text from path
     return {"hello": nmae} with 200
-end

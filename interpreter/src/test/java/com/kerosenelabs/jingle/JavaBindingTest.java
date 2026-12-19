@@ -13,7 +13,7 @@ class JavaBindingTest {
     /** The declarations inside the resource, so that tests can add to them or split them across files. */
     private static String example() throws IOException {
         String resource = Files.readString(Path.of("../docs/examples/numbers/resources/numbers/number.jgl"));
-        return resource.substring(resource.indexOf('\n') + 1, resource.lastIndexOf("end"))
+        return resource.substring(resource.indexOf('\n') + 1).indent(-4)
                 .replace("\"/{raw}\"", "\"/numbers/{raw}\"");
     }
 
@@ -33,6 +33,11 @@ class JavaBindingTest {
         var model = SemanticModel.of(program);
         assertEquals(2, model.symbols().stream().filter(s -> s.effects().contains(SemanticModel.Effect.JAVA)).count());
         assertEquals("success", model.calls().getLast().guards().getFirst().variant());
+        var imported = model.symbols().getFirst();
+        assertEquals("maximum", imported.name());
+        assertEquals(new SemanticModel.Position(3, "    returns Integer".length()), imported.extent().end());
+        var payload = model.symbols().stream().filter(s -> s.kind() == SemanticModel.Kind.PAYLOAD).findFirst().orElseThrow();
+        assertEquals(new SemanticModel.Position(17, 8), payload.visibility().end());
     }
 
     @Test
@@ -44,7 +49,7 @@ class JavaBindingTest {
         rejected(source.replace("on InvalidInteger", "on success duplicate"), "JGL115");
         rejected(source.replace("on InvalidInteger", "on Unexpected"), "JGL115");
         rejected(source.substring(0, source.indexOf("match parseInteger(raw)"))
-                + "let n as Integer be parseInteger(raw)\nreturn {} with 200\nend", "JGL115");
+                + "let n as Integer be parseInteger(raw)\n    return {} with 200", "JGL115");
         rejected(source.replace("maximum(number, 0)", "maximum(parseInteger(raw), 0)"), "JGL115");
         rejected(source.replace("\"Invalid integer\"", "number"), "JGL108");
         rejected(source.replace("match parseInteger(raw)", "match maximum(1, 2)"), "JGL115");
@@ -58,11 +63,11 @@ class JavaBindingTest {
         assertEquals(13L, Program.parseFiles(Map.of("a.jgl", route, "z.jgl", library))
                 .get("/api/numbers/13").body().get("value"));
         var checker = new ResourceChecker();
-        checker.type("types/value.jgl", "type Value\nhas value as Integer\nend");
+        checker.type("types/value.jgl", "type Value\n    has value as Integer");
         var scope = checker.newScope();
         scope.helper("lib/number.jgl", library);
-        scope.definition("report.jgl", "resource Report\n" + route.replace("{raw}\"", "{raw}\" returns Value")
-                .replace("with 400", "with 200") + "end");
+        scope.definition("report.jgl", "resource Report\n" + route.indent(4).replace("{raw}\"", "{raw}\" returns Value")
+                .replace("with 400", "with 200"));
         var error = assertThrows(SourceError.class, checker::check);
         assertEquals("JGL204", error.diagnostic().code());
         assertEquals(2, error.failures().size());
@@ -88,7 +93,6 @@ class JavaBindingTest {
         rejected(source + """
                 function indirect returns Integer
                     return maximum(1, 2)
-                end
                 let shared as Integer be indirect()
                 """, "JGL114");
         rejected(source + "let maximum as Text be \"collision\"\n", "JGL110");
@@ -100,19 +104,15 @@ class JavaBindingTest {
                 import java "java.lang.Boolean.toString" as format
                     accepts value as Boolean
                     returns Text
-                end
                 function show returns Text
                     accepts flag as Boolean
                     return format(flag)
-                end
                 endpoint GET "/"
                     allow public
                     let results as List of Text be []
                     for each flag in [true, false] as List of Boolean
                         add show(flag) to results
-                    end
                     return {"results": results} with 200
-                end
                 """);
         assertEquals(java.util.List.of("true", "false"), program.get("/api").body().get("results"));
     }

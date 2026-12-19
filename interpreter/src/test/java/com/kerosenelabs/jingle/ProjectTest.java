@@ -15,8 +15,7 @@ class ProjectTest {
             endpoint GET "/{who}"
                 allow public
                 accepts who as Text from path
-                return {"value": decorate(who, suffix)} with 200
-            end""";
+                return {"value": decorate(who, suffix)} with 200""";
 
     @Test
     void resolvesLaterDefinitionsAcrossFilesAndIsolatesCalls() {
@@ -28,16 +27,13 @@ class ProjectTest {
                             accepts first as Text
                             accepts second as Text
                             return welcome(first) + second
-                        end
                         """,
                 "d.jgl", """
                         function welcome returns Text
                             accepts who as Text
                             return prefix + who
-                        end
                         function ending returns Text
                             return "!"
-                        end
                         let prefix as Text be "Hi "
                         """));
         IntStream.range(0, 200).parallel().forEach(i ->
@@ -51,7 +47,6 @@ class ProjectTest {
                     accepts who as Text
                     accepts suffix as Text
                     return who + suffix
-                end
                 let suffix as Text be "!"
                 """);
         assertEquals("Ada!", program.get("/api/Ada").body().get("value"));
@@ -60,7 +55,7 @@ class ProjectTest {
     @Test
     void namesBothConflictingPathsRegardlessOfInsertionOrder() {
         var files = new LinkedHashMap<String, String>();
-        files.put("z.jgl", "endpoint GET \"/known\"\nallow public\nreturn {} with 200\nend");
+        files.put("z.jgl", "endpoint GET \"/known\"\n    allow public\n    return {} with 200");
         files.put("a.jgl", ROUTE.replace("decorate(who, suffix)", "who"));
         for (var order : java.util.List.of(files, files.reversed())) {
             var error = assertThrows(SourceError.class, () -> Program.parseFiles(order));
@@ -73,12 +68,12 @@ class ProjectTest {
     @Test
     void distinguishesDuplicateAndCircularDeclarations() {
         var duplicate = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "b.jgl", "function name returns Text\nreturn \"b\"\nend", "a.jgl", "let name as Text be \"a\"")));
+                "b.jgl", "function name returns Text\n    return \"b\"", "a.jgl", "let name as Text be \"a\"")));
         assertEquals("b.jgl", duplicate.file());
         assertEquals("JGL110", duplicate.diagnostic().code());
         assertTrue(duplicate.getMessage().contains("a.jgl:1:5"));
         var cycle = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "a.jgl", "let value as Text be loop()", "b.jgl", "function loop returns Text\nreturn value\nend")));
+                "a.jgl", "let value as Text be loop()", "b.jgl", "function loop returns Text\n    return value")));
         assertEquals("b.jgl", cycle.file());
         assertEquals("JGL111", cycle.diagnostic().code());
         assertEquals(2, cycle.diagnostic().line());
@@ -87,11 +82,11 @@ class ProjectTest {
     @Test
     void reportsTheOriginalFileAndLineOfACalledHelper() {
         var error = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
-                "a.jgl", "let s as Text be label()", "z.jgl", "# helper\r\nfunction label returns Text\r\nreturn missing\r\nend")));
+                "a.jgl", "let s as Text be label()", "z.jgl", "# helper\r\nfunction label returns Text\r\n    return missing")));
         assertEquals("z.jgl", error.file());
         assertEquals("JGL108", error.diagnostic().code());
         assertEquals(3, error.diagnostic().line());
-        assertEquals(8, error.diagnostic().column());
+        assertEquals(12, error.diagnostic().column());
     }
 
     @ParameterizedTest
@@ -99,7 +94,7 @@ class ProjectTest {
     void rejectsWrongArgumentTypesOrArity(String expression) {
         var problem = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
                 "route.jgl", ROUTE.replace("decorate(who, suffix)", expression),
-                "fn.jgl", "function join returns Text\naccepts count as Integer\nreturn \"ok\"\nend")));
+                "fn.jgl", "function join returns Text\n    accepts count as Integer\n    return \"ok\"")));
         assertEquals("route.jgl", problem.file());
         assertEquals(switch (expression) {
             case "join()", "join(1, 2)" -> "JGL113";
@@ -113,7 +108,7 @@ class ProjectTest {
         for (String body : new String[]{"who", "false", "unused()"}) {
             var error = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
                     "route.jgl", ROUTE.replace("decorate(who, suffix)", "who"),
-                    "helper.jgl", "function unused returns Text\nreturn " + body + "\nend")));
+                    "helper.jgl", "function unused returns Text\n    return " + body)));
             assertEquals("helper.jgl", error.file());
         }
     }
@@ -124,7 +119,6 @@ class ProjectTest {
                 function twice returns Text
                     accepts value as Text
                     return value + value
-                end
                 let s0 as Text be "x"
                 let equal as Boolean be "A" is "A"
                 let different as Boolean be "A" is "B"
@@ -132,7 +126,6 @@ class ProjectTest {
                 endpoint GET "/"
                     allow public
                     return {"a": equal, "b": different, "c": positive, "text": s0} with 200
-                end
                 """;
         var program = Program.parse(source);
         assertEquals(Map.of("a", true, "b", false, "c", true, "text", "x"), program.get("/api").body());
@@ -147,11 +140,11 @@ class ProjectTest {
 
     @Test
     void preventsRunawayExpansionOfAcyclicCalls() {
-        var source = new StringBuilder("function f0 returns Text\nreturn \"\"\nend\n");
+        var source = new StringBuilder("function f0 returns Text\n    return \"\"\n");
         for (int i = 1; i <= 14; i++) {
             String previous = "f" + (i - 1) + "()";
-            source.append("function f").append(i).append(" returns Text\nreturn ")
-                    .append(previous).append(" + ").append(previous).append("\nend\n");
+            source.append("function f").append(i).append(" returns Text\n    return ")
+                    .append(previous).append(" + ").append(previous).append("\n");
         }
         var program = Program.parse(source + ROUTE.replace("decorate(who, suffix)", "f14()"));
         assertEquals(new Program.Response(500, Map.of("code", "call_limit")), program.get("/api/x"));
@@ -166,17 +159,16 @@ class ProjectTest {
                         endpoint GET "/"
                             allow public
                             return {"ready": true} with 200
-                        end
-                    end
                     """);
             var program = checker.check();
             assertEquals(!prefix.isEmpty(), Inspection.of(program).resource("Item").web());
             assertEquals(!prefix.isEmpty(), Inspection.of(program).routes().getFirst().web());
             assertEquals(200, program.get("/api/items").status());
         }
-        for (String invalid : new String[]{"web web resource Item", "public resource Item", "web endpoint GET \"/\""}) {
+        for (String invalid : new String[]{"web web resource Item\n    allow public", "public resource Item",
+                "web endpoint GET \"/\"\n    allow public"}) {
             assertEquals("JGL001", assertThrows(SourceError.class, () -> new ResourceChecker().newScope()
-                    .definition("resources/items/item.jgl", invalid + "\nend")).diagnostic().code());
+                    .definition("resources/items/item.jgl", invalid)).diagnostic().code());
         }
         assertThrows(SourceError.class, () -> Program.parse("let web as Text be \"x\"\n" + ROUTE));
     }

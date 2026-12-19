@@ -2,6 +2,7 @@ package com.kerosenelabs.jingle;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
@@ -17,7 +18,6 @@ class ArrayTest {
                 endpoint GET "/"
                     allow public
                     return {"value": %s} with 200
-                end
                 """.formatted(expression);
     }
 
@@ -39,7 +39,7 @@ class ArrayTest {
     }
 
     private static String withLoop(String statements, String result) {
-        return endpoint(result).replace("allow public\n", "allow public\n" + statements + "\n");
+        return endpoint(result).replace("allow public\n", "allow public\n" + statements.indent(4));
     }
 
     @Test
@@ -63,11 +63,8 @@ class ArrayTest {
                         let flags as List of Boolean be []
                         for each n in row
                             add n is 2 to flags
-                        end
                         add flags to matches
-                    end
                     return matches
-                end
                 let empty as List of Integer be []
                 let data as List of List of Integer be [empty, [2, 1, 2] as List of Integer, empty]
                 let result as List of List of Boolean be compare(data)
@@ -85,12 +82,9 @@ class ArrayTest {
                     let before as List of Text be names
                     for each name in names
                         add name + "!" to names
-                    end
                     for each name in [] as List of Text
                         add name to names
-                    end
                     return {"names": names, "before": before, "seed": seed} with 200
-                end
                 """);
         for (int i = 0; i < 2; i++) {
             assertEquals(Map.of("names", List.of("a", "a!"), "before", List.of("a"), "seed", List.of("a")),
@@ -105,7 +99,6 @@ class ArrayTest {
                 for each n in [] as List of Integer
                     let flag as Boolean be n is 1
                     add flag to flags
-                end
                 """;
         for (String name : List.of("n", "flag")) {
             var escaped = assertThrows(SourceError.class, () -> Program.parse(withLoop(loop, name)));
@@ -133,14 +126,22 @@ class ArrayTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"for each n in 1\nadd n to xs\nend", "for each n in []\nadd n to xs\nend",
-            "for each n in [1] as List of Integer\nadd n to n\nend", "add 1 to xs",
-            "for each n in xs\nadd n to xs", "for each n in xs\nreturn n\nend",
-            "for each n in xs\nadd n to other\nend", "for each n in xs\nend",
-            "for each n in xs\nfor each n in xs\nadd n to xs\nend\nadd n to xs\nend"})
-    void rejectsInvalidLoopBlocks(String statements) {
+    @CsvSource(delimiter = '|', textBlock = """
+            for each n in 1\\n    add n to xs | JGL109
+            for each n in []\\n    add n to xs | JGL001
+            for each n in [1] as List of Integer\\n    add n to n | JGL108
+            add 1 to xs | JGL001
+            for each n in xs\\nadd n to xs | JGL003
+            for each n in xs\\n    return n | JGL001
+            for each n in xs\\n    add n to other | JGL109
+            for each n in xs\\n    let m as Integer be n | JGL001
+            for each n in xs\\n    for each n in xs\\n        add n to xs\\n    add n to xs | JGL110
+            """)
+    void rejectsInvalidLoopBlocks(String statements, String code) {
         String declarations = "let xs as List of Integer be []\nlet other as Integer be 1\n";
-        assertThrows(SourceError.class, () -> Program.parse(withLoop(declarations + statements, "xs")));
+        String source = withLoop(declarations + statements.replace("\\n", "\n"), "xs");
+        var error = assertThrows(SourceError.class, () -> Program.parse(source));
+        assertEquals(code, error.diagnostic().code(), error.getMessage());
     }
 
     @ParameterizedTest
@@ -154,19 +155,19 @@ class ArrayTest {
     @Test
     void enforcesListContractsOnResourceResponsesAndKeepsRequestInputsScalar() {
         var checker = new ResourceChecker();
-        checker.type("types/page.jgl", "type Page\nhas items as List of Integer\nend");
-        String resource = "resource Report\nendpoint GET \"/\" returns Page\nallow public\n"
-                + "return {\"items\": [1, 2] as List of Integer} with 200\nend\nend";
+        checker.type("types/page.jgl", "type Page\n    has items as List of Integer");
+        String resource = "resource Report\n    endpoint GET \"/\" returns Page\n        allow public\n"
+                + "        return {\"items\": [1, 2] as List of Integer} with 200";
         checker.newScope().definition("report.jgl", resource);
         assertEquals("List of Integer", Inspection.of(checker.check()).types().getFirst().fields().get("items"));
         var bad = new ResourceChecker();
-        bad.type("types/page.jgl", "type Page\nhas items as List of Text\nend");
+        bad.type("types/page.jgl", "type Page\n    has items as List of Text");
         bad.newScope().definition("report.jgl", resource);
         var error = assertThrows(SourceError.class, bad::check);
         assertEquals("List of Integer", error.field().actual());
         assertEquals("List of Text", error.field().expected());
         assertThrows(SourceError.class, () -> Program.parse(endpoint("q").replace("allow public",
-                "allow public\naccepts q as List of Text from query")));
+                "allow public\n    accepts q as List of Text from query")));
     }
 
     @Test
@@ -187,20 +188,18 @@ class ArrayTest {
                     let row as List of Boolean be []
                     for each y in xs
                         add x is y to row
-                    end
                     add row to rows
-                end
                 """;
         var limit = new Program.Response(500, Map.of("code", "collection_limit"));
         assertEquals(limit, Program.parse(values + withLoop(large, "rows")).get("/api"));
-        String repeatedRows = "let rows as List of List of Integer be []\nfor each x in xs\nadd xs to rows\nend";
+        String repeatedRows = "let rows as List of List of Integer be []\nfor each x in xs\n    add xs to rows";
         assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "rows")).get("/api"));
         assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "[] as List of List of Integer is rows")).get("/api"));
-        String shared = values + "function build returns List of List of Boolean\n" + large
-                + "return rows\nend\nlet big as List of List of Boolean be build()\n" + endpoint("big");
+        String shared = values + "function build returns List of List of Boolean\n" + large.indent(4)
+                + "    return rows\nlet big as List of List of Boolean be build()\n" + endpoint("big");
         assertEquals("JGL112", assertThrows(SourceError.class, () -> Program.parse(shared)).diagnostic().code());
         var repeated = Program.parse("let text as Text be \"" + "a".repeat(11_000) + "\"\n" + values
-                + withLoop("let rows as List of {\"label\": Text} be []\nfor each x in xs\nadd {\"label\": text} to rows\nend", "rows"));
+                + withLoop("let rows as List of {\"label\": Text} be []\nfor each x in xs\n    add {\"label\": text} to rows", "rows"));
         assertEquals("text_limit", repeated.get("/api").body().get("code"));
     }
 }

@@ -10,6 +10,7 @@ import java.util.StringJoiner;
 /**
  * Checked, source-bearing tree. Name tokens identify declarations across files and scopes.
  * A call points to its declaration, never a copy of the body. All lists are frozen at linking.
+ * A declaration ends at its last real token. Its boundary is the DEDENT closing its block, placed at the next token.
  */
 record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     sealed interface Type {
@@ -49,12 +50,13 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     /** The web console shows a scope marked web. Every scope keeps its API routes. */
     record Scope(Token resource, boolean web, Token end, List<Definition> definitions, List<Endpoint> endpoints) {}
     record Definition(Token name, List<Property> parameters, boolean function, Type type,
-                      List<Statement> statements, Expression value, Token end, boolean usesJava) {
+                      List<Statement> statements, Expression value, Token end, boolean usesJava, Token boundary) {
         boolean fallible() {
             return value instanceof JavaBinding binding && !binding.failures().isEmpty();
         }
     }
-    record Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType, Token end) {
+    record Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType, Token end,
+                    Token boundary) {
         String name() { return path.method() + " " + path.template(); }
     }
     record Binding(Token name, Type type, Source source) {}
@@ -63,7 +65,7 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     sealed interface Statement permits Local, Loop {}
     record Local(Property declaration, Expression expression) implements Statement {}
     record Loop(Property item, Expression source, List<Statement> statements, Expression body,
-                Token target, Property destination, Token last) implements Statement {}
+                Token target, Property destination, Token last, Token boundary) implements Statement {}
     sealed interface Result permits Branch, Match, Return {}
     record Match(Call call, Map<String, Block> arms, Property payload) implements Result {}
     record Branch(Expression condition, Block yes, Block no) implements Result {}

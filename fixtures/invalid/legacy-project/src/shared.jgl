@@ -1,11 +1,9 @@
 function greet returns Text
     accepts name as Text
     return prefix + name
-end
 
 function positive returns Boolean
     accepts count as Integer
     return count is greater than 0
-end
 
 let prefix as Text be "Hello, "

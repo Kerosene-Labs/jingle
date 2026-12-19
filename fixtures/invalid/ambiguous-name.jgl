@@ -3,4 +3,3 @@ endpoint GET "/"
     accepts name as Text from query
     accepts game as Text from query
     return {"value": fame} with 200
-end

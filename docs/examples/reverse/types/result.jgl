@@ -1,3 +1,2 @@
 type Result
     has value as Text
-end

@@ -7,7 +7,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,8 +27,6 @@ class ProgramTest {
                     return {"value": "Welcome " + who + suffix} with 200
                 else
                     return {"value": "Hi " + who, "formal": formal} with 200
-                end
-            end
             """;
 
     @Test
@@ -52,8 +53,7 @@ class ProgramTest {
                 endpoint GET "/"
                     allow public
                     accepts q as Text from query
-                    return {"q": q} with 200
-                end""");
+                    return {"q": q} with 200""");
         assertEquals("a b+c&d", echo.get("/api?q=a+b%2Bc%26d").body().get("q"));
         assertEquals("x=y?z", echo.get("/api?q=x=y?z").body().get("q"));
         assertEquals("", echo.get("/api?q=").body().get("q"));
@@ -76,11 +76,8 @@ class ProgramTest {
                             return {"id": id, "other": id is not 42} with 200
                         else
                             return {"message": "unknown"} with 404
-                        end
                     else
                         return {} with 400
-                    end
-                end
                 """);
         assertEquals(Map.of("id", 42L, "other", false), app.get("/api/42").body());
         assertEquals(404, app.get("/api/9223372036854775807").status());
@@ -96,8 +93,7 @@ class ProgramTest {
 
                 endpoint GET "/"
                     allow public # comment
-                    return {"greeting":"hi \\"猫\\" # \\n 👋","ok":true} with 200
-                end""");
+                    return {"greeting":"hi \\"猫\\" # \\n 👋","ok":true} with 200""");
         assertEquals("hi \"猫\" # \n 👋", app.get("/api").body().get("greeting"));
         assertEquals("/api", Inspection.of(app).routes().getFirst().path());
         assertEquals("/api/hello/{who}", Inspection.of(Program.parse(HELLO)).routes().getFirst().path());
@@ -130,7 +126,7 @@ class ProgramTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"missing-policy,JGL104,2,5", "unknown-name,JGL108,4,22", "ambiguous,JGL103,7,14",
+    @CsvSource({"missing-policy,JGL104,2,5", "unknown-name,JGL108,4,22", "ambiguous,JGL103,6,14",
             "reserved-name,JGL001,1,5"})
     void reportsTheOffendingToken(String fixture, String code, int line, int column) throws Exception {
         String input = Files.readString(Path.of("../fixtures/invalid/" + fixture + ".jgl"));
@@ -141,17 +137,31 @@ class ProgramTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "GET", "endpoint GET \"/\"", "endpoint GET \"unclosed",
-            "endpoint GET \"/bad\\q\"", "endpoint POST \"/\"",
-            "endpoint GET \"/\"\nallow public\nreturn {} with 200", "endpoint GET \"/{x}/{x}\""})
-    void rejectsIncompleteOrUnsupportedSource(String source) {
-        assertThrows(SourceError.class, () -> Program.parse(source));
+    @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+            ``                        | JGL001
+            GET                       | JGL001
+            endpoint GET "unclosed    | JGL002
+            endpoint GET "/bad\\q"    | JGL002
+            endpoint GET "/{x}/{x}"   | JGL102
+            """)
+    void rejectsIncompleteOrUnsupportedSource(String header, String code) {
+        String body = header.startsWith("endpoint") ? "\n    allow public\n    return {} with 200" : "";
+        var error = assertThrows(SourceError.class, () -> Program.parse(header + body));
+        assertEquals(code, error.diagnostic().code());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"endpoint GET \"/\"", "endpoint POST \"/\"",
+            "endpoint GET \"/\"\nallow public\nreturn {} with 200"})
+    void requiresAnIndentedEndpointBody(String source) {
+        var error = assertThrows(SourceError.class, () -> Program.parse(source));
+        assertEquals("JGL003", error.diagnostic().code());
     }
 
     @Test
     void reportsUtf16ColumnsAndSpansAfterNonBmpTextOnCrLfLines() {
         String prefix = "    return {\"👋\": ";
-        String source = "endpoint GET \"/\"\r\n    allow public\r\n" + prefix + "oops} with 200\r\nend";
+        String source = "endpoint GET \"/\"\r\n    allow public\r\n" + prefix + "oops} with 200";
         var problem = assertThrows(SourceError.class, () -> Program.parse(source)).diagnostic();
         assertEquals("JGL108", problem.code());
         assertEquals(3, problem.line());
@@ -169,10 +179,11 @@ class ProgramTest {
                         let s0 as Text be "x"
                 """);
         for (int i = 1; i <= 20; i++) {
-            source.append("let s").append(i).append(" as Text be s").append(i - 1).append(" + s").append(i - 1).append("\n");
+            source.append("        let s").append(i).append(" as Text be s").append(i - 1).append(" + s").append(i - 1).append("\n");
         }
         for (String fields : new String[]{"\"x\": s20 + s20", "\"x\": s19, \"y\": s19"}) {
-            var program = Program.parse(source + "return {" + fields + "} with 200\nelse\nreturn {} with 200\nend\nend");
+            var program = Program.parse(source + "        return {" + fields
+                    + "} with 200\n    else\n        return {} with 200");
             assertEquals(new Program.Response(500, Map.of("code", "text_limit")), program.get("/api?expand=true"));
             assertEquals(new Program.Response(200, Map.of()), program.get("/api?expand=false"));
         }
@@ -227,7 +238,6 @@ class ProgramTest {
                     accepts name as Text from path
                     accepts visits as Integer from query
                     return {"code": name} with 400
-                end
                 """);
         var returned = program.evaluate("/api/hello/private?visits=1");
         assertEquals("GET /hello/{name}", returned.endpoint());
@@ -243,5 +253,185 @@ class ProgramTest {
         assertNull(unprefixed.endpoint());
         assertEquals(404, unprefixed.response().status());
         assertEquals(new Program.Failure("not_found", null), unprefixed.failure());
+    }
+
+    @Test
+    void rejectsAnOldTerminatorWhereItAppears() {
+        var error = assertThrows(SourceError.class, () -> Program.parse("""
+                endpoint GET "/"
+                    allow public
+                    return {} with 200
+                end
+                """));
+        assertEquals("JGL001", error.diagnostic().code());
+        assertEquals(4, error.diagnostic().line());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            """
+            endpoint GET "/"
+                allow public
+                if true
+                    return {} with 200
+                else
+                    return {} with 400
+                end
+            end
+            """,
+            """
+            endpoint GET "/"
+                allow public
+                let xs as List of Integer be []
+                for each x in xs
+                    add x to xs
+                end
+                return {} with 200
+            end
+            """,
+            """
+            function same returns Text
+                accepts value as Text
+                return value
+            end
+
+            function other returns Text
+                return "x"
+            end
+            """,
+            """
+            import java "java.lang.Long.toString" as text
+                accepts value as Integer
+                returns Text
+            end
+            """,
+            """
+            resource Item
+                endpoint GET "/"
+                    allow public
+                    return {} with 200
+                end
+            end
+            """})
+    void reportsTheFirstOldTerminator(String source) {
+        int first = source.lines().map(String::strip).toList().indexOf("end") + 1;
+        var error = assertThrows(SourceError.class, () -> Program.parse(source));
+        assertEquals("JGL001", error.diagnostic().code());
+        assertEquals(first, error.diagnostic().line());
+        assertEquals("end", error.token());
+    }
+
+    @Test
+    void reportsAnOldTerminatorAfterAType() {
+        var error = assertThrows(SourceError.class, () ->
+                new ResourceChecker().type("types/value.jgl", "type Value\n    has value as Integer\nend\n"));
+        assertEquals("JGL001", error.diagnostic().code());
+        assertEquals(3, error.diagnostic().line());
+    }
+
+    @Test
+    void allowsEndAsAName() {
+        var app = Program.parse("""
+                endpoint GET "/{end}"
+                    allow public
+                    accepts end as Text from path
+                    return {"end": end} with 200
+                """);
+        assertEquals(Map.of("end", "x"), app.get("/api/x").body());
+    }
+
+    @Test
+    void rejectsTerminalStatementsMovedAcrossABlock() {
+        String source = """
+                function shout returns Text
+                    accepts value as Text
+                    let mark as Text be "!"
+                    return value + mark
+
+                import java "java.lang.Long.parseLong" as parse
+                    accepts value as Text
+                    returns Integer
+                    fails with Invalid on "java.lang.NumberFormatException"
+
+                endpoint GET "/{raw}"
+                    allow public
+                    accepts raw as Text from path
+                    let words as List of Text be []
+                    for each word in [raw] as List of Text
+                        let loud as Text be shout(word)
+                        add loud to words
+                    match parse(raw)
+                        on success number
+                            let small as Boolean be number is less than 10
+                            if small
+                                let one as Boolean be number is 1
+                                if one
+                                    let a as Text be "one"
+                                    return {"value": a, "words": words} with 200
+                                else
+                                    let b as Text be "few"
+                                    return {"value": b, "words": words} with 200
+                            else
+                                let c as Text be "many"
+                                return {"value": c, "words": words} with 200
+                        on Invalid
+                            let d as Text be "invalid"
+                            return {"error": d} with 400
+
+                endpoint GET "/"
+                    allow public
+                    return {} with 200
+                """;
+        assertEquals(Map.of("value", "one", "words", List.of("1!")), Program.parse(source).get("/api/1").body());
+        var lines = source.lines().toList();
+        int moved = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (!line.strip().startsWith("return ") && !line.strip().startsWith("add ")) continue;
+            for (String changed : new String[]{"    " + line, line.substring(4)}) {
+                var variant = new ArrayList<>(lines);
+                variant.set(i, changed);
+                String text = String.join("\n", variant);
+                assertThrows(SourceError.class, () -> Program.parse(text), text);
+                moved++;
+            }
+        }
+        assertEquals(14, moved);
+    }
+
+    @Test
+    void keepsLocalsVisibleUntilTheNextToken() {
+        String source = """
+                function first returns Text
+                    accepts value as Text
+                    let local as Text be value
+                    return local + "!"
+
+                function second returns Text
+                    return "x"
+
+                endpoint GET "/"
+                    allow public
+                    accepts q as Text from query
+                    let xs as List of Text be []
+                    for each x in [q] as List of Text
+                        add x to xs
+
+                    return {"xs": xs} with 200
+                """;
+        var symbols = SemanticModel.of(Program.parse(source)).symbols().stream()
+                .collect(Collectors.toMap(SemanticModel.Symbol::name, s -> s));
+        var second = new SemanticModel.Position(5, 0);
+        assertEquals(second, symbols.get("local").visibility().end());
+        assertEquals(second, symbols.get("value").visibility().end());
+        assertEquals(new SemanticModel.Position(3, "    return local + \"!\"".length()),
+                symbols.get("first").extent().end());
+        assertEquals(new SemanticModel.Position(15, 4), symbols.get("x").visibility().end());
+        assertEquals(new SemanticModel.Position(13, "        add x to xs".length()), symbols.get("x").extent().end());
+        var endOfFile = new SemanticModel.Position(16, 0);
+        assertEquals(endOfFile, symbols.get("xs").visibility().end());
+        assertEquals(endOfFile, symbols.get("q").visibility().end());
+        assertEquals(new SemanticModel.Position(15, "    return {\"xs\": xs} with 200".length()),
+                symbols.get("GET /").extent().end());
     }
 }

@@ -1,4 +1,3 @@
 function label returns Text
     accepts name as Text
     return "Report for " + name
-end

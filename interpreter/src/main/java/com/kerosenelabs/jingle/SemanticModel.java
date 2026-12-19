@@ -118,6 +118,10 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         return new Span(at(first).file(), at(first).start(), at(last).end());
     }
 
+    private static Span until(Token first, Token boundary) {
+        return new Span(at(first).file(), at(first).start(), at(boundary).start());
+    }
+
     private static final class Index {
         private final List<Symbol> symbols = new ArrayList<>();
         private final List<Reference> references = new ArrayList<>();
@@ -150,9 +154,9 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                         through(name, definition.end()), owner, null, effects));
                 for (var parameter : definition.parameters()) {
                     declare(parameter.name(), Kind.PARAMETER, parameter.type().spelling(), parameter.name(),
-                            at(name), through(parameter.name(), definition.end()));
+                            at(name), until(parameter.name(), definition.boundary()));
                 }
-                statements(at(name), definition.statements(), definition.end());
+                statements(at(name), definition.statements(), definition.boundary());
                 expression(at(name), definition.value());
             }
             for (var endpoint : scope.endpoints()) endpoint(endpoint, owner);
@@ -170,7 +174,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                 if (!effects.contains(effect)) effects.add(effect);
                 var inputAt = at(input.name());
                 symbols.add(new Symbol(input.name().text(), Kind.INPUT, input.type().spelling(), inputAt, inputAt,
-                        origin, through(input.name(), endpoint.end()), List.of(effect)));
+                        origin, until(input.name(), endpoint.boundary()), List.of(effect)));
                 if (input.source() == Source.PATH) {
                     var placeholder = endpoint.path().parameters().get(input.name().text());
                     references.add(new Reference(origin, at(placeholder), inputAt, Relation.PLACEHOLDER));
@@ -200,10 +204,10 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                         var target = at(loop.destination().name());
                         references.add(new Reference(owner, at(loop.target()), target, Relation.APPEND));
                         var item = loop.item();
-                        var visibility = new Span(owner.file(), at(loop.source().last()).end(), at(loop.last()).start());
+                        var visibility = new Span(owner.file(), at(loop.source().last()).end(), at(loop.boundary()).start());
                         declare(item.name(), Kind.ITERATOR, item.type().spelling(), loop.last(), target, visibility);
                         expression(at(item.name()), loop.source());
-                        statements(target, loop.statements(), loop.last());
+                        statements(target, loop.statements(), loop.boundary());
                         expression(target, loop.body());
                     }
                 }

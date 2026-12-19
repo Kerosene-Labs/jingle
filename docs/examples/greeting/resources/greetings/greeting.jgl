@@ -10,6 +10,3 @@ web resource Greeting
             return {"error": "Visits must be positive"} with 400
         else
             return {"message": greeting, "visits": visits} with 200
-        end
-    end
-end

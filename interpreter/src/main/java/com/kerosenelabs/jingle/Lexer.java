@@ -23,7 +23,7 @@ public final class Lexer {
             "import", "java", "fails", "on", "match", "success",
             "endpoint", "GET", "POST", "PUT", "PATCH", "DELETE", "allow", "public", "web",
             "accepts", "as", "from", "path", "query", "body", "let", "be", "if", "else", "is",
-            "for", "each", "in", "add", "to", "of", "not", "less", "greater", "than", "return", "with", "end");
+            "for", "each", "in", "add", "to", "of", "not", "less", "greater", "than", "return", "with");
 
     private Lexer() {}
 

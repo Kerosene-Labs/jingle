@@ -3,13 +3,11 @@ web resource Number
         accepts left as Integer
         accepts right as Integer
         returns Integer
-    end
 
     import java "java.lang.Long.parseLong" as parseInteger
         accepts value as Text
         returns Integer
         fails with InvalidInteger on "java.lang.NumberFormatException"
-    end
 
     endpoint GET "/{raw}"
         allow public
@@ -20,6 +18,3 @@ web resource Number
                 return {"value": positive} with 200
             on InvalidInteger
                 return {"error": "Invalid integer"} with 400
-        end
-    end
-end

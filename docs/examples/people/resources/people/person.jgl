@@ -5,9 +5,7 @@ web resource Person
         for each name in names
             let greeting as Text be "Hello, " + name
             add greeting to greetings
-        end
         return greetings
-    end
 
     endpoint GET "/"
         allow public
@@ -20,8 +18,4 @@ web resource Person
             let items as List of {"message": Text} be []
             for each message in messages
                 add {"message": message} to items
-            end
             return {"items": items} with 200
-        end
-    end
-end

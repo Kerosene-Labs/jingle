@@ -16,7 +16,6 @@ class WriteTest {
                 allow public
                 accepts quantity as Integer from body
                 return {"quantity": quantity} with 201
-            end
             """;
 
     @Test void dispatchesByMethodAndPath() throws Exception {
@@ -49,7 +48,7 @@ class WriteTest {
 
     @Test void bindsNestedCollectionsAndQueryAndChecksResourceSuccessTypes() {
         var checker = new ResourceChecker();
-        checker.type("Result.jgl", "type Result\n has saved as Boolean\nend\n");
+        checker.type("Result.jgl", "type Result\n    has saved as Boolean\n");
         String source = """
                 resource Item
                     endpoint POST "/" returns Result
@@ -57,8 +56,6 @@ class WriteTest {
                         accepts rows as List of {"name": Text} from body
                         accepts save as Boolean from query
                         return {"saved": save} with 201
-                    end
-                end
                 """;
         checker.newScope().definition("items/item.jgl", source);
         var app = checker.check();
@@ -67,7 +64,7 @@ class WriteTest {
         assertEquals(400, app.evaluate(new Program.Input(POST, "/api/items?save=true",
                 "{\"rows\":[{\"name\":42}]}", "application/json")).response().status());
         var broken = new ResourceChecker();
-        broken.type("Result.jgl", "type Result\n has saved as Text\nend\n");
+        broken.type("Result.jgl", "type Result\n    has saved as Text\n");
         broken.newScope().definition("items/item.jgl", source);
         assertEquals("JGL204", assertThrows(SourceError.class, broken::check).diagnostic().code());
     }

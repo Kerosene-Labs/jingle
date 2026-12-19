@@ -2,9 +2,7 @@ endpoint GET "/users/{id}"
     allow public
     accepts id as Integer from path
     return {"id": id} with 200
-end
 
 endpoint GET "/users/current"
     allow public
     return {"id": 1} with 200
-end
