@@ -42,7 +42,7 @@ final class Symbols {
         for (var declaration : declarations.values()) resolve(declaration.name(), Set.of());
     }
 
-    Scope link(Token resource, Token end, List<Parser> pending, Map<Route, Token> routes,
+    Scope link(Token resource, boolean web, Token end, List<Parser> pending, Map<Route, Token> routes,
                Map<String, Shape> shapes, List<SourceError> failures) {
         var endpoints = new ArrayList<Endpoint>();
         for (var parser : pending) {
@@ -57,7 +57,7 @@ final class Symbols {
                 failures.add(problem);
             }
         }
-        return new Scope(resource, end, List.copyOf(resolved.values()), List.copyOf(endpoints));
+        return new Scope(resource, web, end, List.copyOf(resolved.values()), List.copyOf(endpoints));
     }
 
     Set<String> visible(Set<String> locals) {

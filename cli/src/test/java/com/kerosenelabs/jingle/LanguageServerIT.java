@@ -196,6 +196,14 @@ class LanguageServerIT {
             send(in, 13, "textDocument/completion", Map.of("textDocument", target,
                     "position", Map.of("line", 4, "character", 34)));
             assertTrue(read(out).path("result").toString().contains("\"name\""));
+            send(in, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 4),
+                    "contentChanges", List.of(Map.of("text", "web "))));
+            assertEquals("JGL001", read(out).at("/params/diagnostics/0/code").asText());
+            send(in, "prefix", "textDocument/completion", Map.of("textDocument", target,
+                    "position", Map.of("line", 0, "character", 4)));
+            var afterPrefix = read(out).path("result");
+            assertEquals(1, afterPrefix.size(), afterPrefix.toString());
+            assertEquals("resource", afterPrefix.at("/0/label").asText());
             send(in, 14, "shutdown", null);
             assertTrue(read(out).path("result").isNull());
             send(in, null, "exit", null);

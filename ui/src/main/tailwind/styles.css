@@ -2,6 +2,45 @@
 @import "tailwindcss" source(none);
 @source "../java/com/kerosenelabs/jingle/ui/HtmlRenderer.java";
 
+@theme {
+  --font-sans: Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif;
+  --color-page: #ffffff;
+  --color-panel: #eef4f1;
+  --color-ink: #12241e;
+  --color-soft: #50645c;
+  --color-line: #c3d1cb;
+  --color-edge: #768c82;
+  --color-band: #0b4a3a;
+  --color-on-band: #f2faf6;
+  --color-mark: #e0a52e;
+  --color-brand: #0b5d48;
+  --color-on-brand: #ffffff;
+  --color-bad: #a62b3d;
+  --color-on-bad: #ffffff;
+  --color-bad-panel: #fbecee;
+}
+
+@layer base {
+  :root { color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-page: #0f1c18;
+      --color-panel: #182b25;
+      --color-ink: #eaf3ef;
+      --color-soft: #a3b8af;
+      --color-line: #2f463e;
+      --color-edge: #78928a;
+      --color-band: #0a3a2d;
+      --color-brand: #7fd1b3;
+      --color-on-brand: #0b1f18;
+      --color-bad: #ff9ba6;
+      --color-on-bad: #35060d;
+      --color-bad-panel: #3a1c22;
+    }
+  }
+  :focus-visible { outline: 3px solid var(--color-mark); outline-offset: 2px; }
+}
+
 /* htmx injects these rules itself by default, which the Content-Security-Policy forbids. */
 .htmx-indicator { visibility: hidden; }
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { visibility: visible; }

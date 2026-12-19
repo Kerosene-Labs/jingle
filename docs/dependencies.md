@@ -16,7 +16,7 @@ The [root build](../pom.xml) assembles nine modules. Only the CLI requires Arg a
 | Module | Responsibility | Direct Jingle dependencies |
 | --- | --- | --- |
 | [interpreter](../interpreter/) | Lexer, checking, execution and the typed [inspection result](../interpreter/src/main/java/com/kerosenelabs/jingle/Inspection.java) | None |
-| [ui](../ui/) | [WebUi](../ui/src/main/java/com/kerosenelabs/jingle/ui/WebUi.java) renders the [browser UI](ui.md) from a checked program and evaluates its forms. Bundles [htmx and compiled Tailwind CSS](ui.md#change-the-ui) | interpreter |
+| [ui](../ui/) | [WebUi](../ui/src/main/java/com/kerosenelabs/jingle/ui/WebUi.java) renders the [web console](ui.md) from a checked program and evaluates its forms. Bundles [htmx and compiled Tailwind CSS](ui.md#change-the-console) | interpreter |
 | [dependencies](../dependencies/) | Maven Resolver 2.0.26, manifest edits, locked restores and offline [project classpaths](reference.md#project-dependencies) | None |
 | [project](../project/) | [Sources](../project/src/main/java/com/kerosenelabs/jingle/project/Sources.java) discovers files, scaffolds resources and loads programs for execution or inspection | interpreter, dependencies |
 | [analysis](../analysis/) | [Static checks and impact](analysis.md), symbol navigation, rename validation and CLI/MCP reports | project, interpreter |

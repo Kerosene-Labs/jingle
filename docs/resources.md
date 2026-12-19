@@ -34,7 +34,7 @@ OK docs/examples/catalog
 {"status":200,"body":{"label":"Report for Ada"}}
 ```
 
-The [health definition](examples/catalog/resources/health/health.jgl) declares `returns Status`. Its [Status type](examples/catalog/types/status.jgl) lives at project scope. The [report definition](examples/catalog/resources/reports/report.jgl) uses a [private helper](examples/catalog/resources/reports/lib/labels.jgl) and exposes [Summary](examples/catalog/resources/reports/types/summary.jgl) to the project.
+The [health definition](examples/catalog/resources/health/health.jgl) declares `returns Status`. Its [Status type](examples/catalog/types/status.jgl) lives at project scope. Health is API only. The report resource starts with `web`, so it also appears in the [web console](ui.md#choose-what-people-see). The [report definition](examples/catalog/resources/reports/report.jgl) uses a [private helper](examples/catalog/resources/reports/lib/labels.jgl) and exposes [Summary](examples/catalog/resources/reports/types/summary.jgl) to the project.
 
 In a copy, replace `true` in the health response with `42`. Checking the directory reports JGL204 because the successful response must contain a Boolean. Restore `true` and check again. The [reference](reference.md#resource-projects) covers placement, naming and type checking.
 
@@ -66,7 +66,7 @@ The client starts a local process using [MCP standard I/O](https://modelcontextp
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `list_resources` | `{}` | Same inventory as `jingle inspect .` |
-| `inspect_resource` | `{"name":"Report"}` | Resource routes, storage flag and types owned by the resource |
+| `inspect_resource` | `{"name":"Report"}` | Resource routes, console visibility, storage flag and types owned by the resource |
 | `explain_route` | `{"path":"/api/reports/{name}"}` | Exact mounted path, access, inputs, declared response type and source location |
 | `check_project` | `{}` | Successful check with any warnings, or [source diagnostics](reference.md#diagnostics) |
 | `check_changes` | A `files` object with paths and full source text | [Check proposed files together](#try-a-field-change-without-writing-files) against saved siblings |

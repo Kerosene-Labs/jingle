@@ -47,7 +47,7 @@ Jingle [checks every success branch](docs/analysis.md#what-did-a-new-field-break
 
 Jingle fits health checks, computed reports and APIs whose results depend entirely on their inputs. Start with a [single file](docs/examples/greeting.jgl). As the service grows, group endpoints and private helpers into [resources](docs/resources.md) and share response types across the project.
 
-Every endpoint explicitly declares `allow public`. Programs support `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, typed JSON request bodies and JSON objects with [arrays, loops and nested objects](docs/reference.md#arrays-and-loops). Endpoints can return status `200`, `201`, `204`, `400`, `404` or `409`, while the runtime returns `405` with `Allow`, `413`, `415` and other standard error statuses. All API routes mount under `/api`, and `jingle run` serves a built-in [web UI](docs/ui.md) at `/web`. Jingle has no built-in authentication, storage or outbound client. [Trusted Java methods](docs/java.md) run with the host process’s permissions and may have side effects. See the [request rules](docs/reference.md#request-handling) for runtime errors and evaluation limits.
+Every endpoint explicitly declares `allow public`. Programs support `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, typed JSON request bodies and JSON objects with [arrays, loops and nested objects](docs/reference.md#arrays-and-loops). Endpoints can return status `200`, `201`, `204`, `400`, `404` or `409`, while the runtime returns `405` with `Allow`, `413`, `415` and other standard error statuses. All API routes mount under `/api`, and `jingle run` serves a built-in [web console](docs/ui.md) for your app's users at `/web`. Jingle has no built-in authentication, storage or outbound client. [Trusted Java methods](docs/java.md) run with the host process’s permissions and may have side effects. See the [request rules](docs/reference.md#request-handling) for runtime errors and evaluation limits.
 
 ## Try it locally
 
@@ -65,7 +65,7 @@ Use a full **JDK 21** with `keytool`. Follow the [one-time setup for Arg and Kin
 
 `eval` runs one request in memory without opening a port. Edit the [label function](docs/examples/catalog/resources/reports/lib/labels.jgl) and repeat the request. The interpreter reads your changes on the next invocation without a rebuild.
 
-To serve the same program over HTTPS, run `./jingle run docs/examples/catalog --port 0`. The [development server](docs/getting-started.md#serve-the-program-locally) prints its loopback URL, temporary certificate path and [web UI](docs/ui.md) URL (`/web`). Keep it on loopback with sample data. After edits, press Ctrl+C and start it again.
+To serve the same program over HTTPS, run `./jingle run docs/examples/catalog --port 0`. The [development server](docs/getting-started.md#serve-the-program-locally) prints its loopback URL, temporary certificate path and [web console](docs/ui.md) URL (`/web`). Keep it on loopback with sample data. After edits, press Ctrl+C and start it again.
 
 ## Tooling
 
@@ -113,6 +113,6 @@ The endpoint decides which integers to accept. Jingle rejects `two` before the c
 ## Learn more
 
 - [Getting started](docs/getting-started.md) covers your first request, multi-file programs and HTTPS.
-- The [built-in web UI](docs/ui.md) covers the `/web` HTMX + Tailwind explorer served by `jingle run`.
+- The [web console](docs/ui.md) gives the people using your app a section for each `web resource` and an action for each of its endpoints.
 - The [language reference](docs/reference.md) and [grammar](spec/v0.ebnf) define syntax, types, evaluation and diagnostics.
 - The [contribution guide](docs/contributing.md), [feature backlog](docs/features.md) and [implementation board](docs/implementation.md) cover development and proposed language features.

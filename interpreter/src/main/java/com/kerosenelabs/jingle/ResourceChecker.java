@@ -37,6 +37,7 @@ public final class ResourceChecker {
         private final Symbols symbols = new Symbols();
         private final List<Parser> pending = new ArrayList<>();
         private Token resource;
+        private boolean web;
         private Token end;
 
         private Scope() {}
@@ -48,6 +49,7 @@ public final class ResourceChecker {
         public void definition(String file, String source) {
             var parser = new Parser(file, source, symbols, libraries);
             resource = parser.resource(pending);
+            web = parser.web();
             end = parser.previousLineEnd();
             String expected = ResourceNames.stem(resource.text()) + ".jgl";
             if (!file.endsWith("/" + expected) && !file.equals(expected)) {
@@ -69,7 +71,7 @@ public final class ResourceChecker {
         var routes = new LinkedHashMap<Route, Token>();
         var failures = new ArrayList<SourceError>();
         var linked = scopes.stream()
-                .map(s -> s.symbols.link(s.resource, s.end, s.pending, routes, shapes, failures)).toList();
+                .map(s -> s.symbols.link(s.resource, s.web, s.end, s.pending, routes, shapes, failures)).toList();
         // Keep navigation usable while changing a response. No executable Program escapes a failed check.
         boolean fullyLinked = !failures.isEmpty() && failures.stream().allMatch(error -> error.field() != null);
         SourceError.reject(failures, fullyLinked ? SemanticModel.linked(linked, shapes.values()) : null);

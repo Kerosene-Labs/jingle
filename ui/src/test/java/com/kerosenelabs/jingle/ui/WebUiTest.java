@@ -14,10 +14,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WebUiTest {
     private static final String FORM = "application/x-www-form-urlencoded";
-    private static final String XSS = "<script>alert(1)</script>";
-    private final WebUi writes = new WebUi(example("writes.jgl"));
-    private final WebUi greeting = new WebUi(example("greeting.jgl"));
-    private final WebUi shop = new WebUi(shop());
+    private final WebUi writes = new WebUi(example("writes.jgl"), "writes");
+    private final WebUi greeting = new WebUi(example("greeting.jgl"), "greeting");
+    private final WebUi arrays = new WebUi(example("arrays.jgl"), "arrays");
+    private final WebUi shop = new WebUi(shop(), "corner_shop");
 
     @Test
     void claimsOnlyTheRootAndWebPaths() {
@@ -42,113 +42,147 @@ class WebUiTest {
     }
 
     @Test
-    void pagesListRoutesTypesAndResources() {
+    void startPageNamesTheAppAndEveryAction() {
         for (String target : new String[]{"/web", "/web/", "/web?tab=1"}) {
             var page = get(shop, target);
             assertEquals(200, page.status());
-            assertTrue(page.body().contains("/api/items/{title}"), page.body());
-            assertTrue(page.body().contains("href=\"/web/resources/Item\""), page.body());
-            assertTrue(page.body().contains("href=\"/web/types/ItemView\""), page.body());
+            assertTrue(page.body().contains("<title>Corner shop</title>"), page.body());
+            for (String action : new String[]{"/web/items/view-items\"", "/web/items/find-item\"", "/web/items/add-item\"",
+                    "/web/items/delete-item\"", "/web/items/cancel\"", "/web/reports/find-report\""}) {
+                assertTrue(page.body().contains("href=\"" + action), action);
+            }
         }
-        assertTrue(get(shop, "/web/resources/Item").body().contains("/api/items/{title}"));
-        assertTrue(get(shop, "/web/types/ItemView").body().contains("Returned By"));
-        String route = get(shop, "/web/routes/0").body();
-        assertTrue(route.contains("hx-post=\"/web/routes/0/run\""), route);
-        assertTrue(route.contains("name=\"path.title\""), route);
+        // One section needs no start page.
+        assertEquals("/web/items", get(writes, "/web").headers().get("Location"));
     }
 
     @Test
-    void unknownPagesAre404AndWrongMethodsNameTheAllowedOne() {
-        for (String target : new String[]{"/web/nope", "/web/routes/99", "/web/routes/-1", "/web/routes/99999999999",
-                "/web/resources/Nope", "/web/types/Nope", "/web/_assets/nope.js", "/web/routes/0/run/more"}) {
+    void onlyWebResourcesAppearAndOthersKeepTheirApi() {
+        assertFalse(get(shop, "/web").body().toLowerCase().contains("health"));
+        assertEquals(404, get(shop, "/web/health").status());
+        assertEquals(200, shop().evaluate("/api/health").response().status());
+    }
+
+    @Test
+    void peopleNeverSeeHttpDetails() {
+        for (var page : pages()) {
+            String text = page.body().replaceAll("<[^>]*>", " ");
+            assertFalse(Pattern.compile("/api|HTTP|JSON|\\b(GET|POST|PUT|PATCH|DELETE|INTEGER|TEXT|BOOLEAN)\\b|missing_input|invalid_input")
+                    .matcher(text).find(), text);
+        }
+    }
+
+    @Test
+    void sectionsOpenOnContentThatNeedsNoInput() {
+        for (String target : new String[]{"/web/items", "/web/items/view-items"}) {
+            String page = get(shop, target).body();
+            assertTrue(page.contains(">Unit price</th>") && page.contains(">Yes</td>") && page.contains(">No</td>"), page);
+            assertFalse(page.contains("<form"), page);
+        }
+        assertTrue(get(shop, "/web/reports").body().contains("<form"));
+    }
+
+    @Test
+    void unknownPagesAre404AndWrongMethodsNameTheAllowedOnes() {
+        for (String target : new String[]{"/web/nope", "/web/items/nope", "/web/items/", "/web/items/add-item/more",
+                "/web/%3Cscript%3E", "/web/_assets/nope.js"}) {
             assertEquals(404, get(shop, target).status(), target);
         }
-        assertEquals(400, get(shop, "/web/types/%zz").status());
-        var post = shop.handle("POST", "/web", null, null, false);
-        assertEquals(405, post.status());
-        assertEquals("GET", post.headers().get("Allow"));
-        var run = get(shop, "/web/routes/0/run");
-        assertEquals(405, run.status());
-        assertEquals("POST", run.headers().get("Allow"));
+        for (String target : new String[]{"/web", "/web/items", "/web/items/view-items"}) {
+            var post = shop.handle("POST", target, "", FORM, false);
+            assertEquals(405, post.status());
+            assertEquals("GET", post.headers().get("Allow"));
+        }
+        var put = shop.handle("PUT", "/web/items/add-item", "", FORM, false);
+        assertEquals(405, put.status());
+        assertEquals("GET, POST", put.headers().get("Allow"));
     }
 
     @Test
-    void writesSendTypedBodyFieldsAndShowTheApiStatus() {
-        var created = run(writes, 0, "body.title=Caf%C3%A9+table&body.quantity=3");
-        assertEquals(201, created.status(), created.body());
-        assertTrue(created.body().contains("HTTP 201") && created.body().contains("Café table"), created.body());
+    void writesSayWhatHappened() {
+        var added = run(writes, "items/add-item", "in.title=Caf%C3%A9+table&in.quantity=3");
+        assertEquals(201, added.status(), added.body());
+        assertTrue(added.body().contains("Item added") && added.body().contains("Café table"), added.body());
+        assertFalse(added.body().contains("value=\"3\""), "The form is ready for the next item");
 
-        assertEquals(200, run(writes, 1, "path.id=7&body.title=Desk&body.active=false").status());
-        assertEquals(200, run(writes, 2, "path.id=7&body.active=true").status());
+        // PUT and PATCH on the same item need different names.
+        var replaced = run(writes, "items/replace-item", "in.id=7&in.title=Desk&in.active=false");
+        assertTrue(replaced.body().contains("Item replaced") && replaced.body().contains("value=\"Desk\""), replaced.body());
+        assertTrue(run(writes, "items/update-item", "in.id=7&in.active=true").body().contains("Item updated"));
 
-        // A 204 cannot carry the HTML report, so the page is a 200 that displays the API status.
-        var deleted = run(writes, 3, "path.id=7");
+        // A 204 cannot carry the page that reports it.
+        var deleted = run(writes, "items/delete-item", "in.id=7");
         assertEquals(200, deleted.status());
-        assertTrue(deleted.body().contains("HTTP 204"), deleted.body());
+        assertTrue(deleted.body().contains("Item deleted"), deleted.body());
+        assertTrue(deleted.body().contains("hx-confirm=\"Delete this item?\""), deleted.body());
     }
 
     @Test
-    void formsUseAControlForEachScalarType() {
-        String put = get(writes, "/web/routes/1").body();
-        assertTrue(put.contains("name=\"path.id\" type=\"number\""), put);
-        assertTrue(put.contains("name=\"body.title\" type=\"text\""), put);
-        assertTrue(Pattern.compile("<select id=\"[^\"]*\" name=\"body.active\"").matcher(put).find(), put);
-        assertTrue(put.contains(">Integer<") && !put.contains("INTEGER"), put);
+    void invalidInputIsExplainedBesideTheFieldAndKept() {
+        var wrong = run(writes, "items/add-item", "in.title=Desk+%26+chair&in.quantity=three");
+        assertEquals(400, wrong.status());
+        assertTrue(wrong.body().contains("value=\"Desk &amp; chair\"") && wrong.body().contains("value=\"three\""), wrong.body());
+        assertTrue(Pattern.compile("id=\"in-quantity-error\"[^>]*>Enter a whole number\\.<").matcher(wrong.body()).find(), wrong.body());
+        assertTrue(Pattern.compile("name=\"in.quantity\" aria-describedby=\"in-quantity-error\" aria-invalid=\"true\"[^>]* autofocus")
+                .matcher(wrong.body()).find(), wrong.body());
+
+        assertTrue(run(writes, "items/add-item", "in.title=Desk").body().contains("Enter the quantity."));
+        assertTrue(run(writes, "items/add-item", "in.quantity=99999999999999999999").body().contains("This number is too large."));
+        assertTrue(run(writes, "items/update-item", "in.id=7&in.active=maybe").body().contains("Choose yes or no."));
+        assertTrue(run(writes, "items/delete-item", "in.id=").body().contains("Enter the ID."));
+        assertEquals(400, run(writes, "items/delete-item", "in.id=.").status());
+        for (String malformed : new String[]{"in.id=%zz", "in.id=%FF"}) {
+            assertEquals(400, run(writes, "items/delete-item", malformed).status());
+        }
+        assertEquals(415, writes.handle("POST", "/web/items/add-item", "{}", "application/json", true).status());
+        assertEquals(413, run(writes, "items/add-item", "in.title=" + "a".repeat(FormDecoder.MAX_BYTES)).status());
     }
 
     @Test
-    void rawJsonReplacesTypedFields() {
-        var created = run(writes, 0, "body.title=ignored&__raw_json=%7B%22title%22%3A%22Raw%22%2C%22quantity%22%3A1%7D");
-        assertEquals(201, created.status(), created.body());
-        assertTrue(created.body().contains("Raw") && !created.body().contains("ignored"), created.body());
-        assertEquals(400, run(writes, 0, "__raw_json=%7Bnope").status());
+    void refusalsShowTheAppsOwnMessage() {
+        var positive = run(greeting, "hello/hello", "in.name=Ada&in.visits=0");
+        assertEquals(400, positive.status(), positive.body());
+        assertTrue(positive.body().contains("Visits must be positive") && positive.body().contains("value=\"Ada\""), positive.body());
+        var missing = run(shop, "reports/find-report", "in.name=none");
+        assertEquals(404, missing.status());
+        assertTrue(missing.body().contains("We couldn&#39;t find that report"), missing.body());
     }
 
     @Test
-    void invalidInputIsReportedWithoutEvaluating() {
-        assertEquals(400, run(writes, 0, "body.title=Desk&body.quantity=three").status());
-        assertEquals(400, run(writes, 0, "body.title=Desk&body.quantity=99999999999999999999").status());
-        assertEquals(400, run(writes, 2, "path.id=7&body.active=maybe").status());
-        assertEquals(400, run(writes, 3, "path.id=").status());
-        assertEquals(400, run(writes, 3, "path.id=..").status());
-        assertEquals(400, run(writes, 3, "").status());
-        assertEquals(400, run(writes, 3, "path.id=%zz").status());
-        assertEquals(400, run(writes, 3, "path.id=%FF").status());
-        assertEquals(415, writes.handle("POST", "/web/routes/0/run", "{}", "application/json", true).status());
-        assertEquals(413, run(writes, 0, "body.title=" + "a".repeat(FormDecoder.MAX_BYTES)).status());
-
-        // Missing fields reach the interpreter, which names the input.
-        var missing = run(writes, 0, "body.title=Desk");
-        assertEquals(400, missing.status());
-        assertTrue(missing.body().contains("missing_input") && missing.body().contains("quantity"), missing.body());
+    void formsUseAControlForEachType() {
+        String add = get(shop, "/web/items/add-item").body();
+        assertTrue(add.contains("inputmode=\"numeric\"") && add.contains("<textarea") && add.contains("type=\"radio\""), add);
+        assertTrue(add.contains(">Unit price</label>"), add);
+        assertTrue(get(shop, "/web/items/find-item").body().contains(">Item ID</label>"));
+        // Booleans submit and lists take one entry per line.
+        var added = run(shop, "items/add-item", "in.unit_price=5&in.in_stock=true&in.tags=oak%0D%0A%0D%0Apine");
+        assertEquals(201, added.status(), added.body());
+        assertTrue(added.body().contains("oak") && added.body().contains("pine"), added.body());
+        assertTrue(run(arrays, "people/find-people", "in.empty=true").body().contains("Nothing here yet."));
     }
 
     @Test
     void pathAndQueryValuesAreEncodedOnce() {
-        int hello = routeIndex(greeting, "/api/hello/{name}");
-        var slash = run(greeting, hello, "path.name=a%2Fb%3Fc&query.visits=2");
-        assertTrue(slash.body().contains("/api/hello/a%2Fb%3Fc?visits=2"), slash.body());
-        var plus = run(greeting, hello, "path.name=a%2Bb+c&query.visits=2");
+        var plus = run(greeting, "hello/hello", "in.name=a%2Bb+c%3F%26&in.visits=2");
         assertEquals(200, plus.status(), plus.body());
-        assertTrue(plus.body().contains("Hello, a+b c"), plus.body());
-        var twice = run(greeting, hello, "path.name=Ada&query.visits=1&query.visits=2");
-        assertEquals(400, twice.status());
-        assertTrue(twice.body().contains("duplicate_query"), twice.body());
+        assertTrue(plus.body().contains("Hello, a+b c?&amp;"), plus.body());
     }
 
     @Test
     void escapesInputInFragmentsAndFullPages() {
-        String form = "path.title=%3Cscript%3Ealert(1)%3C%2Fscript%3E";
+        String form = "in.name=%3Cimg+src%3Dx%3E";
         for (boolean hx : new boolean[]{true, false}) {
-            var response = shop.handle("POST", "/web/routes/0/run", form, FORM, hx);
+            var response = shop.handle("POST", "/web/reports/find-report", form, FORM, hx);
+            assertEquals(200, response.status(), response.body());
             assertEquals(!hx, response.body().startsWith("<!doctype html>"));
-            assertFalse(response.body().contains(XSS), response.body());
+            assertTrue(response.body().contains("&lt;img src=x&gt;") && !response.body().contains("<img"), response.body());
         }
-        // A name without a slash reaches the response body instead of failing to match.
-        var echoed = run(shop, 0, "path.title=%3Cimg+src%3Dx%3E");
-        assertEquals(200, echoed.status(), echoed.body());
-        assertTrue(echoed.body().contains("&lt;img src=x&gt;") && !echoed.body().contains("<img"), echoed.body());
-        assertFalse(get(shop, "/web/resources/%3Cscript%3E").body().contains("<script>"));
+    }
+
+    @Test
+    void transportFailuresArePagesToo() {
+        assertTrue(shop.failure(403, false).body().startsWith("<!doctype html>"));
+        assertTrue(shop.failure(500, true).body().startsWith("<div id=\"action\""));
     }
 
     @Test
@@ -191,51 +225,82 @@ class WebUiTest {
                 }
             }
         }
-        // Markers that Tailwind reads from other selectors and never emits on their own.
-        missing.removeAll(Set.of("dark", "group"));
         assertEquals(Set.of(), missing);
     }
 
     private WebResponse[] pages() {
-        int hello = routeIndex(greeting, "/api/hello/{name}");
         return new WebResponse[]{
-                get(shop, "/web"), get(writes, "/web"), get(shop, "/web/resources/Item"), get(shop, "/web/types/ItemView"),
-                get(shop, "/web/routes/0"), get(writes, "/web/routes/0"), get(writes, "/web/routes/1"),
-                get(greeting, "/web/routes/" + hello), get(shop, "/web/nope"),
-                run(writes, 0, "body.title=Desk&body.quantity=3"), run(writes, 1, "path.id=7&body.title=Desk&body.active=true"),
-                run(writes, 0, "body.title=Desk"), run(writes, 0, "body.quantity=x"), run(writes, 3, "path.id=7")};
-    }
-
-    private static int routeIndex(WebUi ui, String path) {
-        for (int index = 0; ; index++) {
-            var page = get(ui, "/web/routes/" + index);
-            assertEquals(200, page.status(), "No route for " + path);
-            if (page.body().contains("<title>GET " + path)) return index;
-        }
+                get(shop, "/web"), get(shop, "/web/items"), get(shop, "/web/items/add-item"), get(shop, "/web/reports"),
+                get(writes, "/web/items/delete-item"), get(greeting, "/web/health"), get(shop, "/web/nope"),
+                shop.failure(403, false), shop.failure(500, true),
+                run(writes, "items/add-item", "in.title=Desk&in.quantity=3"), run(writes, "items/add-item", "in.quantity=x"),
+                run(writes, "items/delete-item", "in.id=7"), run(shop, "reports/find-report", "in.name=none"),
+                run(greeting, "hello/hello", "in.name=Ada&in.visits=0"), run(arrays, "people/find-people", "in.empty=false")};
     }
 
     private static WebResponse get(WebUi ui, String target) {
         return ui.handle("GET", target, null, null, false);
     }
 
-    private static WebResponse run(WebUi ui, int index, String form) {
-        return ui.handle("POST", "/web/routes/" + index + "/run", form, FORM, true);
+    private static WebResponse run(WebUi ui, String action, String form) {
+        return ui.handle("POST", "/web/" + action, form, FORM, true);
     }
 
     private static Program shop() {
         var project = new ResourceChecker();
-        var items = project.newScope();
-        project.type("resources/items/types/item_view.jgl", """
-                type ItemView
-                    has title as Text
+        project.newScope().definition("resources/items/item.jgl", """
+                web resource Item
+                    endpoint GET "/"
+                        allow public
+                        let names as List of Text be ["Desk", "Lamp"]
+                        let items as List of {"unit_price": Integer, "in_stock": Boolean} be []
+                        for each name in names
+                            add {"unit_price": 5, "in_stock": name is "Desk"} to items
+                        end
+                        return {"items": items} with 200
+                    end
+                    endpoint GET "/{id}"
+                        allow public
+                        accepts id as Integer from path
+                        return {"id": id} with 200
+                    end
+                    endpoint POST "/"
+                        allow public
+                        accepts unit_price as Integer from body
+                        accepts in_stock as Boolean from body
+                        accepts tags as List of Text from body
+                        return {"unit_price": unit_price, "in_stock": in_stock, "tags": tags} with 201
+                    end
+                    endpoint DELETE "/{id}"
+                        allow public
+                        accepts id as Integer from path
+                        return {"id": id} with 200
+                    end
+                    endpoint POST "/{id}/cancel"
+                        allow public
+                        accepts id as Integer from path
+                        return {"id": id} with 200
+                    end
                 end
                 """);
-        items.definition("resources/items/item.jgl", """
-                resource Item
-                    endpoint GET "/{title}" returns ItemView
+        project.newScope().definition("resources/reports/report.jgl", """
+                web resource Report
+                    endpoint GET "/{name}"
                         allow public
-                        accepts title as Text from path
-                        return {"title": title} with 200
+                        accepts name as Text from path
+                        if name is "none"
+                            return {} with 404
+                        else
+                            return {"label": name} with 200
+                        end
+                    end
+                end
+                """);
+        project.newScope().definition("resources/health/health.jgl", """
+                resource Health
+                    endpoint GET "/"
+                        allow public
+                        return {"ready": true} with 200
                     end
                 end
                 """);

@@ -38,7 +38,7 @@ final class FormDecoder {
             return Map.of();
         }
         if (body.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
-            throw new FormException(413, "Form body exceeds the 1 MiB limit.");
+            throw new FormException(413, "That's too much to send at once. Shorten it and try again.");
         }
         if (contentType == null || !FORM_URLENCODED.matcher(contentType.strip()).matches()) {
             throw new FormException(415, "Expected Content-Type: application/x-www-form-urlencoded.");
@@ -125,15 +125,8 @@ final class FormDecoder {
         return -1;
     }
 
-    static String encodePathSegment(String value) {
-        return encodeUnreserved(value);
-    }
-
-    static String encodeQueryComponent(String value) {
-        return encodeUnreserved(value);
-    }
-
-    private static String encodeUnreserved(String value) {
+    /** Encodes a value for a path segment or a query. */
+    static String encodeComponent(String value) {
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         var out = new StringBuilder(bytes.length);
         for (byte b : bytes) {

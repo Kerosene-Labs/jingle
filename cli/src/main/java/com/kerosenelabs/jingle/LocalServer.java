@@ -146,27 +146,30 @@ final class LocalServer extends RequestHandler {
 
     private HttpResponse handleWeb(String id, String method, String target, HttpRequest request, long started) {
         String route = webRoute(target);
-        // HTML forms can post across sites without a CORS preflight, which the JSON-only API routes require.
-        if (!method.equals("GET") && crossSite(request.getHeader("Sec-Fetch-Site"))) {
-            log.webRequest(id, method, route, 403, System.nanoTime() - started);
-            return failure(id, HttpStatus.FORBIDDEN, "cross_site_request");
-        }
+        boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
         try {
-            boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
-            WebResponse web = webUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest);
-            var headers = new HashMap<String, String>(web.headers());
-            headers.put(REQUEST_ID, id);
-            var builder = new HttpResponse.Builder().headers(headers).status(status(web.status()));
-            if (web.body() != null) {
-                builder.contentType(mimeType(web.content())).content(web.body());
-            }
-            var response = builder.build();
-            log.webRequest(id, method, route, web.status(), System.nanoTime() - started);
-            return response;
+            // HTML forms can post across sites without a CORS preflight, which the JSON-only API routes require.
+            boolean refused = !method.equals("GET") && crossSite(request.getHeader("Sec-Fetch-Site"));
+            var response = webResponse(id, refused ? webUi.failure(403, hxRequest)
+                    : webUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest));
+            log.webRequest(id, method, route, response.status(), System.nanoTime() - started);
+            return response.http();
         } catch (Exception e) {
             log.requestFailed(id, method, route, e, System.nanoTime() - started);
-            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
+            return webResponse(id, webUi.failure(500, hxRequest)).http();
         }
+    }
+
+    private record Sent(int status, HttpResponse http) {}
+
+    private static Sent webResponse(String id, WebResponse web) {
+        var headers = new HashMap<>(web.headers());
+        headers.put(REQUEST_ID, id);
+        var builder = new HttpResponse.Builder().headers(headers).status(status(web.status()));
+        if (web.body() != null) {
+            builder.contentType(mimeType(web.content())).content(web.body());
+        }
+        return new Sent(web.status(), builder.build());
     }
 
     /** Browsers always send this header to HTTPS origins. Other clients omit it and are not subject to CSRF. */
@@ -183,21 +186,11 @@ final class LocalServer extends RequestHandler {
         if (path.equals(Program.WEB_PREFIX) || path.equals(Program.WEB_PREFIX + "/")) return Program.WEB_PREFIX;
         if (path.equals(Program.WEB_PREFIX + "/_assets/htmx.min.js")) return "/web/_assets/htmx.min.js";
         if (path.equals(Program.WEB_PREFIX + "/_assets/styles.css")) return "/web/_assets/styles.css";
-        if (path.startsWith(Program.WEB_PREFIX + "/_assets/")) return "/web/_assets";
-        if (path.startsWith(Program.WEB_PREFIX + "/resources/")) {
-            String rest = path.substring((Program.WEB_PREFIX + "/resources/").length());
-            return !rest.isEmpty() && rest.indexOf('/') < 0 ? "/web/resources/{name}" : "/web/*";
-        }
-        if (path.startsWith(Program.WEB_PREFIX + "/types/")) {
-            String rest = path.substring((Program.WEB_PREFIX + "/types/").length());
-            return !rest.isEmpty() && rest.indexOf('/') < 0 ? "/web/types/{name}" : "/web/*";
-        }
-        if (path.startsWith(Program.WEB_PREFIX + "/routes/")) {
-            String rest = path.substring((Program.WEB_PREFIX + "/routes/").length());
-            if (rest.matches("[0-9]+")) return "/web/routes/{index}";
-            if (rest.matches("[0-9]+/run")) return "/web/routes/{index}/run";
-        }
-        return "/web/*";
+        return switch (path.substring(Program.WEB_PREFIX.length() + 1).split("/", -1).length) {
+            case 1 -> "/web/{section}";
+            case 2 -> "/web/{section}/{action}";
+            default -> "/web/*";
+        };
     }
 
     /** Runtime failures carry the ID in the body. A body returned by Jingle source stays exactly as written. */
@@ -222,6 +215,7 @@ final class LocalServer extends RequestHandler {
             case 201 -> HttpStatus.CREATED;
             case 204 -> HttpStatus.NO_CONTENT;
             case 302 -> HttpStatus.FOUND;
+            case 403 -> HttpStatus.FORBIDDEN;
             case 405 -> HttpStatus.METHOD_NOT_ALLOWED;
             case 409 -> HttpStatus.CONFLICT;
             case 413 -> HttpStatus.PAYLOAD_TOO_LARGE;

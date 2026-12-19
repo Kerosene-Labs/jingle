@@ -46,7 +46,8 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
 
     record Shape(Token name, Map<String, Property> fields, Token end) {}
     record Property(Token name, Type type) {}
-    record Scope(Token resource, Token end, List<Definition> definitions, List<Endpoint> endpoints) {}
+    /** The web console shows a scope marked web. Every scope keeps its API routes. */
+    record Scope(Token resource, boolean web, Token end, List<Definition> definitions, List<Endpoint> endpoints) {}
     record Definition(Token name, List<Property> parameters, boolean function, Type type,
                       List<Statement> statements, Expression value, Token end, boolean usesJava) {
         boolean fallible() {

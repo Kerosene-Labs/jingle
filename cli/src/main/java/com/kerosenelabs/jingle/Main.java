@@ -240,7 +240,10 @@ public final class Main {
             default -> throw new UsageException("Log format must be text or json.");
         };
         var program = load(input);
-        new LocalServer(program::evaluate, new WebUi(program), JSON, new ServerLog(System.err, format, JSON))
+        // The console is named after the project directory or the file, also when the argument is a dot.
+        String name = Path.of(input.argument("FILE")).toAbsolutePath().normalize().getFileName().toString();
+        var console = new WebUi(program, name.endsWith(".jgl") ? name.substring(0, name.length() - 4) : name);
+        new LocalServer(program::evaluate, console, JSON, new ServerLog(System.err, format, JSON))
                 .serve(Integer.parseInt(port), System.out);
     }
 }

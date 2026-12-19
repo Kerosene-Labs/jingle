@@ -5,142 +5,131 @@ import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.kerosenelabs.jingle.Inspection;
 import com.kerosenelabs.jingle.Program;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
-/** Builds a {@link Program.Input} from decoded HTML form parameters for a route. */
+/** Builds an API request from a submitted form, or explains which fields to correct. */
 final class RequestBuilder {
-    static final String PATH_PREFIX = "path.";
-    static final String QUERY_PREFIX = "query.";
-    static final String BODY_PREFIX = "body.";
-    static final String RAW_JSON_FIELD = "__raw_json";
-
     // Inspection spells scalars in capitals and every other type as written in source, such as List of Text.
     static final String TEXT = "TEXT";
     static final String INTEGER = "INTEGER";
     static final String BOOLEAN = "BOOLEAN";
+    /** Prefixes field names so an input called action or id cannot shadow a property of the form element. */
+    static final String PREFIX = "in.";
 
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^/}]+)}");
-    private static final Pattern DIGITS = Pattern.compile("-?[0-9]+");
-    private static final ObjectMapper STRICT_JSON = JsonMapper.builder()
-            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-            .build();
+    private static final ObjectMapper JSON = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
 
     private RequestBuilder() {}
 
-    record BuiltRequest(Program.Input input, String displayTarget, String displayBody, String error) {
-        static BuiltRequest failed(String displayTarget, String error) {
-            return new BuiltRequest(null, displayTarget, null, error);
+    /** Exactly one of input and errors is useful: errors is empty when the request can be sent. */
+    record Built(Program.Input input, Map<String, String> errors) {}
+
+    private static final class Invalid extends RuntimeException {
+        Invalid(String message) {
+            super(message, null, false, false);
         }
     }
 
-    static BuiltRequest build(Inspection.Operation op, Map<String, List<String>> form) {
-        Program.Method method = Program.Method.valueOf(op.method());
-
-        // Replace path placeholders with strictly encoded path segments.
-        String pathTemplate = op.path();
-        Matcher matcher = PLACEHOLDER.matcher(pathTemplate);
-        var pathOut = new StringBuilder();
-        while (matcher.find()) {
-            String param = matcher.group(1);
-            List<String> values = form.get(PATH_PREFIX + param);
-            if (values == null || values.isEmpty()) {
-                return BuiltRequest.failed(pathTemplate, "Missing path parameter: " + param + ".");
-            }
-            String raw = values.getFirst();
-            if (raw.isEmpty() || raw.equals(".") || raw.equals("..")) {
-                return BuiltRequest.failed(pathTemplate, "Invalid path parameter: " + param + ".");
-            }
-            matcher.appendReplacement(pathOut, Matcher.quoteReplacement(FormDecoder.encodePathSegment(raw)));
-        }
-        matcher.appendTail(pathOut);
-        String resolvedPath = pathOut.toString();
-
-        // Append query parameters (preserving duplicates so Program.evaluate reports duplicate_query).
+    static Built build(Inspection.Operation operation, Map<String, String> values) {
+        var errors = new LinkedHashMap<String, String>();
+        String path = operation.path();
         var query = new StringJoiner("&");
-        for (Inspection.Input input : op.inputs()) {
-            if (!"QUERY".equals(input.source())) continue;
-            List<String> values = form.get(QUERY_PREFIX + input.name());
-            if (values == null || values.isEmpty()) continue;
-            for (String value : values) {
-                query.add(FormDecoder.encodeQueryComponent(input.name()) + "="
-                        + FormDecoder.encodeQueryComponent(value));
-            }
-        }
-        String target = query.length() == 0 ? resolvedPath : resolvedPath + "?" + query;
-
-        // Build JSON request body (raw JSON textarea takes precedence over typed fields).
-        List<Inspection.Input> bodyInputs = op.inputs().stream()
-                .filter(input -> "BODY".equals(input.source()))
-                .toList();
-        String rawJson = firstOrNull(form, RAW_JSON_FIELD);
-        if (rawJson != null && !rawJson.isBlank()) {
-            var input = new Program.Input(method, target, rawJson, "application/json");
-            return new BuiltRequest(input, target, rawJson, null);
-        }
-        if (bodyInputs.isEmpty()) {
-            var input = new Program.Input(method, target, null, null);
-            return new BuiltRequest(input, target, null, null);
-        }
-
-        ObjectNode node = STRICT_JSON.createObjectNode();
-        for (Inspection.Input field : bodyInputs) {
-            List<String> values = form.get(BODY_PREFIX + field.name());
-            if (values == null || values.isEmpty()) continue;
-            String raw = values.getFirst();
-            String type = field.type();
-            if (TEXT.equals(type)) {
-                node.put(field.name(), raw);
-            } else if (INTEGER.equals(type)) {
-                if (raw.isBlank()) continue;
-                if (!DIGITS.matcher(raw.strip()).matches()) {
-                    return BuiltRequest.failed(target, "Body field '" + field.name() + "' must be an integer.");
-                }
-                try {
-                    node.put(field.name(), Long.parseLong(raw.strip()));
-                } catch (NumberFormatException e) {
-                    return BuiltRequest.failed(target, "Body field '" + field.name() + "' is out of integer range.");
-                }
-            } else if (BOOLEAN.equals(type)) {
-                if (raw.isBlank()) continue;
-                if ("true".equals(raw)) {
-                    node.put(field.name(), true);
-                } else if ("false".equals(raw)) {
-                    node.put(field.name(), false);
-                } else {
-                    return BuiltRequest.failed(target, "Body field '" + field.name() + "' must be true or false.");
-                }
-            } else {
-                if (raw.isBlank()) continue;
-                try {
-                    JsonNode parsed = STRICT_JSON.readTree(raw);
-                    if (parsed == null) {
-                        return BuiltRequest.failed(target, "Body field '" + field.name() + "' must be valid JSON.");
+        ObjectNode body = JSON.createObjectNode();
+        for (var input : operation.inputs()) {
+            String raw = values.getOrDefault(input.name(), "");
+            try {
+                JsonNode value = value(input, raw);
+                String encoded = FormDecoder.encodeComponent(value.asText());
+                switch (input.source()) {
+                    case "PATH" -> {
+                        if (raw.isEmpty()) throw new Invalid(required(input));
+                        if (raw.equals(".") || raw.equals("..")) throw new Invalid("Use more than dots.");
+                        path = path.replace("{" + input.name() + "}", encoded);
                     }
-                    node.set(field.name(), parsed);
-                } catch (JsonProcessingException e) {
-                    return BuiltRequest.failed(target, "Body field '" + field.name() + "' must be valid JSON.");
+                    case "QUERY" -> query.add(FormDecoder.encodeComponent(input.name()) + "=" + encoded);
+                    default -> body.set(input.name(), value);
                 }
+            } catch (Invalid problem) {
+                errors.put(input.name(), problem.getMessage());
             }
         }
+        if (!errors.isEmpty()) return new Built(null, errors);
+        String target = query.length() == 0 ? path : path + "?" + query;
+        boolean hasBody = operation.inputs().stream().anyMatch(input -> input.source().equals("BODY"));
+        return new Built(new Program.Input(Program.Method.valueOf(operation.method()), target,
+                hasBody ? body.toString() : null, hasBody ? "application/json" : null), Map.of());
+    }
+
+    static String required(Inspection.Input input) {
+        if (input.type().equals(BOOLEAN)) return "Choose yes or no.";
+        return "Enter the " + Wording.words(input.name()) + ".";
+    }
+
+    static String invalid(Inspection.Input input) {
+        return switch (input.type()) {
+            case INTEGER -> "Enter a whole number.";
+            case BOOLEAN -> "Choose yes or no.";
+            case TEXT -> "Some of these characters can't be used.";
+            default -> "Check this and try again.";
+        };
+    }
+
+    /** The element type of a list that fits one entry per line, or null for any other type. */
+    static String lineType(String type) {
+        return switch (type) {
+            case "List of Text" -> TEXT;
+            case "List of Integer" -> INTEGER;
+            case "List of Boolean" -> BOOLEAN;
+            default -> null;
+        };
+    }
+
+    private static JsonNode value(Inspection.Input input, String raw) {
+        String type = input.type();
+        if (type.equals(TEXT) || type.equals(INTEGER) || type.equals(BOOLEAN)) {
+            if (!type.equals(TEXT) && raw.isBlank()) throw new Invalid(required(input));
+            return scalar(type, raw, invalid(input));
+        }
+        String element = lineType(type);
+        if (element != null) {
+            var items = JSON.createArrayNode();
+            raw.lines().filter(line -> !line.isBlank()).forEach(line -> items.add(scalar(element, line.strip(),
+                    element.equals(INTEGER) ? "Enter one whole number per line." : "Enter yes or no on each line.")));
+            return items;
+        }
+        if (raw.isBlank()) throw new Invalid(required(input));
         try {
-            String json = STRICT_JSON.writeValueAsString(node);
-            var input = new Program.Input(method, target, json, "application/json");
-            return new BuiltRequest(input, target, json, null);
+            return JSON.readTree(raw);
         } catch (JsonProcessingException e) {
-            return BuiltRequest.failed(target, "Could not encode JSON request body.");
+            throw new Invalid("This isn't valid JSON.");
         }
     }
 
-    private static String firstOrNull(Map<String, List<String>> form, String key) {
-        List<String> values = form.get(key);
-        return values == null || values.isEmpty() ? null : values.getFirst();
+    private static JsonNode scalar(String type, String raw, String problem) {
+        var nodes = JsonNodeFactory.instance;
+        try {
+            return switch (type) {
+                case INTEGER -> {
+                    if (!raw.strip().matches("-?[0-9]+")) throw new Invalid(problem);
+                    yield nodes.numberNode(Long.parseLong(raw.strip()));
+                }
+                case BOOLEAN -> switch (raw.toLowerCase(java.util.Locale.ROOT)) {
+                    case "true", "yes" -> nodes.booleanNode(true);
+                    case "false", "no" -> nodes.booleanNode(false);
+                    default -> throw new Invalid(problem);
+                };
+                default -> nodes.textNode(raw);
+            };
+        } catch (NumberFormatException e) {
+            throw new Invalid("This number is too large.");
+        }
     }
 }

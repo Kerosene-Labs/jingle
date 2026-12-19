@@ -3,7 +3,7 @@
 ## Write and review a service
 
 1. [Run your first endpoint](getting-started.md) in a terminal and over HTTPS.
-2. [Explore your API in the browser](ui.md) with the built-in `/web` UI.
+2. [Give people a console](ui.md) for your app at `/web`.
 3. [Build a multi-file service](getting-started.md#work-with-multiple-files) or read the [four-line health check](examples/health.jgl) and [greeting service](examples/greeting.jgl).
 4. [Organize resources and expose types](resources.md) or [connect an MCP client](resources.md#connect-an-agent-over-mcp).
 5. [Enable language tools in Zed](zed.md) with `jingle lsp`.

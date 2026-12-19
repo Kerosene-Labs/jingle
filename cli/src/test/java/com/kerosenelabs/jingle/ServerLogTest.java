@@ -60,10 +60,10 @@ class ServerLogTest {
     @Test
     void webUiRequestsLogStaticRouteCategoriesWithoutLeakingInputs() throws Exception {
         var program = com.kerosenelabs.jingle.project.Sources.load(CliIT.EXAMPLES.resolve("greeting.jgl"));
-        var server = new LocalServer(program::evaluate, new WebUi(program), JSON, log(ServerLog.Format.JSON));
-        String body = "name=sentinel-name&visits=sentinel-visits";
+        var server = new LocalServer(program::evaluate, new WebUi(program, "greeting"), JSON, log(ServerLog.Format.JSON));
+        String body = "in.name=sentinel-name&in.visits=sentinel-visits";
         var request = new HttpRequest(new ByteArrayInputStream((
-                "POST /web/routes/0/run?debug=sentinel-query HTTP/1.1\r\n"
+                "POST /web/hello/hello?debug=sentinel-query HTTP/1.1\r\n"
                         + "Content-Type: application/x-www-form-urlencoded\r\n"
                         + "HX-Request: true\r\n"
                         + "Content-Length: " + body.length() + "\r\n\r\n" + body)
@@ -75,7 +75,7 @@ class ServerLogTest {
         assertTrue(assetResponse.contains("Content-Type:text/css; charset=utf-8")
                 || assetResponse.contains("Content-Type: text/css; charset=utf-8"), assetResponse);
         var unknown = new HttpRequest(new ByteArrayInputStream(
-                "GET /web/resources/sentinel-resource HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.UTF_8)));
+                "GET /web/sentinel-section HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.UTF_8)));
         server.handle(unknown);
         var entries = output.toString().lines().map(line -> {
             try {
@@ -85,9 +85,9 @@ class ServerLogTest {
             }
         }).toList();
         assertEquals(3, entries.size());
-        assertEquals("/web/routes/{index}/run", entries.get(0).path("route").asText());
+        assertEquals("/web/{section}/{action}", entries.get(0).path("route").asText());
         assertEquals("/web/_assets/styles.css", entries.get(1).path("route").asText());
-        assertEquals("/web/resources/{name}", entries.get(2).path("route").asText());
+        assertEquals("/web/{section}", entries.get(2).path("route").asText());
         assertFalse(output.toString().contains("sentinel"), output.toString());
     }
 }

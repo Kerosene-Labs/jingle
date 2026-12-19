@@ -59,7 +59,7 @@ literalChar = letter | digit | "-" | "_" ;
 
 (* A resource project has a separate scope per resource. Helper files contain
    only shared, function and Java import declarations. Type files define one response shape. *)
-resourceFile = "resource", name, line, { shared | function | javaImport | resourceGet },
+resourceFile = [ "web" ], "resource", name, line, { shared | function | javaImport | resourceGet },
                "end", line ;
 resourceGet  = "endpoint", method, string, [ "returns", name ], line,
                "allow", "public", line, { input }, block, "end", line ;

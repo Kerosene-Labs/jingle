@@ -156,4 +156,28 @@ class ProjectTest {
         var program = Program.parse(source + ROUTE.replace("decorate(who, suffix)", "f14()"));
         assertEquals(new Program.Response(500, Map.of("code", "call_limit")), program.get("/api/x"));
     }
+
+    @Test
+    void resourcesOptIntoTheWebConsole() {
+        for (String prefix : new String[]{"", "web "}) {
+            var checker = new ResourceChecker();
+            checker.newScope().definition("resources/items/item.jgl", prefix + """
+                    resource Item
+                        endpoint GET "/"
+                            allow public
+                            return {"ready": true} with 200
+                        end
+                    end
+                    """);
+            var program = checker.check();
+            assertEquals(!prefix.isEmpty(), Inspection.of(program).resource("Item").web());
+            assertEquals(!prefix.isEmpty(), Inspection.of(program).routes().getFirst().web());
+            assertEquals(200, program.get("/api/items").status());
+        }
+        for (String invalid : new String[]{"web web resource Item", "public resource Item", "web endpoint GET \"/\""}) {
+            assertEquals("JGL001", assertThrows(SourceError.class, () -> new ResourceChecker().newScope()
+                    .definition("resources/items/item.jgl", invalid + "\nend")).diagnostic().code());
+        }
+        assertThrows(SourceError.class, () -> Program.parse("let web as Text be \"x\"\n" + ROUTE));
+    }
 }

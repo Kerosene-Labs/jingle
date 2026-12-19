@@ -134,13 +134,13 @@ The first request returns 201 with the object, the second returns 200, and the t
 ./jingle run docs/examples/greeting.jgl
 ```
 
-Startup prints the path to a temporary certificate, the loopback URL on `127.0.0.1` and the built-in [web UI](ui.md) URL (`/web`). In another terminal, replace the example path below with the path after `Certificate:`. Use the URL the server printed if you changed the port.
+Startup prints the path to a temporary certificate, the loopback URL on `127.0.0.1` and the built-in [web console](ui.md) URL (`/web`). In another terminal, replace the example path below with the path after `Certificate:`. Use the URL the server printed if you changed the port.
 
 ```sh
 curl --cacert '/path/from/startup/localhost.pem' 'https://127.0.0.1:8443/api/hello/Ada?visits=2'
 ```
 
-The HTTP body is `{"message":"Hello, Ada","visits":2}`. Requests to unprefixed paths such as `/hello/Ada?visits=2` return 404. Open `https://127.0.0.1:8443/web` in a browser to explore and test routes interactively. The status travels in the HTTP response. `eval` includes both in its terminal output. Press Ctrl+C to stop. Restart after editing the source or when the one-day certificate expires. Each launch creates a new certificate. Your system trust store is unchanged.
+The HTTP body is `{"message":"Hello, Ada","visits":2}`. Requests to unprefixed paths such as `/hello/Ada?visits=2` return 404. Open `https://127.0.0.1:8443/web` in a browser to use the same endpoints through forms. The status travels in the HTTP response. `eval` includes both in its terminal output. Press Ctrl+C to stop. Restart after editing the source or when the one-day certificate expires. Each launch creates a new certificate. Your system trust store is unchanged.
 
 The server logs each request to stderr.
 

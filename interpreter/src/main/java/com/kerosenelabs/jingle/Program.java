@@ -83,7 +83,7 @@ public final class Program {
             throw new SourceError(files.getFirst().current(), "JGL001", "Declare at least one endpoint.");
         }
         var failures = new ArrayList<SourceError>();
-        var scope = symbols.link(null, null, pending, new LinkedHashMap<>(), Map.of(), failures);
+        var scope = symbols.link(null, true, null, pending, new LinkedHashMap<>(), Map.of(), failures);
         SourceError.reject(failures);
         return new Program(List.of(scope), Map.of());
     }

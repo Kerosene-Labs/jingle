@@ -14,7 +14,7 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
     }
     public record Shape(String name, Map<String, String> fields, Location source) {}
     public record Input(String name, String type, String source) {}
-    public record Operation(String resource, String method, String path, String access,
+    public record Operation(String resource, String method, String path, String access, boolean web,
                             List<Input> inputs, String responseType, Location source) {}
 
     public static Inspection of(Program program) {
@@ -23,7 +23,7 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
             String path = Program.API_PREFIX + (template.equals("/") ? "" : template);
             return new Operation(
                     scope.resource() == null ? null : scope.resource().text(), endpoint.path().method().name(),
-                    path, "public", endpoint.inputs().stream()
+                    path, "public", scope.web(), endpoint.inputs().stream()
                             .map(b -> new Input(b.name().text(), b.type() instanceof Ast.Scalar scalar ? scalar.name() : b.type().spelling(), b.source().name())).toList(),
                     endpoint.returns() == null ? null : endpoint.returns().text(), new Location(endpoint.origin()));
         })).toList();
@@ -37,13 +37,14 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
                 .distinct().toList(), types, routes);
     }
 
-    public record Resource(String name, boolean persistent, List<Operation> routes, List<Shape> types) {}
+    /** web says whether the web console shows the resource. It does not change who may call its API routes. */
+    public record Resource(String name, boolean web, boolean persistent, List<Operation> routes, List<Shape> types) {}
 
     public Resource resource(String name) {
         if (!resources.contains(name)) return null;
         var operations = routes.stream().filter(r -> name.equals(r.resource())).toList();
         String folder = "resources/" + ResourceNames.directory(ResourceNames.stem(name)) + "/types/";
-        return new Resource(name, false, operations, types.stream()
+        return new Resource(name, operations.getFirst().web(), false, operations, types.stream()
                 .filter(t -> t.source().file().startsWith(folder)).toList());
     }
 }

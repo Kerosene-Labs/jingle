@@ -1,44 +1,72 @@
-# Explore a service in the browser
+# Give people a console for your app
 
-`jingle run` serves a web UI next to your API. It reads the checked program, so every resource, type and route appears without any UI code in your source. Jingle renders the pages on the server with [htmx](https://htmx.org) and [Tailwind CSS](https://tailwindcss.com). Nothing is generated on disk and no Node.js installation is needed.
+`jingle run` serves a web console at `/web` for the people who use your app. It needs no UI code. Jingle reads the checked program and turns each `web resource` into a section and each endpoint into an action such as **Add item** or **Find report**. The pages never show paths, HTTP methods, status codes or source locations. For those, use [`inspect` and `eval`](reference.md#command-line) or [MCP](resources.md#connect-an-agent-over-mcp).
+
+Jingle renders the pages on the server with [htmx](https://htmx.org) and [Tailwind CSS](https://tailwindcss.com). Nothing is generated on disk and no Node.js installation is needed.
 
 ```sh
 ./jingle run docs/examples/writes.jgl
 ```
 
-Open the `Web UI:` URL from the startup output. Your browser will warn about the [temporary certificate](getting-started.md#serve-the-program-locally), because it is not in your system trust store. Choose `POST /api/items`, enter a title and a quantity and select **Execute POST**. The result shows `HTTP 201`, the fields of the response and its raw JSON.
+Open the `Web UI:` URL from the startup output. Your browser will warn about the [temporary certificate](getting-started.md#serve-the-program-locally), because it is not in your system trust store. Choose **Add item**, enter a title and a quantity and select the button. The console answers **Item added** with the details.
 
-**Executing a route runs it.** An endpoint that calls a [Java method](java.md) with side effects performs them. Keep the server on loopback with sample data. The UI has no sign-in.
+**Actions are real.** An endpoint that calls a [Java method](java.md) with side effects performs them. The console has no sign-in, so keep the server on loopback with sample data.
 
-## Pages
+## Choose what people see
 
-| Path | Shows |
+Put `web` before `resource` to show it in the console. A plain `resource` is API only, and its console address returns 404.
+
+```jingle
+web resource Report
+    endpoint GET "/{name}" returns Summary
+        allow public
+        accepts name as Text from path
+        return {"label": label(name)} with 200
+    end
+end
+```
+
+`web` does not control access. The `allow` line in each endpoint does. In the [catalog](examples/catalog/), `Report` appears in the console and `Health` does not, while `/api/reports/{name}` and `/api/health` both answer anyone. Endpoints in files without resources always appear.
+
+## Names
+
+The console takes its words from your source. Clear resource, path and field names give clear pages.
+
+| In your source | In the console |
 | --- | --- |
-| `/web` | Every resource, type and route. `/` redirects here |
-| `/web/resources/{name}` | The routes of a resource with its owned and returned types |
-| `/web/types/{name}` | The fields of a type and the routes that return it |
-| `/web/routes/{index}` | The inputs of a route, a form to call it and the latest result |
+| Project directory or file, `order_desk` | **Order desk** at the top of each page |
+| First path segment, `/order_items` | Section **Order items** at `/web/order_items` |
+| `GET` without inputs | **View items**, loaded with the page |
+| `GET` with inputs | **Find item** for one, **Find items** for a list |
+| `POST` | **Add item** |
+| `PATCH`, or `PUT` on its own | **Update item** |
+| `PUT` beside a `PATCH` on the same path | **Replace item** |
+| `DELETE` | **Delete item**, which asks first |
+| `POST "/{id}/cancel"` | **Cancel** |
+| Field `unit_price` | **Unit price** |
+| Input `id` | **Item ID** |
 
-The index is the position of the route in `jingle inspect`, counted from zero. It can change when you edit the source, so do not bookmark it. JSON endpoints keep their own prefix, `/api`. The [request rules](reference.md#request-handling) describe how declared paths are mounted.
+Endpoints at `/` outside a resource appear under **Home**. If two actions in a section would share a name, the later one gets a number. Each action has an address built from its name, such as `/web/items/add-item`. It stays the same until you rename something. `/web` lists every section, or opens the only one.
 
-## Forms
+## Forms and results
 
-Path, query and body inputs each get a field. `Integer` uses a number field, `Boolean` a menu and `List of …` a JSON text area. To send a body the form cannot express, such as one with an unknown key, open **Raw JSON override**. A value there replaces all the body fields.
+`Text` and `Integer` inputs use a text box, and `Boolean` offers yes or no. A list of scalars takes one entry per line. Other lists and objects ask for JSON, so prefer simple inputs in the endpoints that people use.
 
-Empty `Text` body fields are sent as empty strings. Empty fields of other body types are left out, so Jingle reports `missing_input`. Forms work without JavaScript, in which case the result arrives as a full page.
+Problems appear beside the field and keep what was typed. Empty `Text` inputs are accepted except in a path. To require one, check it in the endpoint and return a 400 with an `error` or `message` field. The console shows that text to the person.
 
-The UI response carries the status of the API response. A 204 cannot have a body, so the UI answers 200 and shows `HTTP 204` in the result.
+Results show labelled details, and lists of objects become tables. `true` and `false` read as Yes and No. Forms work without JavaScript, in which case the answer arrives as a full page.
 
 ## Request checks
 
-- Browsers let any website submit a form to your server. The UI refuses a form sent from another site with 403 and `cross_site_request`, based on the `Sec-Fetch-Site` header. Clients such as `curl` do not send the header and are accepted. The `/api` routes require `application/json`, which a cross-site form cannot send.
+- Browsers let any website submit a form to your server. The console refuses a form sent from another site with 403, based on the `Sec-Fetch-Site` header. Clients such as `curl` do not send the header and are accepted. The `/api` routes require `application/json`, which a cross-site form cannot send.
 - Pages set a Content Security Policy that allows only bundled scripts and styles. Values from requests and responses are escaped.
 - Form bodies must be UTF-8 `application/x-www-form-urlencoded` up to 1 MiB. Others fail with 400, 413 or 415.
-- The [server log](reference.md#server-log) records a fixed route such as `/web/routes/{index}/run`. It never contains names, queries or form values.
+- A page carries the status of the endpoint behind it. A 204 cannot have a body, so the page is a 200.
+- The [server log](reference.md#server-log) records a fixed route such as `/web/{section}/{action}`. It never contains names, queries or form values.
 
-## Change the UI
+## Change the console
 
-The [ui module](../ui/) depends only on the interpreter. [WebUi](../ui/src/main/java/com/kerosenelabs/jingle/ui/WebUi.java) routes requests, [HtmlRenderer](../ui/src/main/java/com/kerosenelabs/jingle/ui/HtmlRenderer.java) writes the pages and [RequestBuilder](../ui/src/main/java/com/kerosenelabs/jingle/ui/RequestBuilder.java) turns a form into an API request. Run its tests with `./mvnw -pl ui -am clean verify`.
+The [ui module](../ui/) depends only on the interpreter. [WebUi](../ui/src/main/java/com/kerosenelabs/jingle/ui/WebUi.java) routes requests, [Console](../ui/src/main/java/com/kerosenelabs/jingle/ui/Console.java) names the sections and actions, [HtmlRenderer](../ui/src/main/java/com/kerosenelabs/jingle/ui/HtmlRenderer.java) writes the pages and [RequestBuilder](../ui/src/main/java/com/kerosenelabs/jingle/ui/RequestBuilder.java) turns a form into an API request. Run its tests with `./mvnw -pl ui -am clean verify`.
 
 Two files are bundled in the JAR and served from `/web/_assets/`:
 
@@ -47,7 +75,7 @@ Two files are bundled in the JAR and served from `/web/_assets/`:
 | `htmx.min.js` | Unmodified `dist/htmx.min.js` from [htmx.org 2.0.11](https://www.npmjs.com/package/htmx.org/v/2.0.11), 0BSD license |
 | `styles.css` | Compiled by Tailwind CSS 4.3.5, MIT license, from [styles.css](../ui/src/main/tailwind/styles.css) and the classes in HtmlRenderer |
 
-The Maven build does not run Tailwind. After using a new class in HtmlRenderer, rebuild the stylesheet from the repository root with Node.js and commit the result. `WebUiTest` fails when a rendered class is missing from it.
+The Maven build does not run Tailwind. After using a new class in HtmlRenderer, rebuild the stylesheet from the repository root with Node.js and commit the result. `WebUiTest` fails when a rendered class is missing from it. Page links to both files carry a hash of their contents, so browsers fetch them again after an upgrade.
 
 ```sh
 work=$(mktemp -d)

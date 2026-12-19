@@ -26,8 +26,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -239,14 +237,21 @@ class HttpsIT {
                 assertEquals("/web", root.headers().firstValue("Location").orElseThrow());
                 assertEquals("", root.body());
 
-                var web = client.send(HttpRequest.newBuilder(origin.resolve("/web"))
+                // Only Report is a web resource, so the console opens on it. Health keeps its API.
+                var start = client.send(HttpRequest.newBuilder(origin.resolve("/web"))
+                        .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(302, start.statusCode());
+                assertEquals("/web/reports", start.headers().firstValue("Location").orElseThrow());
+
+                var web = client.send(HttpRequest.newBuilder(origin.resolve("/web/reports"))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, web.statusCode());
                 assertEquals("text/html; charset=utf-8", web.headers().firstValue("Content-Type").orElseThrow());
                 assertEquals(WebUi.CSP, web.headers().firstValue("Content-Security-Policy").orElseThrow());
                 assertEquals("nosniff", web.headers().firstValue("X-Content-Type-Options").orElseThrow());
                 assertEquals("no-store", web.headers().firstValue("Cache-Control").orElseThrow());
-                assertTrue(web.body().contains("/api/reports/{name}"), web.body());
+                assertTrue(web.body().contains("<title>Find report | Catalog</title>") && web.body().contains("Find report"), web.body());
+                assertFalse(web.body().contains("/web/health"), web.body());
 
                 var css = client.send(HttpRequest.newBuilder(origin.resolve("/web/_assets/styles.css"))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
@@ -264,17 +269,17 @@ class HttpsIT {
                 assertEquals("nosniff", js.headers().firstValue("X-Content-Type-Options").orElseThrow());
                 assertFalse(js.body().isBlank());
 
-                String reportRoutePath = findRoutePath(client, origin, web.body(), "/api/reports/{name}");
-                var routePage = client.send(HttpRequest.newBuilder(origin.resolve(reportRoutePath))
+                String findReport = "/web/reports/find-report";
+                var actionPage = client.send(HttpRequest.newBuilder(origin.resolve(findReport))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
-                assertEquals(200, routePage.statusCode());
-                assertTrue(routePage.body().contains("hx-post=\"" + reportRoutePath + "/run\""), routePage.body());
+                assertEquals(200, actionPage.statusCode());
+                assertTrue(actionPage.body().contains("hx-post=\"" + findReport + "\""), actionPage.body());
 
-                var runRequest = HttpRequest.newBuilder(origin.resolve(reportRoutePath + "/run"))
+                var runRequest = HttpRequest.newBuilder(origin.resolve(findReport))
                         .timeout(Duration.ofSeconds(5))
                         .header("Content-Type", "application/x-www-form-urlencoded")
                         .header("HX-Request", "true")
-                        .POST(HttpRequest.BodyPublishers.ofString("path.name=sentinel-%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E"))
+                        .POST(HttpRequest.BodyPublishers.ofString("in.name=sentinel-%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E"))
                         .build();
                 var fragment = client.send(runRequest, HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, fragment.statusCode(), fragment.body());
@@ -284,13 +289,14 @@ class HttpsIT {
                 assertFalse(fragment.body().contains("<img src=x onerror=alert(1)>"), fragment.body());
                 assertTrue(fragment.body().contains("&lt;img src=x onerror=alert(1)&gt;"), fragment.body());
 
-                var crossSite = client.send(HttpRequest.newBuilder(origin.resolve(reportRoutePath + "/run"))
+                var crossSite = client.send(HttpRequest.newBuilder(origin.resolve(findReport))
                         .timeout(Duration.ofSeconds(5))
                         .header("Content-Type", "application/x-www-form-urlencoded")
                         .header("Sec-Fetch-Site", "cross-site")
-                        .POST(HttpRequest.BodyPublishers.ofString("path.name=Ada")).build(), HttpResponse.BodyHandlers.ofString());
+                        .POST(HttpRequest.BodyPublishers.ofString("in.name=Ada")).build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(403, crossSite.statusCode(), crossSite.body());
-                assertTrue(crossSite.body().contains("\"cross_site_request\""), crossSite.body());
+                assertEquals("text/html; charset=utf-8", crossSite.headers().firstValue("Content-Type").orElseThrow());
+                assertFalse(crossSite.body().contains("Report for Ada"), crossSite.body());
 
                 var unprefixed = client.send(HttpRequest.newBuilder(origin.resolve("/hello/Ada"))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
@@ -304,34 +310,23 @@ class HttpsIT {
                 var api = client.send(HttpRequest.newBuilder(origin.resolve("/api/reports/Ada"))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, api.statusCode(), api.body());
+                for (var expected : java.util.Map.of("/api/health", 200, "/web/health", 404).entrySet()) {
+                    var health = client.send(HttpRequest.newBuilder(origin.resolve(expected.getKey()))
+                            .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+                    assertEquals(expected.getValue(), health.statusCode(), expected.getKey());
+                }
             }
-            var logged = entries(errors, 10);
+            var logged = entries(errors, 13);
             String rawEvents = Files.readString(errors);
             assertFalse(rawEvents.contains("sentinel"), rawEvents);
             assertFalse(rawEvents.contains("alert(1)"), rawEvents);
-            assertTrue(logged.stream().anyMatch(entry -> "/web/routes/{index}/run".equals(entry.path("route").asText())), rawEvents);
+            assertTrue(logged.stream().anyMatch(entry -> "/web/{section}/{action}".equals(entry.path("route").asText())), rawEvents);
         } finally {
             process.destroy();
             if (!process.waitFor(5, TimeUnit.SECONDS)) {
                 process.destroyForcibly().waitFor();
             }
         }
-    }
-
-    private static String findRoutePath(HttpClient client, URI origin, String overviewHtml, String apiPath) throws Exception {
-        Matcher matcher = Pattern.compile("/web/routes/[0-9]+").matcher(overviewHtml);
-        List<String> seen = new ArrayList<>();
-        while (matcher.find()) {
-            String candidate = matcher.group();
-            if (seen.contains(candidate)) continue;
-            seen.add(candidate);
-            var page = client.send(HttpRequest.newBuilder(origin.resolve(candidate))
-                    .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
-            if (page.statusCode() == 200 && page.body().contains(apiPath)) {
-                return candidate;
-            }
-        }
-        throw new AssertionError("No web route link found for " + apiPath + " in " + seen);
     }
 
     static void awaitReady(Process process, Path log) throws Exception {

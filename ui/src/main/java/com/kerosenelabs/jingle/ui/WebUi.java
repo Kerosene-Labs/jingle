@@ -8,15 +8,12 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * Transport-neutral interpreted web UI for any loaded Jingle {@link Program}.
- * Inspects declared resources, types, and routes via {@link Inspection#of(Program)}
- * and executes requests via {@link Program#evaluate(Program.Input)}.
+ * The console that people use to work with a Jingle app, built from the checked {@link Program} on each start.
+ * Forms run through {@link Program#evaluate(Program.Input)}, so they follow the same rules as the API.
  */
 public final class WebUi {
     public static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -36,157 +33,122 @@ public final class WebUi {
     private static final String HTMX_JS = loadAsset("htmx.min.js");
     private static final String STYLES_CSS = loadAsset("styles.css");
 
-    private final Program program;
-    private final Inspection inspection;
+    /** Changes with the assets, so a browser never pairs new pages with the stylesheet of an older Jingle. */
+    static final String ASSET_VERSION = Integer.toHexString(31 * HTMX_JS.hashCode() + STYLES_CSS.hashCode());
 
-    public WebUi(Program program) {
+    private final Program program;
+    private final Console console;
+    private final HtmlRenderer renderer;
+
+    /** @param name the name of the app as its source directory or file spells it, such as order_desk */
+    public WebUi(Program program, String name) {
         this.program = Objects.requireNonNull(program, "program");
-        this.inspection = Inspection.of(program);
+        this.console = Console.of(Inspection.of(program), name);
+        this.renderer = new HtmlRenderer(console);
     }
 
     /** Returns true for {@code /}, {@code /web}, and {@code /web/...} (ignoring query strings). */
     public boolean handles(String target) {
-        if (target == null || !target.startsWith("/")) return false;
+        if (target == null) return false;
         String path = stripQuery(target);
-        return path.equals("/")
-                || path.equals(Program.WEB_PREFIX)
-                || path.startsWith(Program.WEB_PREFIX + "/");
+        return path.equals("/") || path.equals(Program.WEB_PREFIX) || path.startsWith(Program.WEB_PREFIX + "/");
     }
 
     public WebResponse handle(String method, String target, String body, String contentType, boolean hxRequest) {
-        String verb = method == null ? "" : method.toUpperCase(Locale.ROOT);
-        if (target == null || !target.startsWith("/")) {
-            return html(404, HtmlRenderer.errorPage(404, "Not Found", "The requested page does not exist."));
-        }
+        boolean get = method.equals("GET");
         String path = stripQuery(target);
+        if (path.equals("/")) return get ? redirect(Program.WEB_PREFIX) : methodNotAllowed("GET");
 
-        if (path.equals("/")) {
-            if (!verb.equals("GET")) return methodNotAllowed("GET");
-            // Temporary, because browsers remember a permanent redirect for whatever runs on this port next.
-            return new WebResponse(302, null, Map.of("Location", Program.WEB_PREFIX, "Cache-Control", "no-store"), null);
+        String rest = path.substring(Program.WEB_PREFIX.length());
+        if (rest.isEmpty() || rest.equals("/")) {
+            if (!get) return methodNotAllowed("GET");
+            if (console.sections().size() == 1) return redirect(console.sections().getFirst().href());
+            return html(200, renderer.home());
         }
-        if (path.equals(Program.WEB_PREFIX) || path.equals(Program.WEB_PREFIX + "/")) {
-            if (!verb.equals("GET")) return methodNotAllowed("GET");
-            return html(200, HtmlRenderer.overview(inspection));
+        if (rest.equals("/_assets/htmx.min.js")) {
+            return get ? new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, HTMX_JS) : methodNotAllowed("GET");
         }
-        if (!path.startsWith(Program.WEB_PREFIX + "/")) {
-            return html(404, HtmlRenderer.errorPage(404, "Not Found", "The requested page does not exist."));
-        }
-
-        String rest = path.substring(Program.WEB_PREFIX.length() + 1);
-        if (rest.equals("_assets/htmx.min.js")) {
-            if (!verb.equals("GET")) return methodNotAllowed("GET");
-            return new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, HTMX_JS);
-        }
-        if (rest.equals("_assets/styles.css")) {
-            if (!verb.equals("GET")) return methodNotAllowed("GET");
-            return new WebResponse(200, WebResponse.Content.CSS, ASSET_HEADERS, STYLES_CSS);
+        if (rest.equals("/_assets/styles.css")) {
+            return get ? new WebResponse(200, WebResponse.Content.CSS, ASSET_HEADERS, STYLES_CSS) : methodNotAllowed("GET");
         }
 
-        String[] parts = rest.split("/", -1);
-        if (parts.length == 2 && parts[0].equals("resources")) {
-            return handleResource(verb, parts[1]);
-        }
-        if (parts.length == 2 && parts[0].equals("types")) {
-            return handleType(verb, parts[1]);
-        }
-        if (parts.length == 2 && parts[0].equals("routes")) {
-            return handleRoute(verb, parts[1]);
-        }
-        if (parts.length == 3 && parts[0].equals("routes") && parts[2].equals("run")) {
-            return handleRouteRun(verb, parts[1], body, contentType, hxRequest);
-        }
-        return html(404, HtmlRenderer.errorPage(404, "Not Found", "The requested page does not exist."));
+        String[] parts = rest.substring(1).split("/", -1);
+        var section = parts.length > 2 ? null : console.section(parts[0]);
+        if (section == null) return notFound();
+        if (parts.length == 1) return get ? open(section, section.first()) : methodNotAllowed("GET");
+        var action = section.action(parts[1]);
+        if (action == null) return notFound();
+        if (get) return open(section, action);
+        if (action.view()) return methodNotAllowed("GET");
+        return method.equals("POST") ? submit(section, action, body, contentType, hxRequest) : methodNotAllowed("GET, POST");
     }
 
-    private WebResponse handleResource(String verb, String rawName) {
-        String name;
+    /** The answer when the transport refuses or fails a console request before this class can respond. */
+    public WebResponse failure(int status, boolean hxRequest) {
+        String heading = status == 403 ? "This form was sent from another site" : "Something went wrong on our side";
+        String detail = status == 403 ? "Open the page here and fill it in again." : "Reload the page and try again.";
+        return html(status, hxRequest ? HtmlRenderer.problemPanel(heading, detail) : renderer.message(heading, detail));
+    }
+
+    private WebResponse open(Console.Section section, Console.Action action) {
+        if (!action.view()) {
+            return html(200, renderer.action(section, action, renderer.form(section, action, Map.of(), Map.of(), null)));
+        }
+        var outcome = program.evaluate(action.operation().path());
+        return html(pageStatus(outcome), renderer.action(section, action, renderer.content(outcome, action)));
+    }
+
+    private WebResponse submit(Console.Section section, Console.Action action, String body, String contentType, boolean hxRequest) {
+        var values = new LinkedHashMap<String, String>();
         try {
-            name = FormDecoder.decodePathSegment(rawName);
+            var form = FormDecoder.decode(body, contentType);
+            for (var input : action.operation().inputs()) {
+                var sent = form.get(RequestBuilder.PREFIX + input.name());
+                if (sent != null) values.put(input.name(), sent.getFirst());
+            }
         } catch (FormDecoder.FormException e) {
-            return html(400, HtmlRenderer.errorPage(400, "Bad Request", e.getMessage()));
+            String heading = e.status() == 413 ? "That's too much to send at once" : "We couldn't read that form";
+            String problem = HtmlRenderer.problem(heading, e.status() == 413 ? "Shorten it and try again."
+                    : "Reload the page and try again.", "");
+            return answer(e.status(), section, action, renderer.form(section, action, Map.of(), Map.of(), problem), hxRequest);
         }
-        Inspection.Resource resource = inspection.resource(name);
-        if (resource == null) {
-            return html(404, HtmlRenderer.errorPage(404, "Resource Not Found", "Unknown resource: " + name));
+
+        var built = RequestBuilder.build(action.operation(), values);
+        if (!built.errors().isEmpty()) {
+            return answer(400, section, action, renderer.form(section, action, values, built.errors(), null), hxRequest);
         }
-        if (!verb.equals("GET")) return methodNotAllowed("GET");
-        return html(200, HtmlRenderer.resourceDetail(inspection, resource));
+        var outcome = program.evaluate(built.input());
+        // The interpreter has the final say on input. Show what it names beside the field.
+        var failure = outcome.failure();
+        var refused = failure == null || failure.field() == null ? null : action.operation().inputs().stream()
+                .filter(input -> input.name().equals(failure.field())).findFirst().orElse(null);
+        if (refused != null) {
+            var errors = Map.of(refused.name(), failure.code().equals("missing_input")
+                    ? RequestBuilder.required(refused) : RequestBuilder.invalid(refused));
+            return answer(400, section, action, renderer.form(section, action, values, errors, null), hxRequest);
+        }
+        boolean added = action.operation().method().equals("POST") && outcome.response().status() < 400;
+        return answer(pageStatus(outcome), section, action, renderer.form(section, action, added ? Map.of() : values,
+                Map.of(), HtmlRenderer.outcome(outcome, action)), hxRequest);
     }
 
-    private WebResponse handleType(String verb, String rawName) {
-        String name;
-        try {
-            name = FormDecoder.decodePathSegment(rawName);
-        } catch (FormDecoder.FormException e) {
-            return html(400, HtmlRenderer.errorPage(400, "Bad Request", e.getMessage()));
-        }
-        Inspection.Shape shape = inspection.types().stream()
-                .filter(t -> t.name().equals(name))
-                .findFirst()
-                .orElse(null);
-        if (shape == null) {
-            return html(404, HtmlRenderer.errorPage(404, "Type Not Found", "Unknown type: " + name));
-        }
-        if (!verb.equals("GET")) return methodNotAllowed("GET");
-        return html(200, HtmlRenderer.typeDetail(inspection, shape));
+    private WebResponse answer(int status, Console.Section section, Console.Action action, String panel, boolean hxRequest) {
+        return html(status, hxRequest ? panel : renderer.action(section, action, panel));
     }
 
-    private WebResponse handleRoute(String verb, String rawIndex) {
-        int index = parseRouteIndex(rawIndex);
-        if (index < 0) {
-            return html(404, HtmlRenderer.errorPage(404, "Route Not Found", "Unknown route."));
-        }
-        if (!verb.equals("GET")) return methodNotAllowed("GET");
-        return html(200, HtmlRenderer.routePage(inspection, index, inspection.routes().get(index), null));
+    /** A 204 cannot carry the page that reports it. */
+    private static int pageStatus(Program.Outcome outcome) {
+        int status = outcome.response().status();
+        return status == 204 ? 200 : status;
     }
 
-    private WebResponse handleRouteRun(String verb, String rawIndex, String body, String contentType, boolean hxRequest) {
-        int index = parseRouteIndex(rawIndex);
-        if (index < 0) {
-            return html(404, HtmlRenderer.errorPage(404, "Route Not Found", "Unknown route."));
-        }
-        if (!verb.equals("POST")) return methodNotAllowed("POST");
-        Inspection.Operation op = inspection.routes().get(index);
-
-        Map<String, List<String>> form;
-        try {
-            form = FormDecoder.decode(body, contentType);
-        } catch (FormDecoder.FormException e) {
-            String fragment = HtmlRenderer.errorFragment(e.status(), e.getMessage(), op.path());
-            return resultResponse(e.status(), index, op, fragment, hxRequest);
-        }
-
-        RequestBuilder.BuiltRequest built = RequestBuilder.build(op, form);
-        if (built.error() != null) {
-            String fragment = HtmlRenderer.errorFragment(400, built.error(), built.displayTarget());
-            return resultResponse(400, index, op, fragment, hxRequest);
-        }
-
-        Program.Outcome outcome = program.evaluate(built.input());
-        int apiStatus = outcome.response().status();
-        // HTTP 204/205/304 forbid a response body; return 200 for the HTML report displaying the API status.
-        int httpStatus = (apiStatus == 204 || apiStatus == 205 || apiStatus == 304) ? 200 : apiStatus;
-        String fragment = HtmlRenderer.runResultFragment(op.method(), built.displayTarget(), outcome);
-        return resultResponse(httpStatus, index, op, fragment, hxRequest);
+    private WebResponse notFound() {
+        return html(404, renderer.message("We couldn't find that page", "The address may be wrong, or the page may have moved."));
     }
 
-    private WebResponse resultResponse(int status, int index, Inspection.Operation op,
-                                       String fragment, boolean hxRequest) {
-        String html = hxRequest ? fragment : HtmlRenderer.routePage(inspection, index, op, fragment);
-        return html(status, html);
-    }
-
-    private int parseRouteIndex(String raw) {
-        if (raw == null || raw.isEmpty() || !raw.chars().allMatch(c -> c >= '0' && c <= '9')) {
-            return -1;
-        }
-        try {
-            int idx = Integer.parseInt(raw);
-            return idx >= 0 && idx < inspection.routes().size() ? idx : -1;
-        } catch (NumberFormatException e) {
-            return -1;
-        }
+    // Temporary, because browsers remember a permanent redirect for whatever runs on this port next.
+    private static WebResponse redirect(String location) {
+        return new WebResponse(302, null, Map.of("Location", location, "Cache-Control", "no-store"), null);
     }
 
     private static String stripQuery(String target) {
@@ -198,11 +160,11 @@ public final class WebUi {
         return new WebResponse(status, WebResponse.Content.HTML, HTML_HEADERS, body);
     }
 
-    private static WebResponse methodNotAllowed(String allow) {
+    private WebResponse methodNotAllowed(String allow) {
         var headers = new LinkedHashMap<>(HTML_HEADERS);
         headers.put("Allow", allow);
         return new WebResponse(405, WebResponse.Content.HTML, headers,
-                HtmlRenderer.errorPage(405, "Method Not Allowed", "Allowed method: " + allow + "."));
+                renderer.message("This page can't do that", "Go back and use the form on the page."));
     }
 
     private static String loadAsset(String name) {

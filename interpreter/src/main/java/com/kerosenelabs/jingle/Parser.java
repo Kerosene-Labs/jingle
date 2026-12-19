@@ -23,6 +23,7 @@ final class Parser {
     private final ClassLoader libraries;
     private int position;
     private String resource;
+    private boolean web;
     private boolean usesJava;
     private Program.Method method;
 
@@ -66,6 +67,7 @@ final class Parser {
 
     Token resource(List<Parser> endpoints) {
         blankLines();
+        web = take("web");
         expect("resource");
         Token name = current();
         ResourceNames.validate(name);
@@ -79,6 +81,10 @@ final class Parser {
         endLine();
         if (!at(Kind.EOF)) throw syntax("Expected one resource per definition.");
         return name;
+    }
+
+    boolean web() {
+        return web;
     }
 
     void requireEmpty() {
