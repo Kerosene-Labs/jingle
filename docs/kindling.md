@@ -1,6 +1,6 @@
 # Kindling integration
 
-The [CLI](../cli/pom.xml) depends on [`io.kerosenelabs:kindling:0.5.1`](https://github.com/Kerosene-Labs/kindling/packages/2224233?version=0.5.1). The server ships inside `cli/target/jingle.jar`. Only [LocalServer](../cli/src/main/java/com/kerosenelabs/jingle/LocalServer.java) imports `com.kerosenelabs.kindling`. The [interpreter module](../interpreter/pom.xml) can build independently with Maven Central.
+The [CLI](../cli/pom.xml) depends on [`io.kerosenelabs:kindling:0.6.0`](https://github.com/Kerosene-Labs/kindling/packages/2224233?version=0.6.0). The server ships inside `cli/target/jingle.jar`. Only [LocalServer](../cli/src/main/java/com/kerosenelabs/jingle/LocalServer.java) imports `com.kerosenelabs.kindling`. The [interpreter module](../interpreter/pom.xml) can build independently with Maven Central.
 
 ## Building Jingle
 
@@ -8,12 +8,12 @@ See [Maven dependencies](dependencies.md) to resolve both Kindling and Arg, incl
 
 ## Release provenance
 
-The [v0.5.1 tag](https://github.com/Kerosene-Labs/kindling/tree/v0.5.1) points to [bd1a2a9eba2660e1753622adf365163d7707dc69](https://github.com/Kerosene-Labs/kindling/commit/bd1a2a9eba2660e1753622adf365163d7707dc69). The [tag workflow](https://github.com/Kerosene-Labs/kindling/actions/runs/50409108667) completed verification and published the Maven package. A fresh checkout at that tag passed the four query tests and two listener tests. The published JAR and POM matched the local Java 21 build byte for byte. Jingle requires no additional local patches.
+The [v0.6.0 tag](https://github.com/Kerosene-Labs/kindling/tree/v0.6.0) points to [664b753f85106fa607d762fded0f3ccaaf56c5f4](https://github.com/Kerosene-Labs/kindling/commit/664b753f85106fa607d762fded0f3ccaaf56c5f4). The [tag workflow](https://github.com/Kerosene-Labs/kindling/actions/runs/50433103480) completed verification and published the Maven package. A fresh checkout at that tag passed the four error handler tests, four query tests and two listener tests. The published JAR and POM matched the local Java 21 build byte for byte. Jingle requires no additional local patches.
 
-The SHA-256 of `kindling-0.5.1.jar` is `7e8c08a0070704d2e107ba29a45913e682708a5d8165a1f666179d17063c78e5`. To check a download in the default cache on macOS, run
+The SHA-256 of `kindling-0.6.0.jar` is `95a255873ba42b99a282573288188f5981ff174dfc7a853a8a1ff17b861cec65`. To check a download in the default cache on macOS, run
 
 ```sh
-shasum -a 256 ~/.m2/repository/io/kerosenelabs/kindling/0.5.1/kindling-0.5.1.jar
+shasum -a 256 ~/.m2/repository/io/kerosenelabs/kindling/0.6.0/kindling-0.6.0.jar
 ```
 
 ## Server contract
