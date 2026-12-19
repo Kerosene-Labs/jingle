@@ -1,4 +1,8 @@
-package com.kerosenelabs.jingle;
+package com.kerosenelabs.jingle.project;
+
+import com.kerosenelabs.jingle.Inspection;
+import com.kerosenelabs.jingle.Program;
+import com.kerosenelabs.jingle.ResourceNames;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -11,15 +15,34 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Use the same discovery rules for execution and inspection. Keep inspection paths project-relative. */
-final class Sources {
+public final class Sources {
     private Sources() {}
 
-    static Program load(Path input) throws IOException {
+    public static Program load(Path input) throws IOException {
         return load(input, false);
     }
 
-    static Inspection inspect(Path input) throws IOException {
+    public static Inspection inspect(Path input) throws IOException {
         return Inspection.of(load(input, true));
+    }
+
+    public static Path addResource(Path project, String name) throws IOException {
+        String stem = ResourceNames.checkedStem(name);
+        Path root = project.resolve("resources");
+        ResourceProject.validateRoot(project);
+        if (Files.isSymbolicLink(root)) throw new IOException("Expected a local resources directory.");
+        Files.createDirectories(root);
+        Path folder = Files.createDirectory(root.resolve(ResourceNames.directory(stem)));
+        Path file = folder.resolve(stem + ".jgl");
+        Files.writeString(file, """
+                resource %s
+                    endpoint GET "/"
+                        allow public
+                        return {} with 200
+                    end
+                end
+                """.formatted(name), java.nio.file.StandardOpenOption.CREATE_NEW);
+        return file;
     }
 
     private static Program load(Path input, boolean relative) throws IOException {

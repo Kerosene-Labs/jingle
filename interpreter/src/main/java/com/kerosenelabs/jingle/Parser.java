@@ -156,6 +156,11 @@ final class Parser {
     }
 
     Endpoint endpoint(Map<Route, Token> routes, Map<String, Shape> shapes) {
+        // Linking can be repeated after collecting additional declarations.
+        return new Parser(this).readEndpoint(routes, shapes);
+    }
+
+    private Endpoint readEndpoint(Map<Route, Token> routes, Map<String, Shape> shapes) {
         expect("GET");
         Token path = current();
         String relative = string();

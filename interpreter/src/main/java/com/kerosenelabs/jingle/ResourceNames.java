@@ -5,8 +5,8 @@ import java.util.Map;
 import java.util.Set;
 
 /** The scaffolder and the project loader must agree before either touches a definition. */
-final class ResourceNames {
-    static final Set<String> SUPPORT = Set.of("service", "validation", "policy", "events", "errors", "tests");
+public final class ResourceNames {
+    public static final Set<String> SUPPORT = Set.of("service", "validation", "policy", "events", "errors", "tests");
     private static final Set<String> RESERVED = Set.of("event", "error", "test");
     private static final Map<String, String> SPECIAL = Map.of(
             "person", "people", "child", "children", "mouse", "mice",
@@ -18,7 +18,7 @@ final class ResourceNames {
                 .replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }
 
-    static String directory(String stem) {
+    public static String directory(String stem) {
         int start = stem.lastIndexOf('_') + 1;
         String word = stem.substring(start);
         String plural = SPECIAL.get(word);
@@ -28,6 +28,11 @@ final class ResourceNames {
             else plural = word + "s";
         }
         return stem.substring(0, start) + plural;
+    }
+
+    public static String checkedStem(String name) {
+        validate(new Lexer.Token(Lexer.Kind.NAME, name, 0, 0, "NAME"));
+        return stem(name);
     }
 
     static void validate(Lexer.Token name) {

@@ -36,7 +36,7 @@ If Zed cannot find the command in your shell environment, add the following top-
 
 ## Implementation and verification
 
-[LanguageServer.java](../cli/src/main/java/com/kerosenelabs/jingle/LanguageServer.java) speaks JSON-RPC over standard input and output with UTF-8 byte lengths. It tracks only open buffers, uses full-document synchronization and serves `textDocument/semanticTokens/full` with UTF-16 positions. It uses the same [lexer](../interpreter/src/main/java/com/kerosenelabs/jingle/Lexer.java) as the checker. It never executes the program, binds a port or reads paths from document URIs. The server provides highlighting only. Run `jingle check` on the project directory for source diagnostics.
+[LanguageServer.java](../lsp/src/main/java/com/kerosenelabs/jingle/lsp/LanguageServer.java) speaks JSON-RPC over standard input and output with UTF-8 byte lengths. It tracks only open buffers, uses full-document synchronization and serves `textDocument/semanticTokens/full` with UTF-16 positions. It uses the same [lexer](../interpreter/src/main/java/com/kerosenelabs/jingle/Lexer.java) as the checker. It never executes the program, binds a port or reads paths from document URIs. The server provides highlighting only. Run `jingle check` on the project directory for source diagnostics.
 
 [LanguageServerIT](../cli/src/test/java/com/kerosenelabs/jingle/LanguageServerIT.java) starts the packaged CLI, edits an unsaved document and decodes the returned colors. The Maven build runs this test without Zed or Rust. To check the adapter separately, use Rust with the `wasm32-wasip2` target installed.
 

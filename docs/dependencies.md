@@ -9,6 +9,27 @@ The Java 21 [CLI](../cli/pom.xml) uses two Kerosene Labs frameworks. Maven packa
 
 Use a full JDK 21 and run the following commands from the Jingle root. Choose **one** of these setup paths. Once both dependencies are cached, `./mvnw clean verify` is sufficient.
 
+## Maven modules
+
+The [root build](../pom.xml) assembles six modules. Only the CLI requires Arg and Kindling. The launcher still runs one executable JAR.
+
+| Module | Responsibility | Direct Jingle dependencies |
+| --- | --- | --- |
+| [interpreter](../interpreter/) | Lexer, checking, execution and the typed [inspection result](../interpreter/src/main/java/com/kerosenelabs/jingle/Inspection.java) | None |
+| [project](../project/) | [Sources](../project/src/main/java/com/kerosenelabs/jingle/project/Sources.java) discovers files, scaffolds resources and loads programs for execution or inspection | interpreter |
+| [jsonrpc](../jsonrpc/) | Shared [response envelopes](../jsonrpc/src/main/java/com/kerosenelabs/jingle/jsonrpc/JsonRpc.java) preserve request IDs, null results and errors | None |
+| [lsp](../lsp/) | [LanguageServer](../lsp/src/main/java/com/kerosenelabs/jingle/lsp/LanguageServer.java) highlights open buffers and handles byte-counted messages | interpreter, jsonrpc |
+| [mcp](../mcp/) | [McpServer](../mcp/src/main/java/com/kerosenelabs/jingle/mcp/McpServer.java) handles line-delimited tool requests for a project | project, interpreter, jsonrpc |
+| [cli](../cli/) | Arg commands, local HTTPS, protocol startup and executable packaging | interpreter, project, lsp, mcp |
+
+To run both server suites with their dependencies, use the following command from the repository root with JDK 21. This build uses Maven Central and skips the CLI and its packaged integration tests.
+
+```sh
+./mvnw -pl mcp,lsp -am clean verify
+```
+
+Select just `mcp` or `lsp` after `-pl` to work on one server. Run the full build before testing the launcher so the executable JAR includes your changes.
+
 ## GitHub Packages
 
 [GitHub’s Maven registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry) requires authentication for package downloads. A Maven server named `github` with package read access works with the repository URL `https://maven.pkg.github.com/kerosene-labs/*`. The [optional settings file](../.mvn/github-settings.xml) reads credentials from the environment and declares the GitHub Packages origin.

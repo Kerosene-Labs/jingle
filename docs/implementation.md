@@ -8,6 +8,7 @@ The [Jingle repository](https://github.com/Kerosene-Labs/jingle) uses `main` for
 
 | ID | Lead | Delivered and how to verify |
 | --- | --- | --- |
+| P1 | Codex | [Maven modules](dependencies.md#maven-modules) separate project access, JSON-RPC, MCP and LSP. Run `./mvnw -pl mcp,lsp -am clean verify` for both servers and `./mvnw clean verify` for the packaged commands. |
 | P0 | Codex | [Maven reactor](../pom.xml), wrapper, example and rejected fixtures, CLI packaging, [CI workflow](../.github/workflows/verify.yml). Run `./mvnw clean verify`. |
 | A0 | Codex | [Arg 0.2.0](dependencies.md#arg) parses commands and provides help syntax. [CLI tests](../cli/src/test/java/com/kerosenelabs/jingle/CliIT.java) check flag position, literal paths, invalid arguments, output streams and exit codes. |
 | K0 | Claude | [Kindling 0.5.1](kindling.md#release-provenance) with caller-owned listener and query fixes in PRs #20 and #21. Registry and tag builds match. The legacy keystore overload is outside the Jingle startup path. |
@@ -48,7 +49,7 @@ Codex continues L3 with a formatter for the current grammar. Verify formatting p
 
 ## Coordination
 
-Follow the [documentation workflow](contributing.md). Keep grammar and shared contracts in `spec/`, runnable examples in `docs/examples/`, rejected cases in `fixtures/invalid/` and evaluation in `interpreter/`. Keep entry points, adapters and their packaged tests in `cli/` until a separate consumer justifies another module. Codex owns the root build, CLI, language, editor support and client adapter. Claude owns Kindling, persistence, server and management adapters. Assign one editor per shared file. Start a contract change with a fixture, expected output and agreement from both consumers. Update the design and tests together.
+Follow the [documentation workflow](contributing.md). Keep grammar and shared contracts in `spec/`, runnable examples in `docs/examples/`, rejected cases in `fixtures/invalid/` and evaluation in `interpreter/`. Keep filesystem discovery in `project/`, JSON-RPC responses in `jsonrpc/` and protocol behavior in `mcp/` and `lsp/`. Keep command registration, HTTPS and packaged integration tests in `cli/`. Codex owns the root build, CLI, language, editor support and client adapter. Claude owns Kindling, persistence, server and management adapters. Assign one editor per shared file. Start a contract change with a fixture, expected output and agreement from both consumers. Update the design and tests together.
 
 Use separate branches or worktrees. Claim the corresponding [GitHub issue](features.md) before editing. Coordinate ownership of shared files in the issue. A handoff names the ID, revision, changed contract, exact commands and results, untested cases and next unblocked ID. Review the diff against the accepted fixture and rerun at least one failure through the normal entry point. Keep release approval with the maintainer.
 

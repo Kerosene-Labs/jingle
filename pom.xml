@@ -8,6 +8,10 @@
     <packaging>pom</packaging>
     <modules>
         <module>interpreter</module>
+        <module>project</module>
+        <module>jsonrpc</module>
+        <module>mcp</module>
+        <module>lsp</module>
         <module>cli</module>
     </modules>
     <properties>

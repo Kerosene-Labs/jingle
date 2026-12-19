@@ -1,5 +1,7 @@
 package com.kerosenelabs.jingle;
 
+import com.kerosenelabs.jingle.project.Sources;
+
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;

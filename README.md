@@ -204,4 +204,4 @@ Start with a behavior you can demonstrate in a small example. The [GitHub issues
 | Change the tools | [Maven build](pom.xml) · [Arg commands](cli/src/main/java/com/kerosenelabs/jingle/Main.java) · [Packaged CLI tests](cli/src/test/java/com/kerosenelabs/jingle/CliIT.java) |
 | Coordinate Claude and Codex | [Implementation board](docs/implementation.md) · [Contribution workflow](docs/contributing.md) · [Documentation index](docs/README.md) |
 
-The interpreter, CLI, and language server are written in Java 21. The Maven wrapper builds the executable JAR at `cli/target/jingle.jar`. Run `./mvnw clean verify` from the root before handing off a change. Include the source diff, a request that demonstrates the intended behavior, and one that should still fail.
+The [six Maven modules](docs/dependencies.md#maven-modules) share a Java 21 runtime. The MCP and LSP servers can each be built and tested independently. The Maven wrapper builds the executable JAR at `cli/target/jingle.jar`. Run `./mvnw clean verify` from the root before handing off a change. Include the source diff, a request that demonstrates the intended behavior, and one that should still fail.

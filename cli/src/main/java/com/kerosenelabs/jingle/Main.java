@@ -1,6 +1,9 @@
 package com.kerosenelabs.jingle;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kerosenelabs.jingle.lsp.LanguageServer;
+import com.kerosenelabs.jingle.mcp.McpServer;
+import com.kerosenelabs.jingle.project.Sources;
 import io.kerosenelabs.arg.ArgumentParser;
 import io.kerosenelabs.arg.Arguments;
 import io.kerosenelabs.arg.Command;
@@ -15,9 +18,12 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.Map;
+import java.util.Objects;
 
 public final class Main {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String VERSION = Objects.toString(
+            Main.class.getPackage().getImplementationVersion(), "dev");
     private final ArgumentParser parser = new ArgumentParser("jingle", "Write less. Get some REST.");
     private int exitCode;
 
@@ -34,7 +40,7 @@ public final class Main {
         register("inspect", "Print checked resources, types and routes as JSON",
                 input -> System.out.println(JSON.writeValueAsString(Sources.inspect(Path.of(input.argument("FILE")))))).argument("FILE");
         register("mcp", "Serve read-only project tools over stdio",
-                input -> new McpServer(JSON, Path.of(input.value("project").orElse("."))).listen(System.in, System.out))
+                input -> new McpServer(JSON, Path.of(input.value("project").orElse(".")), VERSION).listen(System.in, System.out))
                 .option("project", "DIR", "Project directory (default current directory)");
         register("check", "Validate without serving", this::check)
                 .argument("FILE").flag("json", "Write structured diagnostics");
@@ -45,7 +51,7 @@ public final class Main {
         register("lsp", "Serve highlighting over standard input/output",
                 input -> exitCode = new LanguageServer(JSON).listen(System.in, System.out));
         register("--version", "Print the installed version",
-                input -> System.out.println("jingle " + Main.class.getPackage().getImplementationVersion()));
+                input -> System.out.println("jingle " + VERSION));
         register("--help", "Show this help", input -> help(System.out));
     }
 
@@ -104,23 +110,7 @@ public final class Main {
 
     private void add(Arguments input) throws IOException {
         if (!"resource".equals(input.argument("KIND"))) throw new UsageException("Expected add resource NAME.");
-        String name = input.argument("NAME");
-        ResourceNames.validate(new Lexer.Token(Lexer.Kind.NAME, name, 0, 0, "NAME"));
-        String stem = ResourceNames.stem(name);
-        Path root = Path.of("resources");
-        ResourceProject.validateRoot(Path.of("."));
-        if (Files.isSymbolicLink(root)) throw new IOException("Expected a local resources directory.");
-        Files.createDirectories(root);
-        Path folder = Files.createDirectory(root.resolve(ResourceNames.directory(stem)));
-        Path file = folder.resolve(stem + ".jgl");
-        Files.writeString(file, """
-                resource %s
-                    endpoint GET "/"
-                        allow public
-                        return {} with 200
-                    end
-                end
-                """.formatted(name), java.nio.file.StandardOpenOption.CREATE_NEW);
+        Path file = Sources.addResource(Path.of(""), input.argument("NAME"));
         System.out.println("Created " + file);
     }
 

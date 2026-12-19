@@ -1,22 +1,26 @@
-package com.kerosenelabs.jingle;
+package com.kerosenelabs.jingle.mcp;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kerosenelabs.jingle.SourceError;
+import com.kerosenelabs.jingle.jsonrpc.JsonRpc;
+import com.kerosenelabs.jingle.project.Sources;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.PrintStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** A single stdio session is bound to its launch directory. No tool accepts a filesystem path. */
-final class McpServer {
-    private static final String VERSION = "2025-11-25";
+public final class McpServer {
+    private static final String PROTOCOL_VERSION = "2025-11-25";
     private static final List<Tool> TOOLS = List.of(
             new Tool("check_project", "Check the project on disk and report the first diagnostic.", null),
             new Tool("list_resources", "List resources, exposed types and checked GET routes.", null),
@@ -34,17 +38,21 @@ final class McpServer {
     }
 
     private final ObjectMapper json;
+    private final JsonRpc rpc;
     private final Path root;
+    private final String version;
     private boolean initialized;
     private boolean ready;
 
-    McpServer(ObjectMapper json, Path root) throws IOException {
+    public McpServer(ObjectMapper json, Path root, String version) throws IOException {
         this.json = json;
+        this.rpc = new JsonRpc(json);
+        this.version = Objects.requireNonNull(version);
         this.root = root.toRealPath();
         if (!java.nio.file.Files.isDirectory(this.root)) throw new IOException("Expected a project directory.");
     }
 
-    void listen(InputStream in, PrintStream out) throws IOException {
+    public void listen(InputStream in, OutputStream out) throws IOException {
         var reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         String line;
         while ((line = reader.readLine()) != null) {
@@ -52,7 +60,7 @@ final class McpServer {
             try {
                 reply = dispatch(json.readTree(line));
             } catch (JsonProcessingException e) {
-                reply = error(null, -32700, "Parse error");
+                reply = rpc.error(null, -32700, "Parse error");
             }
             if (reply != null) {
                 out.write(json.writeValueAsBytes(reply));
@@ -66,7 +74,7 @@ final class McpServer {
         JsonNode id = request.get("id");
         if (!"2.0".equals(request.path("jsonrpc").asText()) || !request.path("method").isTextual()
                 || id != null && !id.isTextual() && !id.isIntegralNumber()) {
-            return error(null, -32600, "Invalid request");
+            return rpc.error(null, -32600, "Invalid request");
         }
         String method = request.get("method").asText();
         if (id == null) {
@@ -74,25 +82,25 @@ final class McpServer {
             return null;
         }
         var params = request.path("params");
-        if (method.equals("ping")) return result(id, Map.of());
+        if (method.equals("ping")) return rpc.result(id, Map.of());
         if (method.equals("initialize") && !initialized) {
-            if (!params.path("protocolVersion").isTextual()) return error(id, -32602, "Missing protocolVersion");
+            if (!params.path("protocolVersion").isTextual()) return rpc.error(id, -32602, "Missing protocolVersion");
             initialized = true;
-            return result(id, Map.of("protocolVersion", VERSION, "capabilities", Map.of("tools", Map.of()),
-                    "serverInfo", Map.of("name", "jingle", "version", Main.class.getPackage().getImplementationVersion())));
+            return rpc.result(id, Map.of("protocolVersion", PROTOCOL_VERSION, "capabilities", Map.of("tools", Map.of()),
+                    "serverInfo", Map.of("name", "jingle", "version", version)));
         }
-        if (!ready) return error(id, -32600, "Initialize the session first.");
-        if (method.equals("tools/list")) return result(id, Map.of("tools", TOOLS.stream().map(Tool::descriptor).toList()));
-        if (!method.equals("tools/call")) return error(id, -32601, "Method not found");
+        if (!ready) return rpc.error(id, -32600, "Initialize the session first.");
+        if (method.equals("tools/list")) return rpc.result(id, Map.of("tools", TOOLS.stream().map(Tool::descriptor).toList()));
+        if (!method.equals("tools/call")) return rpc.error(id, -32601, "Method not found");
 
         String name = params.path("name").asText();
         Tool tool = TOOLS.stream().filter(t -> t.name().equals(name)).findFirst().orElse(null);
-        if (tool == null) return error(id, -32602, "Unknown tool");
+        if (tool == null) return rpc.error(id, -32602, "Unknown tool");
         var args = params.has("arguments") ? params.get("arguments") : json.createObjectNode();
         String key = tool.argument();
         if (!args.isObject() || args.size() != (key == null ? 0 : 1)
                 || key != null && (!args.path(key).isTextual() || args.path(key).asText().isEmpty())) {
-            return error(id, -32602, "Invalid tool arguments");
+            return rpc.error(id, -32602, "Invalid tool arguments");
         }
         try {
             if (!java.nio.file.Files.isDirectory(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
@@ -117,18 +125,7 @@ final class McpServer {
     }
 
     private JsonNode toolResult(JsonNode id, Object data, boolean failed) {
-        return result(id, Map.of("content", List.of(Map.of("type", "text", "text", json.valueToTree(data).toString())),
+        return rpc.result(id, Map.of("content", List.of(Map.of("type", "text", "text", json.valueToTree(data).toString())),
                 "structuredContent", data, "isError", failed));
-    }
-
-    private JsonNode result(JsonNode id, Object value) {
-        return json.valueToTree(Map.of("jsonrpc", "2.0", "id", id, "result", value));
-    }
-
-    private JsonNode error(JsonNode id, int code, String message) {
-        var response = json.createObjectNode().put("jsonrpc", "2.0");
-        response.set("id", id);
-        response.putObject("error").put("code", code).put("message", message);
-        return response;
     }
 }

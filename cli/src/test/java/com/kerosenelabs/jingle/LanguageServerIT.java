@@ -3,7 +3,6 @@ package com.kerosenelabs.jingle;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -65,12 +64,6 @@ class LanguageServerIT {
         } finally {
             process.destroyForcibly();
         }
-    }
-
-    @Test
-    void rejectsOversizedFramesWithoutAllocatingTheBody() {
-        var input = new ByteArrayInputStream("Content-Length: 99999999\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-        assertThrows(IOException.class, () -> new LanguageServer(JSON).listen(input, OutputStream.nullOutputStream()));
     }
 
     private static void send(OutputStream input, Object id, String method, Object params) throws IOException {

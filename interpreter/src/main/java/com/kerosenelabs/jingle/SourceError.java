@@ -7,6 +7,10 @@ public final class SourceError extends IllegalArgumentException {
     private final Diagnostic diagnostic;
     private final String file;
 
+    public static SourceError layout(String file, String message) {
+        return new SourceError(new Lexer.Token(Lexer.Kind.INVALID, "", 0, 0, file), "JGL202", message);
+    }
+
     SourceError(Lexer.Token token, String code, String message) {
         super(message);
         file = token.file();

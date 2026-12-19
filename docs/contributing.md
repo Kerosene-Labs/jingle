@@ -17,7 +17,7 @@ Describe supported behavior in the present tense. Keep proposals in the [design]
 
 ## Verify the user path
 
-Run `./mvnw clean verify` on Java 21. This builds the interpreter and CLI. Test `./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'` and `./jingle check fixtures/invalid/unknown-name.jgl` from the root. Expect a 200 response and a JGL108 error with exit code 1 respectively. Keep examples runnable from the packaged JAR. A source change must take effect on the next invocation without rebuilding the interpreter.
+Run `./mvnw clean verify` on Java 21. This builds all [six Maven modules](dependencies.md#maven-modules) and checks the executable JAR. Keep unit tests with the owning module and exercise both protocols through the packaged CLI in [McpIT](../cli/src/test/java/com/kerosenelabs/jingle/McpIT.java) and [LanguageServerIT](../cli/src/test/java/com/kerosenelabs/jingle/LanguageServerIT.java). Test `./jingle eval docs/examples/greeting.jgl '/hello/Ada?visits=2'` and `./jingle check fixtures/invalid/unknown-name.jgl` from the root. Expect a 200 response and a JGL108 error with exit code 1 respectively. Keep examples runnable from the packaged JAR. A source change must take effect on the next invocation without rebuilding the interpreter.
 
 For [Zed](zed.md) changes, build the adapter separately and check a `.jgl` file with an unfinished string. For [Arg and Kindling](dependencies.md) upgrades, compare the registry and source-tag builds. Check CLI output and exit codes for Arg changes. Compare HTTPS with `eval` for Kindling changes.
 

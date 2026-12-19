@@ -25,6 +25,21 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-project</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-lsp</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-mcp</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>io.kerosenelabs</groupId>
             <artifactId>arg</artifactId>
             <version>0.2.0</version>

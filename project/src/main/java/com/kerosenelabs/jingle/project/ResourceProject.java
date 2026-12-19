@@ -1,21 +1,20 @@
-package com.kerosenelabs.jingle;
+package com.kerosenelabs.jingle.project;
 
-import com.kerosenelabs.jingle.Lexer.Token;
+import com.kerosenelabs.jingle.Program;
+import com.kerosenelabs.jingle.ResourceChecker;
+import com.kerosenelabs.jingle.ResourceNames;
+import com.kerosenelabs.jingle.SourceError;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 final class ResourceProject {
     private final Path root;
-    private final Map<String, Program.Shape> shapes = new LinkedHashMap<>();
-    private final List<Parser> pending = new ArrayList<>();
+    private final ResourceChecker checker = new ResourceChecker();
 
     ResourceProject(Path root) {
         this.root = root;
@@ -27,7 +26,7 @@ final class ResourceProject {
                 String name = path.getFileName().toString();
                 if (name.equals("src") || name.equals("application") || name.equals("endpoints")
                         || name.endsWith(".jgl")) {
-                    throw new SourceError(new Token(Lexer.Kind.INVALID, "", 0, 0, name), "JGL202",
+                    throw SourceError.layout(name,
                             "Cannot combine " + name + " with resources/. Put endpoints in a resource definition.");
                 }
             }
@@ -39,33 +38,27 @@ final class ResourceProject {
         types(root.resolve("types"));
         Path resources = root.resolve("resources");
         for (Path folder : children(resources)) resource(folder);
-        if (pending.isEmpty()) throw layout(resources, "Create a resource directory with a singular definition file.");
-
-        var endpoints = new ArrayList<Program.Endpoint>();
-        var routes = new LinkedHashMap<Route, Token>();
-        for (Parser parser : pending) endpoints.add(parser.endpoint(routes, shapes));
-        return new Program(endpoints, shapes);
+        return checker.check();
     }
 
     private void resource(Path folder) throws IOException {
         String directory = folder.getFileName().toString();
-        var symbols = new Symbols();
+        var scope = checker.newScope();
         Path definition = null;
         for (Path file : children(folder)) {
             String name = file.getFileName().toString();
             if (name.equals("types")) {
                 types(file);
             } else if (name.equals("lib")) {
-                helpers(file, symbols);
+                helpers(file, scope);
             } else if (name.endsWith(".jgl") && Files.isRegularFile(file, NOFOLLOW_LINKS)) {
                 String stem = name.substring(0, name.length() - 4);
                 if (ResourceNames.directory(stem).equals(directory)) {
                     if (definition != null) throw layout(file, "Multiple definitions for " + directory + ".");
                     definition = file;
                 } else if (ResourceNames.SUPPORT.contains(stem)) {
-                    Parser helper = parser(file, symbols);
-                    if (stem.equals("service")) helper.helpers();
-                    else helper.requireEmpty();
+                    if (stem.equals("service")) scope.helper(relative(file), Sources.read(file));
+                    else checker.reserved(relative(file), Sources.read(file));
                 } else {
                     throw layout(file, "Unrecognized file. Put helpers in lib/" + name + ".");
                 }
@@ -74,36 +67,30 @@ final class ResourceProject {
             }
         }
         if (definition == null) throw layout(folder, "Missing singular resource definition in " + directory + ".");
-        Token name = parser(definition, symbols).resource(pending);
-        String expected = ResourceNames.stem(name.text()) + ".jgl";
-        if (!expected.equals(definition.getFileName().toString())) {
-            throw new SourceError(name, "JGL202", "Expected definition file " + expected + ".");
-        }
-        symbols.checkAll();
+        scope.definition(relative(definition), Sources.read(definition));
     }
 
-    private void helpers(Path folder, Symbols symbols) throws IOException {
+    private void helpers(Path folder, ResourceChecker.Scope scope) throws IOException {
         for (Path file : children(folder)) {
-            if (Files.isDirectory(file, NOFOLLOW_LINKS)) helpers(file, symbols);
-            else parser(file, symbols).helpers();
+            if (Files.isDirectory(file, NOFOLLOW_LINKS)) helpers(file, scope);
+            else scope.helper(relative(file), source(file));
         }
     }
 
     private void types(Path folder) throws IOException {
         if (!Files.exists(folder, NOFOLLOW_LINKS)) return;
-        for (Path file : children(folder)) {
-            var shape = parser(file, new Symbols()).shape();
-            var previous = shapes.putIfAbsent(shape.name().text(), shape);
-            if (previous != null) throw new SourceError(shape.name(), "JGL203",
-                    "Type already declared at " + previous.name().location() + ".");
-        }
+        for (Path file : children(folder)) checker.type(relative(file), source(file));
     }
 
-    private Parser parser(Path file, Symbols symbols) throws IOException {
+    private String source(Path file) throws IOException {
         if (!file.toString().endsWith(".jgl") || !Files.isRegularFile(file, NOFOLLOW_LINKS)) {
             throw layout(file, "Expected a regular .jgl file.");
         }
-        return new Parser(Sources.name(root.relativize(file)), Sources.read(file), symbols);
+        return Sources.read(file);
+    }
+
+    private String relative(Path file) {
+        return Sources.name(root.relativize(file));
     }
 
     private List<Path> children(Path folder) throws IOException {
@@ -114,7 +101,6 @@ final class ResourceProject {
     }
 
     private SourceError layout(Path file, String message) {
-        return new SourceError(new Token(Lexer.Kind.INVALID, "", 0, 0,
-                Sources.name(root.relativize(file))), "JGL202", message);
+        return SourceError.layout(relative(file), message);
     }
 }

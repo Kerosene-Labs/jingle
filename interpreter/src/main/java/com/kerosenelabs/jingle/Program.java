@@ -53,13 +53,17 @@ public final class Program {
         var pending = new ArrayList<Parser>();
         for (Parser file : files) file.declarations(pending);
         symbols.checkAll();
-        var endpoints = new ArrayList<Endpoint>();
-        var routes = new LinkedHashMap<Route, Lexer.Token>();
-        for (Parser parser : pending) endpoints.add(parser.endpoint(routes, Map.of()));
-        if (endpoints.isEmpty()) {
+        if (pending.isEmpty()) {
             throw new SourceError(files.getFirst().current(), "JGL001", "Declare at least one GET endpoint.");
         }
-        return new Program(endpoints, Map.of());
+        return linkEndpoints(pending, Map.of());
+    }
+
+    static Program linkEndpoints(List<Parser> pending, Map<String, Shape> shapes) {
+        var endpoints = new ArrayList<Endpoint>();
+        var routes = new LinkedHashMap<Route, Lexer.Token>();
+        for (Parser parser : pending) endpoints.add(parser.endpoint(routes, shapes));
+        return new Program(endpoints, shapes);
     }
 
     static Literal constant(Lexer.Token name, Expression value) {
