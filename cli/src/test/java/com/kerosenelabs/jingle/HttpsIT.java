@@ -235,19 +235,18 @@ class HttpsIT {
             try (var client = clientTrusting(cert)) {
                 var root = client.send(HttpRequest.newBuilder(origin.resolve("/"))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
-                assertEquals(200, root.statusCode());
-                assertEquals("text/html; charset=utf-8", root.headers().firstValue("Content-Type").orElseThrow());
-                assertEquals(WebUi.CSP, root.headers().firstValue("Content-Security-Policy").orElseThrow());
-                assertEquals("nosniff", root.headers().firstValue("X-Content-Type-Options").orElseThrow());
-                assertEquals("no-store", root.headers().firstValue("Cache-Control").orElseThrow());
-                assertTrue(root.body().contains("/api/reports/{name}"), root.body());
-                assertFalse(root.body().toLowerCase().contains("<style"), root.body());
+                assertEquals(302, root.statusCode());
+                assertEquals("/web", root.headers().firstValue("Location").orElseThrow());
+                assertEquals("", root.body());
 
                 var web = client.send(HttpRequest.newBuilder(origin.resolve("/web"))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, web.statusCode());
                 assertEquals("text/html; charset=utf-8", web.headers().firstValue("Content-Type").orElseThrow());
                 assertEquals(WebUi.CSP, web.headers().firstValue("Content-Security-Policy").orElseThrow());
+                assertEquals("nosniff", web.headers().firstValue("X-Content-Type-Options").orElseThrow());
+                assertEquals("no-store", web.headers().firstValue("Cache-Control").orElseThrow());
+                assertTrue(web.body().contains("/api/reports/{name}"), web.body());
 
                 var css = client.send(HttpRequest.newBuilder(origin.resolve("/web/_assets/styles.css"))
                         .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());

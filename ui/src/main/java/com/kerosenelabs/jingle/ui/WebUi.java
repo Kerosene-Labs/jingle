@@ -22,10 +22,6 @@ public final class WebUi {
     public static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; "
             + "img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
-    private static final String HTML_TYPE = "text/html; charset=utf-8";
-    private static final String CSS_TYPE = "text/css; charset=utf-8";
-    private static final String JS_TYPE = "text/javascript; charset=utf-8";
-
     private static final Map<String, String> HTML_HEADERS = Map.of(
             "Content-Security-Policy", CSP,
             "X-Content-Type-Options", "nosniff",
@@ -64,7 +60,12 @@ public final class WebUi {
         }
         String path = stripQuery(target);
 
-        if (path.equals("/") || path.equals(Program.WEB_PREFIX) || path.equals(Program.WEB_PREFIX + "/")) {
+        if (path.equals("/")) {
+            if (!verb.equals("GET")) return methodNotAllowed("GET");
+            // Temporary, because browsers remember a permanent redirect for whatever runs on this port next.
+            return new WebResponse(302, null, Map.of("Location", Program.WEB_PREFIX, "Cache-Control", "no-store"), null);
+        }
+        if (path.equals(Program.WEB_PREFIX) || path.equals(Program.WEB_PREFIX + "/")) {
             if (!verb.equals("GET")) return methodNotAllowed("GET");
             return html(200, HtmlRenderer.overview(inspection));
         }
@@ -75,11 +76,11 @@ public final class WebUi {
         String rest = path.substring(Program.WEB_PREFIX.length() + 1);
         if (rest.equals("_assets/htmx.min.js")) {
             if (!verb.equals("GET")) return methodNotAllowed("GET");
-            return new WebResponse(200, JS_TYPE, ASSET_HEADERS, HTMX_JS);
+            return new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, HTMX_JS);
         }
         if (rest.equals("_assets/styles.css")) {
             if (!verb.equals("GET")) return methodNotAllowed("GET");
-            return new WebResponse(200, CSS_TYPE, ASSET_HEADERS, STYLES_CSS);
+            return new WebResponse(200, WebResponse.Content.CSS, ASSET_HEADERS, STYLES_CSS);
         }
 
         String[] parts = rest.split("/", -1);
@@ -194,13 +195,13 @@ public final class WebUi {
     }
 
     private static WebResponse html(int status, String body) {
-        return new WebResponse(status, HTML_TYPE, HTML_HEADERS, body);
+        return new WebResponse(status, WebResponse.Content.HTML, HTML_HEADERS, body);
     }
 
     private static WebResponse methodNotAllowed(String allow) {
         var headers = new LinkedHashMap<>(HTML_HEADERS);
         headers.put("Allow", allow);
-        return new WebResponse(405, HTML_TYPE, headers,
+        return new WebResponse(405, WebResponse.Content.HTML, headers,
                 HtmlRenderer.errorPage(405, "Method Not Allowed", "Allowed method: " + allow + "."));
     }
 

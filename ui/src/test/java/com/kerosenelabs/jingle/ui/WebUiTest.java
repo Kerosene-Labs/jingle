@@ -31,8 +31,19 @@ class WebUiTest {
     }
 
     @Test
+    void rootRedirectsToTheOverview() {
+        for (String target : new String[]{"/", "/?x=1"}) {
+            var root = get(shop, target);
+            assertEquals(302, root.status());
+            assertEquals("/web", root.headers().get("Location"));
+            assertNull(root.body());
+        }
+        assertEquals(405, shop.handle("POST", "/", null, null, false).status());
+    }
+
+    @Test
     void pagesListRoutesTypesAndResources() {
-        for (String target : new String[]{"/", "/web", "/web/", "/web?tab=1"}) {
+        for (String target : new String[]{"/web", "/web/", "/web?tab=1"}) {
             var page = get(shop, target);
             assertEquals(200, page.status());
             assertTrue(page.body().contains("/api/items/{title}"), page.body());
@@ -143,7 +154,7 @@ class WebUiTest {
     @Test
     void pagesSatisfyTheContentSecurityPolicy() {
         for (var page : pages()) {
-            assertEquals("text/html; charset=utf-8", page.contentType());
+            assertEquals(WebResponse.Content.HTML, page.content());
             assertEquals(WebUi.CSP, page.headers().get("Content-Security-Policy"));
             assertEquals("nosniff", page.headers().get("X-Content-Type-Options"));
             assertEquals("no-store", page.headers().get("Cache-Control"));
@@ -158,10 +169,10 @@ class WebUiTest {
     @Test
     void servesPinnedAssets() {
         var js = get(shop, "/web/_assets/htmx.min.js");
-        assertEquals("text/javascript; charset=utf-8", js.contentType());
+        assertEquals(WebResponse.Content.JAVASCRIPT, js.content());
         assertTrue(js.body().contains("version:\"2.0.11\""));
         var css = get(shop, "/web/_assets/styles.css");
-        assertEquals("text/css; charset=utf-8", css.contentType());
+        assertEquals(WebResponse.Content.CSS, css.content());
         assertTrue(css.body().startsWith("/*! tailwindcss v4.3.5 "));
         assertEquals("public, max-age=3600", css.headers().get("Cache-Control"));
         assertEquals(405, shop.handle("POST", "/web/_assets/styles.css", null, null, false).status());

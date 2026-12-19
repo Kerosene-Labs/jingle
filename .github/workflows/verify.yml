@@ -25,8 +25,8 @@ jobs:
           git clone --depth 1 --branch v0.2.0 https://github.com/Kerosene-Labs/arg.git "$RUNNER_TEMP/arg"
           test "$(git -C "$RUNNER_TEMP/arg" rev-parse HEAD)" = "20d152de0e0c941a458c65521419af01048a388b"
           ./mvnw -B -ntp -f "$RUNNER_TEMP/arg/pom.xml" clean install
-          git clone --depth 1 --branch v0.7.0 https://github.com/Kerosene-Labs/kindling.git "$RUNNER_TEMP/kindling"
-          test "$(git -C "$RUNNER_TEMP/kindling" rev-parse HEAD)" = "83bc9fb4e3e0072a9ef25623f7ca5cbec80b60a4"
+          git clone --depth 1 --branch v0.8.0 https://github.com/Kerosene-Labs/kindling.git "$RUNNER_TEMP/kindling"
+          test "$(git -C "$RUNNER_TEMP/kindling" rev-parse HEAD)" = "0317fc76ac85fa29668739b5d5962f1aa44d9b86"
           ./mvnw -B -ntp -f "$RUNNER_TEMP/kindling/pom.xml" clean install
       - name: Verify the interpreter, packaged CLI, LSP and HTTPS server
         run: |

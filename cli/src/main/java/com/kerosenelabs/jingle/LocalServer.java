@@ -155,14 +155,10 @@ final class LocalServer extends RequestHandler {
             boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
             WebResponse web = webUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest);
             var headers = new HashMap<String, String>(web.headers());
-            headers.keySet().removeIf(name -> name.equalsIgnoreCase("Content-Type"));
-            if (web.status() != 204 && web.contentType() != null) {
-                headers.put("Content-Type", web.contentType());
-            }
             headers.put(REQUEST_ID, id);
             var builder = new HttpResponse.Builder().headers(headers).status(status(web.status()));
-            if (web.status() != 204 && web.body() != null) {
-                builder.content(web.body());
+            if (web.body() != null) {
+                builder.contentType(mimeType(web.content())).content(web.body());
             }
             var response = builder.build();
             log.webRequest(id, method, route, web.status(), System.nanoTime() - started);
@@ -212,11 +208,20 @@ final class LocalServer extends RequestHandler {
         return body;
     }
 
+    private static MimeType mimeType(WebResponse.Content content) {
+        return switch (content) {
+            case HTML -> MimeType.TEXT_HTML;
+            case CSS -> MimeType.TEXT_CSS;
+            case JAVASCRIPT -> MimeType.TEXT_JAVASCRIPT;
+        };
+    }
+
     private static HttpStatus status(int status) {
         return switch (status) {
             case 200 -> HttpStatus.OK;
             case 201 -> HttpStatus.CREATED;
             case 204 -> HttpStatus.NO_CONTENT;
+            case 302 -> HttpStatus.FOUND;
             case 405 -> HttpStatus.METHOD_NOT_ALLOWED;
             case 409 -> HttpStatus.CONFLICT;
             case 413 -> HttpStatus.PAYLOAD_TOO_LARGE;

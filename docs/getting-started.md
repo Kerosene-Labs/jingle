@@ -140,7 +140,7 @@ Startup prints the path to a temporary certificate, the loopback URL on `127.0.0
 curl --cacert '/path/from/startup/localhost.pem' 'https://127.0.0.1:8443/api/hello/Ada?visits=2'
 ```
 
-The HTTP body is `{"message":"Hello, Ada","visits":2}`. Requests to unprefixed paths such as `/hello/Ada?visits=2` return 404. Open `https://127.0.0.1:8443/web` (or `/`) in a browser to explore and test routes interactively. The status travels in the HTTP response. `eval` includes both in its terminal output. Press Ctrl+C to stop. Restart after editing the source or when the one-day certificate expires. Each launch creates a new certificate. Your system trust store is unchanged.
+The HTTP body is `{"message":"Hello, Ada","visits":2}`. Requests to unprefixed paths such as `/hello/Ada?visits=2` return 404. Open `https://127.0.0.1:8443/web` in a browser to explore and test routes interactively. The status travels in the HTTP response. `eval` includes both in its terminal output. Press Ctrl+C to stop. Restart after editing the source or when the one-day certificate expires. Each launch creates a new certificate. Your system trust store is unchanged.
 
 The server logs each request to stderr.
 

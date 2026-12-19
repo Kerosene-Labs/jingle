@@ -14,7 +14,7 @@ Open the `Web UI:` URL from the startup output. Your browser will warn about the
 
 | Path | Shows |
 | --- | --- |
-| `/` and `/web` | Every resource, type and route |
+| `/web` | Every resource, type and route. `/` redirects here |
 | `/web/resources/{name}` | The routes of a resource with its owned and returned types |
 | `/web/types/{name}` | The fields of a type and the routes that return it |
 | `/web/routes/{index}` | The inputs of a route, a form to call it and the latest result |
