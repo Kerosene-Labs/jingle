@@ -294,9 +294,13 @@ final class Parser {
                 javaImport();
                 continue;
             }
+            if (current().kind() == Kind.NAME && (current().text().equals("every") || current().text().equals("schedule"))) {
+                jobDeclaration();
+                continue;
+            }
             boolean function = take("function");
             if (!function && !take("let")) {
-                throw syntax("Expected endpoint, function, import or let.");
+                throw syntax("Expected endpoint, function, import, let, every or schedule.");
             }
             Token name = newName(Map.of());
             var parameters = new LinkedHashMap<String, Property>();
@@ -313,6 +317,73 @@ final class Parser {
             if (function) skipBody();
             else skipLine();
         }
+    }
+
+    private void jobDeclaration() {
+        Token origin = current();
+        String schedule;
+        if (origin.text().equals("schedule")) {
+            position++;
+            schedule = string().strip();
+            if (schedule.isEmpty()) {
+                throw new SourceError(origin, "JGL220", "Expected a non-empty 5-field cron expression.");
+            }
+        } else {
+            position++; // consume "every"
+            if (current().kind() == Kind.INTEGER) {
+                Token countToken = current();
+                int count;
+                try {
+                    count = Integer.parseInt(countToken.text());
+                } catch (NumberFormatException invalid) {
+                    throw new SourceError(countToken, "JGL220", "Schedule interval must be a positive whole number.");
+                }
+                if (count <= 0) {
+                    throw new SourceError(countToken, "JGL220", "Schedule interval must be a positive whole number.");
+                }
+                position++;
+                Token unit = current();
+                String unitText = unit.text();
+                if (!unitText.equals("second") && !unitText.equals("seconds")
+                        && !unitText.equals("minute") && !unitText.equals("minutes")
+                        && !unitText.equals("hour") && !unitText.equals("hours")) {
+                    throw new SourceError(unit, "JGL220", "Expected second(s), minute(s), or hour(s).");
+                }
+                position++;
+                schedule = "every " + count + " " + unitText;
+            } else if (current().kind() == Kind.NAME && current().text().equals("day")) {
+                position++;
+                if (current().kind() != Kind.NAME || !current().text().equals("at")) {
+                    throw new SourceError(current(), "JGL220", "Expected 'at \"HH:MM\"' after 'every day'.");
+                }
+                position++;
+                String time = string().strip();
+                if (!time.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]")) {
+                    throw new SourceError(origin, "JGL220", "Expected 24-hour time \"HH:MM\" (for example, \"09:00\").");
+                }
+                schedule = "every day at " + time;
+            } else if (current().kind() == Kind.NAME && (current().text().equals("second")
+                    || current().text().equals("minute") || current().text().equals("hour"))) {
+                schedule = "every 1 " + current().text() + "s";
+                position++;
+            } else {
+                throw new SourceError(current(), "JGL220", "Expected interval (e.g. '15 minutes', 'hour', or 'day at \"09:00\"').");
+            }
+        }
+        endLine();
+        open();
+        if (current().kind() != Kind.NAME || !current().text().equals("run")) {
+            throw new SourceError(current(), "JGL220", "Expected 'run <function>' inside a scheduled job block.");
+        }
+        position++;
+        Token target = current();
+        if (target.kind() != Kind.NAME) {
+            throw new SourceError(target, "JGL220", "Expected a function name after 'run'.");
+        }
+        position++;
+        endLine();
+        close();
+        symbols.addJob(new Job(schedule, target, origin));
     }
 
     private void readParameters(Map<String, Property> parameters) {

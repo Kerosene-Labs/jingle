@@ -4,7 +4,7 @@
 
 **Write less. Get some REST.**
 
-An agent-first, statically typed language for REST APIs, SQLite-backed services, and internal tools.
+Think **laser-focused Laravel on the JVM** — minus the 40-file boilerplate ceremony, the webpack grief, and the "why does this need a build step?" sigh.
 
 [![Verify Jingle](https://github.com/Kerosene-Labs/jingle/actions/workflows/verify.yml/badge.svg)](https://github.com/Kerosene-Labs/jingle/actions/workflows/verify.yml)
 
@@ -12,9 +12,11 @@ An agent-first, statically typed language for REST APIs, SQLite-backed services,
 
 ---
 
-Build an API, a data-backed internal tool, or a small team service in readable `.jgl` files. Declare routes, typed inputs, response shapes, and SQLite resources—no framework boilerplate, no build step for your app code. The Java 21 runtime checks the entire project before serving a single request and interprets your source directly.
+Jingle is a statically typed, readable, batteries-included language for shipping real REST APIs, database-backed internal tools, and team apps in `.jgl` files your coworkers (and your coding agents) can actually read without squinting.
 
-Because the CLI, language server, and MCP server all share the same semantic checker, humans and coding agents see the exact same routes, types, diagnostics, and impact graph.
+Drop in your routes, models, auth rules, and cron jobs. Hit `jingle run --watch`. You instantly get a checked JSON API, a **Liquid Glass** admin console with tables and slide-over drawers, an **OpenAPI 3.1** spec, **SQLite out of the box** (or **PostgreSQL/MySQL with HikariCP** when you outgrow a single file), and built-in user accounts. No frontend repo. No migration circus. No framework tax.
+
+Because the CLI, formatter, LSP, and MCP server all share the exact same semantic checker, humans and AI agents are always looking at the same truth.
 
 ## A taste of Jingle
 
@@ -31,11 +33,11 @@ web resource Report
         return {"label": label(name)} with 200
 ```
 
-- **Four-space indentation** defines blocks—no braces, no `end` keywords.
-- **Explicit imports** keep every file self-contained and easy to trace.
-- **Static checks before startup** catch missing or mistyped response fields, overlapping routes, missing path bindings, unresolved imports, and branches that fail to return.
-- **Runtime boundary validation** checks and converts path, query, and JSON body inputs before running your endpoint logic.
-- **Built-in web console** turns any `web resource` into browser forms under `/web`.
+- **Four-space indentation** defines blocks—no braces, no semicolons, no `end` soup.
+- **Explicit imports** keep every file honest and traceable.
+- **Static checks before startup** catch missing or mistyped response fields, overlapping routes, missing path bindings, bad cron schedules, and branches that forget to return.
+- **Runtime boundary validation** checks and converts path, query, and JSON body inputs before your handler ever runs.
+- **Built-in Liquid Glass console** turns any `persistent web resource` into a real table + drilldown/create drawer UI at `/web` — complete with foreign-key dropdowns and zero hand-written HTML.
 
 ## Quickstart
 
@@ -76,10 +78,12 @@ Open the printed **Web UI** URL to use your endpoints as browser forms under `/w
 
 | Capability | Summary | Learn more |
 | --- | --- | --- |
-| **REST endpoints** | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`; typed path, query, and JSON body inputs; checked `200` response shapes | [Request handling](docs/reference.md#request-handling) |
+| **REST endpoints** | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`; typed path, query, and JSON body inputs; checked `200` response shapes; auto-generated `/openapi.json` | [Request handling](docs/reference.md#request-handling) |
 | **Multi-file projects** | Resource-scoped helpers, explicit imports, shared types, typed functions with `if`/`else if`/`else`, `Result of T or E`, `Optional of T`, `Number` arithmetic, validated scalars (`Email`, `URL`, `Timestamp`, `Decimal`), lists, and bounded `for each` loops | [Resources & types](docs/resources.md) · [Arrays & loops](docs/reference.md#arrays-and-loops) |
-| **SQLite persistence** | `persistent resource` tables with UUIDs, defaults, uniqueness, foreign keys, and opt-in CRUD routes | [Persistence reference](docs/reference.md#persistent-resources) |
-| **Built-in web console** | Add `web` to any resource to serve server-rendered forms and tables at `/web` with no UI code | [Web console guide](docs/ui.md) |
+| **SQLite & JDBC persistence** | `persistent resource` tables with automatic UUID PKs, defaults, uniqueness, foreign keys, and opt-in CRUD routes — SQLite by default, any JDBC server via `jingle.toml` + HikariCP | [Persistence reference](docs/reference.md#persistent-resources) |
+| **Built-in auth & roles** | PBKDF2 users, SHA-256 session tokens, cookies + Bearer auth, `/web/login`, `jingle user-add/list/remove`, and `allow public` / `authenticated` / `role "admin"` | [Shared HTTPS & Auth](docs/reference.md#shared-https) |
+| **Background cron jobs** | `every 15 minutes`, `every hour`, `every day at "09:00"`, or `schedule "*/5 * * * *"` with overlap protection and failure isolation | [Scheduled jobs](docs/reference.md#scheduled-jobs) |
+| **Liquid Glass web console** | Add `web` to any resource for server-rendered Pebble tables, drilldown/delete drawers, create drawers, and FK `<select>` dropdowns at `/web` | [Web console guide](docs/ui.md) |
 | **Java interop** | Import static JDK or Maven Central methods, lock dependencies, and handle checked failures exhaustively with `match` | [Java interop guide](docs/java.md) |
 
 ## Examples

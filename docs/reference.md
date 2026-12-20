@@ -350,6 +350,27 @@ Invoke with `./jingle`, `jingle` on `PATH`, or `java -jar cli/target/jingle.jar`
 - Use `--` before filenames starting with `--`.
 - **Exit codes:** `0` success (including `eval` returning HTTP 4xx/5xx), `1` source error (or `lsp` EOF before shutdown), `2` usage/file/encoding/startup error.
 
+## Scheduled jobs
+
+Declare recurring background jobs directly inside any `resource` or `web resource` block. Each job targets a zero-argument function in the same resource (including helpers calling `import java`):
+
+```jingle
+every 15 minutes
+    run cleanup
+
+every hour
+    run heartbeat
+
+every day at "09:30"
+    run digest
+
+schedule "*/5 * * * *"
+    run sync
+```
+
+- **Supported schedules:** `every N second(s)|minute(s)|hour(s)`, singular `every second|minute|hour`, `every day at "HH:MM"` (24-hour UTC), and 5-field UTC cron expressions (`min hour dom month dow` with `*`, `*/step`, ranges, comma lists, and Sunday as `0` or `7`).
+- **Runtime behavior:** Jobs run on daemon virtual threads during `jingle run` (restarted cleanly on `--watch` reloads). Each job has per-job overlap protection (skips concurrent triggers while still running) and failure isolation (logs `job_failed` without stopping the scheduler or server).
+
 ## Shared HTTPS
 
 When running with a project database, Jingle also provides built-in user & session auth:

@@ -40,6 +40,13 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
                 types, routes, program.models());
     }
 
+    /** A scheduled background job declared inside a resource. */
+    public record Job(String resource, String schedule, String target, Location source) {}
+
+    public List<Job> jobs(Program program) {
+        return program.jobs();
+    }
+
     /** web says whether the web console shows the resource. It does not change who may call its API routes. */
     public record Resource(String name, boolean web, boolean persistent, List<Operation> routes, List<Shape> types) {}
 

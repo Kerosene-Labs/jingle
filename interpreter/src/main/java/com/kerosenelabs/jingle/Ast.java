@@ -65,12 +65,19 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     record Import(Token name, Token path) {}
     /** The imported name at its import line and at its declaration. */
     record LinkedImport(Token name, Token declaration) {}
+    /** Scheduled background job declared inside a resource block. */
+    record Job(String schedule, Token target, Token origin) {}
+
     /** The web console shows a scope marked web. Every scope keeps its API routes. */
     record Scope(Token resource, boolean web, Token end, List<LinkedImport> imports, List<Definition> definitions,
-                 List<Endpoint> endpoints, Persistence.Declaration persistence) {
+                 List<Endpoint> endpoints, Persistence.Declaration persistence, List<Job> jobs) {
         Scope(Token resource, boolean web, Token end, List<LinkedImport> imports, List<Definition> definitions,
               List<Endpoint> endpoints) {
-            this(resource, web, end, imports, definitions, endpoints, null);
+            this(resource, web, end, imports, definitions, endpoints, null, List.of());
+        }
+        Scope(Token resource, boolean web, Token end, List<LinkedImport> imports, List<Definition> definitions,
+              List<Endpoint> endpoints, Persistence.Declaration persistence) {
+            this(resource, web, end, imports, definitions, endpoints, persistence, List.of());
         }
     }
     record Definition(Token name, List<Property> parameters, boolean function, Type type,

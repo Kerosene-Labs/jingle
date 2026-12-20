@@ -26,8 +26,13 @@ final class Symbols {
     private final Map<String, Token> names = new LinkedHashMap<>();
     private final Map<String, Declaration> declarations = new LinkedHashMap<>();
     private final Map<String, Definition> resolved = new LinkedHashMap<>();
+    private final List<Job> pendingJobs = new ArrayList<>();
     private final Set<String> resolving = new HashSet<>();
     private int depth;
+
+    void addJob(Job job) {
+        pendingJobs.add(job);
+    }
 
     void declare(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {
         register(name);
@@ -166,8 +171,21 @@ final class Symbols {
                 failures.add(problem);
             }
         }
+        var linkedJobs = new ArrayList<Job>();
+        for (var job : pendingJobs) {
+            var def = resolved.get(job.target().text());
+            if (def == null) {
+                failures.add(SourceError.unknown(job.target(), resolved.keySet()));
+            } else if (!def.function() || !def.parameters().isEmpty()) {
+                failures.add(new SourceError(job.target(), "JGL220",
+                        "Scheduled job target '" + job.target().text() + "' must be a zero-argument function."));
+            } else {
+                linkedJobs.add(job);
+            }
+        }
         var linked = imports.values().stream().flatMap(file -> file.values().stream()).toList();
-        return new Scope(resource, web, end, linked, List.copyOf(resolved.values()), List.copyOf(endpoints));
+        return new Scope(resource, web, end, linked, List.copyOf(resolved.values()), List.copyOf(endpoints),
+                null, List.copyOf(linkedJobs));
     }
 
     /** Unused imports in source order. Skip files with an unresolved endpoint, because it may hide a use. */

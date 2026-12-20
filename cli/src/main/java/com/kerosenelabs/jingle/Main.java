@@ -456,12 +456,22 @@ public final class Main {
             var log = new ServerLog(System.err, format, JSON, console);
             if (input.has("watch")) {
                 var activeStorage = new java.util.concurrent.atomic.AtomicReference<>(initial.storage());
+                var activeScheduler = new java.util.concurrent.atomic.AtomicReference<JobScheduler>();
                 try (var live = new LiveProgram(project, program, webUi, () -> {
                     var next = loadForExecution(input);
                     var previous = activeStorage.getAndSet(next.storage());
                     if (previous != null && previous != initial.storage()) previous.close();
                     return next.program();
-                }, p -> new WebUi(p, name), log)) {
+                }, p -> {
+                    var nextScheduler = new JobScheduler(p.jobs(), () -> p, System.err);
+                    nextScheduler.start();
+                    var prevScheduler = activeScheduler.getAndSet(nextScheduler);
+                    if (prevScheduler != null) prevScheduler.close();
+                    return new WebUi(p, name);
+                }, log)) {
+                    var initialScheduler = new JobScheduler(program.jobs(), live::program, System.err);
+                    initialScheduler.start();
+                    activeScheduler.set(initialScheduler);
                     live.start(300);
                     System.err.println(console.purple("Watching ") + console.cyan(project.toString())
                             + console.dim(" for .jgl changes..."));
@@ -469,13 +479,18 @@ public final class Main {
                             activeStorage.get() == null ? null : activeStorage.get().auth(), live::program)
                             .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
                 } finally {
+                    var s = activeScheduler.getAndSet(null);
+                    if (s != null) s.close();
                     var current = activeStorage.getAndSet(null);
                     if (current != null && current != initial.storage()) current.close();
                 }
             } else {
-                new LocalServer(program::evaluate, console, () -> webUi, () -> OpenApi.spec(program, name), JSON, log, access,
-                        initial.storage() == null ? null : initial.storage().auth(), () -> program)
-                        .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
+                try (var scheduler = new JobScheduler(program.jobs(), () -> program, System.err)) {
+                    scheduler.start();
+                    new LocalServer(program::evaluate, console, () -> webUi, () -> OpenApi.spec(program, name), JSON, log, access,
+                            initial.storage() == null ? null : initial.storage().auth(), () -> program)
+                            .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
+                }
             }
         }
     }

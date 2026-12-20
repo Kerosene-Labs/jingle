@@ -11,7 +11,7 @@ import java.util.Set;
 final class Layout {
     private static final int WIDTH = 4;
     private static final Set<String> OPENERS = Set.of("persistent", "web", "resource", "type", "function", "endpoint",
-            "for", "if", "else", "match", "on");
+            "for", "if", "else", "match", "on", "every", "schedule");
 
     private Layout() {}
 

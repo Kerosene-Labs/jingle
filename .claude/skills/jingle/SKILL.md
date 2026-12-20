@@ -161,3 +161,21 @@ jingle run PROJECT --port 0 --watch
 - Bind exact `public static` methods with `import java "pkg.Class.method" as alias`, declaring `accepts`, `returns`, and any `fails with Variant on "ExceptionClass"`.
 - Fallible imports require an exhaustive `match alias(...)` with `on success name` and every declared failure variant.
 - Manage Maven Central JARs with `jingle install [GROUP:ARTIFACT:VERSION]` and `jingle remove GROUP:ARTIFACT`. Review any added JAR before running, because Java calls execute with full JVM permissions.
+
+## 8. Scheduled background jobs
+
+Declare recurring tasks inside any `resource` or `web resource` targeting a zero-argument function in the same resource:
+
+```jingle
+every 15 minutes
+    run cleanup
+
+every day at "09:30"
+    run digest
+
+schedule "*/5 * * * *"
+    run sync
+```
+
+- Supports `every N second(s)|minute(s)|hour(s)`, `every second|minute|hour`, `every day at "HH:MM"` (UTC), and 5-field UTC cron.
+- Runs automatically on virtual threads during `jingle run` with overlap protection and failure isolation.

@@ -96,6 +96,34 @@ public final class Program {
 
     public List<Storage.Model> models() { return models; }
 
+    /** All scheduled background jobs declared across the program's resources. */
+    public List<Inspection.Job> jobs() {
+        var result = new ArrayList<Inspection.Job>();
+        for (var scope : tree.scopes()) {
+            String res = scope.resource() == null ? null : scope.resource().text();
+            for (var job : scope.jobs()) {
+                result.add(new Inspection.Job(res, job.schedule(), job.target().text(), new Inspection.Location(job.origin())));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /** Execute a scheduled background job's zero-argument function and return its value. */
+    public Object runJob(Inspection.Job job) {
+        initializeConstants();
+        for (var scope : tree.scopes()) {
+            String res = scope.resource() == null ? null : scope.resource().text();
+            if (!java.util.Objects.equals(res, job.resource())) continue;
+            for (var def : scope.definitions()) {
+                if (def.name().text().equals(job.target()) && def.function() && def.parameters().isEmpty()) {
+                    var call = new Call(def.name(), def, List.of(), List.of(), def.name());
+                    return new Evaluation(constants, false).value(call, Map.of(), 0);
+                }
+            }
+        }
+        throw new IllegalArgumentException("Unknown job target: " + job.resource() + "." + job.target());
+    }
+
     public Program withStorage(Storage storage) {
         return new Program(tree, java.util.Objects.requireNonNull(storage));
     }
