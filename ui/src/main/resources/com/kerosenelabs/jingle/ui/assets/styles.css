@@ -71,3 +71,22 @@ dd{font-size:.925rem}
 .jingle-sub-links{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:1rem}
 .jingle-sub-links a{font-size:.825rem;font-weight:500;padding:.25rem .65rem;border-radius:6px;background-color:var(--color-panel);border:1px solid var(--color-line);color:var(--color-soft)}
 .jingle-sub-links a:hover{color:var(--color-ink);border-color:var(--color-edge)}
+
+/* CSS-only left hamburger navigation drawer */
+.jingle-nav-toggle{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
+.jingle-topbar{justify-content:flex-start;padding:.65rem 1.25rem}
+.jingle-topbar-left{display:flex;align-items:center;gap:.75rem}
+.jingle-hamburger{display:inline-flex;align-items:center;justify-content:center;width:2.1rem;height:2.1rem;border-radius:6px;border:1px solid var(--color-line);background-color:transparent;color:var(--color-ink);font-size:1.15rem;line-height:1;cursor:pointer;user-select:none;transition:background-color .12s ease}
+.jingle-hamburger:hover{background-color:var(--color-tint)}
+.jingle-nav-backdrop{position:fixed;inset:0;z-index:55;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .18s ease}
+.jingle-nav-drawer{position:fixed;top:0;left:0;bottom:0;z-index:65;width:min(17.5rem,85vw);display:flex;flex-direction:column;background-color:var(--color-panel);border-right:1px solid var(--color-line);transform:translateX(-100%);transition:transform .2s cubic-bezier(.16,1,.3,1)}
+.jingle-nav-toggle:checked~.jingle-nav-backdrop{opacity:1;pointer-events:auto}
+.jingle-nav-toggle:checked~.jingle-nav-drawer{transform:translateX(0)}
+.jingle-nav-drawer-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.9rem 1.15rem;border-bottom:1px solid var(--color-line)}
+.jingle-nav-list{flex:1 1 auto;overflow-y:auto;padding:.85rem .75rem;display:flex;flex-direction:column;gap:.2rem}
+.jingle-nav-group{display:flex;flex-direction:column;gap:.15rem;margin-bottom:1rem}
+.jingle-nav-group:last-child{margin-bottom:0}
+.jingle-nav-group-label{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--color-soft);padding:.3rem .65rem}
+.jingle-nav-list a{display:flex;align-items:center;font-size:.9rem;font-weight:500;padding:.45rem .65rem;border-radius:6px;color:var(--color-soft);text-decoration:none;transition:background-color .12s ease,color .12s ease}
+.jingle-nav-list a:hover{background-color:var(--color-tint);color:var(--color-ink)}
+.jingle-nav-list a[aria-current="page"]{background-color:var(--color-tint);color:var(--color-ink);font-weight:600}

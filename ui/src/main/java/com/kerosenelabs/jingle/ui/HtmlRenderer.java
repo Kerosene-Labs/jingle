@@ -57,25 +57,7 @@ final class HtmlRenderer {
     }
 
     String home() {
-        var model = baseModel(console.name(), null);
-        boolean hasGroups = console.sections().stream().anyMatch(s -> s.group() != null);
-        model.put("hasGroups", hasGroups);
-        if (hasGroups) {
-            var grouped = new LinkedHashMap<String, List<Map<String, Object>>>();
-            for (var s : console.sections()) {
-                String label = s.groupLabel() == null ? "General" : s.groupLabel();
-                grouped.computeIfAbsent(label, ignored -> new ArrayList<>()).add(Map.of(
-                        "href", s.href(),
-                        "label", s.label(),
-                        "actions", s.actions().stream()
-                                .map(a -> Map.<String, Object>of("href", a.href(s), "label", a.label()))
-                                .toList()));
-            }
-            var groupList = new ArrayList<Map<String, Object>>();
-            grouped.forEach((label, items) -> groupList.add(Map.of("label", label, "sections", items)));
-            model.put("groups", groupList);
-        }
-        return render("home.peb", model);
+        return render("home.peb", baseModel(console.name(), null));
     }
 
     /** The whole page for one action. The panel is what a submitted form replaces. */
@@ -338,6 +320,24 @@ final class HtmlRenderer {
                                 .map(a -> Map.<String, Object>of("href", a.href(s), "label", a.label()))
                                 .toList()))
                 .toList());
+        boolean hasGroups = console.sections().stream().anyMatch(s -> s.group() != null);
+        model.put("hasGroups", hasGroups);
+        if (hasGroups) {
+            var grouped = new LinkedHashMap<String, List<Map<String, Object>>>();
+            for (var s : console.sections()) {
+                String label = s.groupLabel() == null ? "General" : s.groupLabel();
+                grouped.computeIfAbsent(label, ignored -> new ArrayList<>()).add(Map.of(
+                        "href", s.href(),
+                        "label", s.label(),
+                        "current", s == current,
+                        "actions", s.actions().stream()
+                                .map(a -> Map.<String, Object>of("href", a.href(s), "label", a.label()))
+                                .toList()));
+            }
+            var groupList = new ArrayList<Map<String, Object>>();
+            grouped.forEach((label, items) -> groupList.add(Map.of("label", label, "sections", items)));
+            model.put("groups", groupList);
+        }
         return model;
     }
 
