@@ -7,7 +7,7 @@ Keep guides, reference, executable examples, grammar, and tests in sync in every
 1. **Start with examples:** Add a runnable project in `docs/examples/` (with `jingle.toml` and at least one `web resource`) and a rejected case in `fixtures/invalid/`. Don't duplicate runnable programs across prose pages.
 2. **Update docs and grammar:** Add task guidance to the relevant guide, precise rules to [`reference.md`](reference.md), grammar changes to [`spec/v0.ebnf`](../spec/v0.ebnf), and link both from [`docs/README.md`](README.md).
 3. **Update all consumers & tests:** Update `interpreter`, `cli`, `lsp`, and `mcp` together whenever a language rule changes. Add assertions in [`ProgramTest`](../interpreter/src/test/java/com/kerosenelabs/jingle/ProgramTest.java) and relevant integration tests ([`CliIT`](../cli/src/test/java/com/kerosenelabs/jingle/CliIT.java), [`HttpsIT`](../cli/src/test/java/com/kerosenelabs/jingle/HttpsIT.java), [`LanguageServerIT`](../cli/src/test/java/com/kerosenelabs/jingle/LanguageServerIT.java), [`McpIT`](../cli/src/test/java/com/kerosenelabs/jingle/McpIT.java)).
-4. **Update status:** Record shipped changes in [`implementation.md`](implementation.md). Before 1.0, replace superseded behavior directly—remove obsolete syntax, aliases, and fallbacks.
+4. **Clean up superseded behavior:** Before 1.0, replace superseded behavior directly—remove obsolete syntax, aliases, and fallbacks.
 
 ## Verification
 

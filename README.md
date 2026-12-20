@@ -153,4 +153,4 @@ This checkout also includes the [Jingle agent skill](.claude/skills/jingle/SKILL
 Browse the full [documentation index](docs/README.md), start with [Getting Started](docs/getting-started.md), or jump straight to the [Language Reference](docs/reference.md).
 
 - **Contributing:** See [docs/contributing.md](docs/contributing.md) and [docs/dependencies.md](docs/dependencies.md).
-- **Status:** Track shipped behavior in [docs/implementation.md](docs/implementation.md) and the completed backlog in [docs/features.md](docs/features.md).
+- **Features & roadmap:** Track planned and active work in [GitHub issues](https://github.com/Kerosene-Labs/jingle/issues).
