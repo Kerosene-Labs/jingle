@@ -80,6 +80,21 @@ class LocalServerAuthTest {
             assertTrue(server.handle(req("DELETE", "/api/items/" + itemId,
                     "Authorization: Bearer " + userToken + "\r\n", null)).toString().startsWith("HTTP/1.1 403"));
 
+            // /web drawer routes enforce the same allow rules (no auth bypass via web UI)
+            assertTrue(server.handle(req("GET", "/web/items/_create", null, null))
+                    .toString().startsWith("HTTP/1.1 302"));
+            assertTrue(server.handle(req("POST", "/web/items/_record/" + itemId + "/delete",
+                    "Content-Type: application/x-www-form-urlencoded\r\n", "")).toString().startsWith("HTTP/1.1 401"));
+            assertTrue(server.handle(req("POST", "/web/items/_record/" + itemId + "/delete",
+                    "Authorization: Bearer " + userToken + "\r\nContent-Type: application/x-www-form-urlencoded\r\n", ""))
+                    .toString().startsWith("HTTP/1.1 403"));
+            var adminLogin = server.handle(req("POST", "/api/auth/login", "Content-Type: application/json\r\n",
+                    "{\"email\":\"admin@example.com\",\"password\":\"pw-admin\"}"));
+            String adminToken = JSON.readTree(bodyOf(adminLogin)).get("token").asText();
+            assertTrue(server.handle(req("POST", "/web/items/_record/" + itemId + "/delete",
+                    "Authorization: Bearer " + adminToken + "\r\nContent-Type: application/x-www-form-urlencoded\r\n", ""))
+                    .toString().startsWith("HTTP/1.1 200"));
+
             // Web login GET & POST
             String loginPage = server.handle(req("GET", "/web/login", null, null)).toString();
             assertTrue(loginPage.startsWith("HTTP/1.1 200"));

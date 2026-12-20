@@ -195,6 +195,13 @@ final class LocalServer extends RequestHandler {
             return handleWebAuth(activeUi, id, method, target, request, started);
         }
         if (activeUi != null && activeUi.handles(target)) {
+            if (auth != null && programSupplier != null) {
+                String required = requiredWebAccess(method, target);
+                if (required != null && !required.equals("public")) {
+                    HttpResponse denied = enforceWebAccess(activeUi, id, method, target, request, required, started);
+                    if (denied != null) return denied;
+                }
+            }
             return handleWeb(activeUi, id, method, target, request, started);
         }
         if (auth != null && programSupplier != null) {
@@ -501,6 +508,61 @@ final class LocalServer extends RequestHandler {
             var user = auth.findSession(token);
             if (user.isEmpty()) {
                 log.webRequest(id, method, target, 401, System.nanoTime() - started);
+                return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
+            }
+            if (required.startsWith("role:")) {
+                String expectedRole = required.substring("role:".length());
+                if (!expectedRole.equals(user.get().role())) {
+                    log.webRequest(id, method, target, 403, System.nanoTime() - started);
+                    return failure(id, HttpStatus.FORBIDDEN, "forbidden");
+                }
+            }
+            return null;
+        } catch (IOException error) {
+            log.requestFailed(id, method, target, error, System.nanoTime() - started);
+            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
+        }
+    }
+
+    private String requiredWebAccess(String method, String target) {
+        int q = target.indexOf('?');
+        String path = q < 0 ? target : target.substring(0, q);
+        if (!path.startsWith(Program.WEB_PREFIX + "/")) return null;
+        String rest = path.substring((Program.WEB_PREFIX + "/").length());
+        if (rest.startsWith("_assets/") || rest.equals("_empty") || rest.equals("login") || rest.equals("logout")) {
+            return null;
+        }
+        String[] parts = rest.split("/", -1);
+        if (parts.length == 1) {
+            return requiredAccess("GET", Program.API_PREFIX + "/" + parts[0]);
+        }
+        if (parts.length == 2 && parts[1].equals("_create")) {
+            return requiredAccess("POST", Program.API_PREFIX + "/" + parts[0]);
+        }
+        if (parts.length == 3 && parts[1].equals("_record")) {
+            String apiMethod = method.equals("POST") ? "PUT" : "GET";
+            return requiredAccess(apiMethod, Program.API_PREFIX + "/" + parts[0] + "/" + parts[2]);
+        }
+        if (parts.length == 4 && parts[1].equals("_record") && parts[3].equals("delete")) {
+            return requiredAccess("DELETE", Program.API_PREFIX + "/" + parts[0] + "/" + parts[2]);
+        }
+        return null;
+    }
+
+    private HttpResponse enforceWebAccess(WebUi activeUi, String id, String method, String target,
+                                          HttpRequest request, String required, long started) {
+        boolean hx = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
+        try {
+            String token = extractToken(request);
+            var user = auth.findSession(token);
+            if (user.isEmpty()) {
+                log.webRequest(id, method, target, 401, System.nanoTime() - started);
+                if (method.equals("GET") && !hx) {
+                    var headers = responseHeaders(id);
+                    headers.put("Location", Program.WEB_PREFIX + "/login");
+                    headers.put("Cache-Control", "no-store");
+                    return new HttpResponse.Builder().headers(headers).status(HttpStatus.FOUND).build();
+                }
                 return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
             }
             if (required.startsWith("role:")) {

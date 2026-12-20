@@ -180,12 +180,12 @@ For a larger multi-resource app with seeded data, try [Fieldwork CRM](examples/c
 Run the [numbers example](examples/numbers/) to call `Long.parseLong` and `Math.max`, including exhaustive failure handling:
 
 ```sh
-./jingle eval docs/examples/numbers /api/numbers/-7
-./jingle eval docs/examples/numbers /api/numbers/oops
+./jingle eval docs/examples/numbers /api/whole_numbers/-7
+./jingle eval docs/examples/numbers /api/whole_numbers/oops
 ```
 
-- `/api/numbers/-7` returns `200` with `{"value":0}`.
-- `/api/numbers/oops` takes the `InvalidInteger` failure arm and returns `400` with `{"error":"Invalid integer"}`.
+- `/api/whole_numbers/-7` returns `200` with `{"value":0}`.
+- `/api/whole_numbers/oops` takes the `InvalidInteger` failure arm and returns `400` with `{"error":"Invalid integer"}`.
 
 See the [Java interop guide](java.md) for Maven Central dependencies and custom JARs. For low-level key-value persistence using the bundled `com.kerosenelabs.jingle.SQLite` class, see the [notes example](examples/sqlite/resources/notes/note.jgl) and [SQLite storage reference](reference.md#sqlite-storage).
 

@@ -250,7 +250,7 @@ class HttpsIT {
             assertEquals("127.0.0.1", origin.getHost());
             assertTrue(origin.getPort() > 0);
             try (var client = clientTrusting(certificate)) {
-                for (String target : List.of("/api/numbers/-7", "/api/numbers/oops", "/api/numbers/44",
+                for (String target : List.of("/api/whole_numbers/-7", "/api/whole_numbers/oops", "/api/whole_numbers/44",
                         "/api/people?empty=true", "/api/people?empty=false",
                         "/api/health", "/api/reports/Ada", "/api/missing", "/api/greetings/Ada?visits=3", "/api/greetings/Ada?visits=0",
                         "/api/greetings/Ren%C3%A9e?visits=1", "/api/greetings/%22A%22?visits=3", "/api/greetings/Ada?visits=-1",

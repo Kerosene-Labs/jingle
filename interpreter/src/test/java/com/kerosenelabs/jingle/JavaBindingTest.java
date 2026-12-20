@@ -12,9 +12,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class JavaBindingTest {
     /** The declarations inside the resource, so that tests can add to them or split them across files. */
     private static String example() throws IOException {
-        String resource = Files.readString(Path.of("../docs/examples/numbers/resources/numbers/number.jgl"));
+        String resource = Files.readString(Path.of("../docs/examples/numbers/resources/whole_numbers/whole_number.jgl"));
         return resource.substring(resource.indexOf('\n') + 1).indent(-4)
-                .replace("\"/{raw}\"", "\"/numbers/{raw}\"");
+                .replace("\"/{raw}\"", "\"/whole_numbers/{raw}\"");
     }
 
     private static SourceError rejected(String source, String code) {
@@ -26,10 +26,10 @@ class JavaBindingTest {
     @Test
     void matchesTheDeclaredExceptionAndUsesTheExactLongOverload() throws Exception {
         var program = Program.parse(example());
-        assertEquals(new Program.Response(200, Map.of("value", Long.MAX_VALUE)), program.get("/api/numbers/" + Long.MAX_VALUE));
-        assertEquals(0L, program.get("/api/numbers/-7").body().get("value"));
-        assertEquals(new Program.Response(400, Map.of("error", "Invalid integer")), program.get("/api/numbers/oops"));
-        assertNull(program.evaluate("/api/numbers/oops").failure());
+        assertEquals(new Program.Response(200, Map.of("value", Long.MAX_VALUE)), program.get("/api/whole_numbers/" + Long.MAX_VALUE));
+        assertEquals(0L, program.get("/api/whole_numbers/-7").body().get("value"));
+        assertEquals(new Program.Response(400, Map.of("error", "Invalid integer")), program.get("/api/whole_numbers/oops"));
+        assertNull(program.evaluate("/api/whole_numbers/oops").failure());
         var model = SemanticModel.of(program);
         assertEquals(2, model.symbols().stream().filter(s -> s.effects().contains(SemanticModel.Effect.JAVA)).count());
         assertEquals("success", model.calls().getLast().guards().getFirst().variant());
@@ -64,7 +64,7 @@ class JavaBindingTest {
                         import parseInteger from "./z"
                         import maximum from "./z"
                         """ + route, "z.jgl", library))
-                .get("/api/numbers/13").body().get("value"));
+                .get("/api/whole_numbers/13").body().get("value"));
         var checker = new ResourceChecker();
         checker.type("types/value.jgl", "type Value\n    has value as Number");
         var scope = checker.newScope();
@@ -84,7 +84,7 @@ class JavaBindingTest {
     @Test
     void importsAnyPublicStaticMethodWithoutHostSettings() throws Exception {
         var program = Program.parse(example().replace("java.lang.Math.max", "java.lang.Long.sum"));
-        assertEquals(-7L, program.get("/api/numbers/-7").body().get("value"));
+        assertEquals(-7L, program.get("/api/whole_numbers/-7").body().get("value"));
         var missing = rejected(example().replace("java.lang.Math.max", "example.Missing.max"), "JGL114");
         assertTrue(missing.getMessage().contains("example.Missing is not on the classpath"), missing.getMessage());
     }

@@ -269,7 +269,7 @@ class LanguageServerIT {
             assertEquals(loop.indexOf("name"), read(out).at("/result/range/start/character").intValue());
             send(in, "item-type", "textDocument/hover", item);
             assertTrue(read(out).at("/result/contents/value").asText().contains("for each name (Text)"));
-            String imports = Files.readString(CliIT.EXAMPLES.resolve("numbers/resources/numbers/number.jgl"));
+            String imports = Files.readString(CliIT.EXAMPLES.resolve("numbers/resources/whole_numbers/whole_number.jgl"));
             send(in, null, "textDocument/didChange", Map.of("textDocument", Map.of("uri", uri, "version", 4),
                     "contentChanges", List.of(Map.of("text", imports))));
             assertTrue(read(out).at("/params/diagnostics").isEmpty());

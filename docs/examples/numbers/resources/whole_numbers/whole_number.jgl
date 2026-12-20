@@ -1,4 +1,4 @@
-web resource Number
+web resource WholeNumber
     import java "java.lang.Math.max" as maximum
         accepts left as Number
         accepts right as Number

@@ -4,16 +4,16 @@ Jingle can import `public static` methods from the JDK, Maven Central libraries,
 
 ## Call a JDK method
 
-Run the [numbers example](examples/numbers/resources/numbers/number.jgl) from the repository root:
+Run the [numbers example](examples/numbers/resources/whole_numbers/whole_number.jgl) from the repository root:
 
 ```sh
 ./jingle check docs/examples/numbers
-./jingle eval docs/examples/numbers /api/numbers/-7
-./jingle eval docs/examples/numbers /api/numbers/oops
+./jingle eval docs/examples/numbers /api/whole_numbers/-7
+./jingle eval docs/examples/numbers /api/whole_numbers/oops
 ```
 
-- `/api/numbers/-7` calls `Long.parseLong` and `Math.max`, returning `200` with `{"value":0}`.
-- `/api/numbers/oops` triggers the `InvalidInteger` failure arm, returning `400` with `{"error":"Invalid integer"}`.
+- `/api/whole_numbers/-7` calls `Long.parseLong` and `Math.max`, returning `200` with `{"value":0}`.
+- `/api/whole_numbers/oops` triggers the `InvalidInteger` failure arm, returning `400` with `{"error":"Invalid integer"}`.
 
 ```jingle
 import java "java.lang.Long.parseLong" as parseInteger
