@@ -1,23 +1,10 @@
-# Feature backlog
+# Feature Backlog (Completed)
 
-Use [open GitHub issues](https://github.com/Kerosene-Labs/jingle/issues?q=is%3Aissue+is%3Aopen) for current status and discussion. This index groups proposals by the behavior they enable. The [language reference](reference.md) documents what you can run.
-
-## Where to start
-
-- **Review a change.** Start with [request tests](https://github.com/Kerosene-Labs/jingle/issues/2) so the examples in the [agent walkthrough](../README.md#replay-the-change) can become repeatable assertions.
-- **Understand a service.** Start with the [route inventory and impact analysis](analysis.md). Use its output to [compare contracts](https://github.com/Kerosene-Labs/jingle/issues/6) across revisions.
-- **Work on language tooling.** Start with the [formatter](https://github.com/Kerosene-Labs/jingle/issues/1) and verify a second pass produces no changes.
-- **Work on HTTPS.** Start with [bounded request reads](https://github.com/Kerosene-Labs/jingle/issues/17). Follow the [upstream workflow](contributing.md#upstream-frameworks) for general transport changes.
-
-## How to use the index
-
-Pick one issue and check its prerequisites on GitHub. A dash means the feature can be explored independently. The board ID connects each issue to an [implementation area](implementation.md#development-priorities). The board sets integration requirements for the whole area. The issue lists the narrower dependencies for its own examples and tests.
-
-For a handoff, record the behavior you changed, the commands you ran and a case that should still fail. Keep new language behavior directly interpretable. Track progress on GitHub so the next contributor can see who is working on it.
+> **Historical record:** All 39 issues below are closed as of **2026-12-19**. See [closed issues](https://github.com/Kerosene-Labs/jingle/issues?q=is%3Aissue+is%3Aclosed) for handoff history, [`implementation.md`](implementation.md) for current status, and [`reference.md`](reference.md) for what you can run today. Open a fresh issue for new proposals.
 
 ## Review and tooling
 
-| Issue | Board | Prerequisites |
+| Issue | Area | Prerequisites |
 | --- | --- | --- |
 | [#1 Format Jingle files and check formatting without rewriting them](https://github.com/Kerosene-Labs/jingle/issues/1) | L3 | — |
 | [#2 Run request examples as tests with jingle test](https://github.com/Kerosene-Labs/jingle/issues/2) | T1 | — |
@@ -28,7 +15,7 @@ For a handoff, record the behavior you changed, the commands you ran and a case 
 
 ## Language
 
-| Issue | Board | Prerequisites |
+| Issue | Area | Prerequisites |
 | --- | --- | --- |
 | [#7 Allow local values and branches inside typed functions](https://github.com/Kerosene-Labs/jingle/issues/7) | L3 | — |
 | [#8 Add short-circuit Boolean operators and grouped expressions](https://github.com/Kerosene-Labs/jingle/issues/8) | L3 | — |
@@ -40,7 +27,7 @@ For a handoff, record the behavior you changed, the commands you ran and a case 
 
 ## Models and operations
 
-| Issue | Board | Prerequisites |
+| Issue | Area | Prerequisites |
 | --- | --- | --- |
 | [#14 Interpret model fields, construction and pure methods](https://github.com/Kerosene-Labs/jingle/issues/14) | J1 | [#7](https://github.com/Kerosene-Labs/jingle/issues/7), [#10](https://github.com/Kerosene-Labs/jingle/issues/10), [#11](https://github.com/Kerosene-Labs/jingle/issues/11) |
 | [#15 Expand first-party model declarations into inspectable operations](https://github.com/Kerosene-Labs/jingle/issues/15) | L4 | [#14](https://github.com/Kerosene-Labs/jingle/issues/14) |
@@ -48,7 +35,7 @@ For a handoff, record the behavior you changed, the commands you ran and a case 
 
 ## HTTPS and access
 
-| Issue | Board | Prerequisites |
+| Issue | Area | Prerequisites |
 | --- | --- | --- |
 | [#17 Adopt bounded HTTP reads and request deadlines from Kindling](https://github.com/Kerosene-Labs/jingle/issues/17) | K1 | — |
 | [#18 Support protocol errors, allowed methods and empty responses over HTTPS](https://github.com/Kerosene-Labs/jingle/issues/18) | K1 | — |
@@ -60,7 +47,7 @@ For a handoff, record the behavior you changed, the commands you ran and a case 
 
 ## Storage and REST
 
-| Issue | Board | Prerequisites |
+| Issue | Area | Prerequisites |
 | --- | --- | --- |
 | [#23 Map checked models to PostgreSQL and preview schema changes](https://github.com/Kerosene-Labs/jingle/issues/23) | D1 | [#15](https://github.com/Kerosene-Labs/jingle/issues/15) |
 | [#24 Apply reviewed migrations explicitly and detect schema drift](https://github.com/Kerosene-Labs/jingle/issues/24) | D1 | [#23](https://github.com/Kerosene-Labs/jingle/issues/23) |
@@ -73,7 +60,7 @@ For a handoff, record the behavior you changed, the commands you ran and a case 
 
 ## Clients and management
 
-| Issue | Board | Prerequisites |
+| Issue | Area | Prerequisites |
 | --- | --- | --- |
 | [#31 Declare typed HTTP clients and response mappings](https://github.com/Kerosene-Labs/jingle/issues/31) | C1 | [#13](https://github.com/Kerosene-Labs/jingle/issues/13), [#14](https://github.com/Kerosene-Labs/jingle/issues/14) |
 | [#32 Execute client requests through a shared OkHttp transport](https://github.com/Kerosene-Labs/jingle/issues/32) | C1 | [#31](https://github.com/Kerosene-Labs/jingle/issues/31) |
@@ -82,7 +69,7 @@ For a handoff, record the behavior you changed, the commands you ran and a case 
 
 ## Delivery and verification
 
-| Issue | Board | Prerequisites |
+| Issue | Area | Prerequisites |
 | --- | --- | --- |
 | [#35 Run the packaged Jingle CLI outside a source checkout](https://github.com/Kerosene-Labs/jingle/issues/35) | T1 | — |
 | [#36 Exercise the customer directory from a clean installation through recovery](https://github.com/Kerosene-Labs/jingle/issues/36) | V1 | [#2](https://github.com/Kerosene-Labs/jingle/issues/2), [#19](https://github.com/Kerosene-Labs/jingle/issues/19), [#22](https://github.com/Kerosene-Labs/jingle/issues/22), [#30](https://github.com/Kerosene-Labs/jingle/issues/30), [#33](https://github.com/Kerosene-Labs/jingle/issues/33), [#34](https://github.com/Kerosene-Labs/jingle/issues/34), [#35](https://github.com/Kerosene-Labs/jingle/issues/35) |

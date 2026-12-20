@@ -1,36 +1,54 @@
-# Jingle documentation
+# Jingle Documentation
 
-## Write and review a service
+Welcome to Jingle—an interpreted, statically typed language for REST APIs, SQLite-backed services, and internal tools.
 
-1. [Run your first endpoint](getting-started.md) in a terminal and over HTTPS.
-2. [Give people a console](ui.md) for your app at `/web`.
-3. [Name your app](getting-started.md#name-your-app) or read the [greeting project](examples/greeting/) and [store project](examples/store/).
-4. [Organize resources and expose types](resources.md) or [connect an MCP client](resources.md#connect-an-agent-over-mcp).
-5. [Enable language tools in Zed](zed.md) with `jingle lsp`.
-6. Look up [grammar, request rules, diagnostics and exit codes](reference.md).
+## Start here
 
-[Build an array with a loop](getting-started.md#build-an-array-with-a-loop) and check the [type and iteration rules](reference.md#arrays-and-loops) or [grammar](../spec/v0.ebnf).
+New to Jingle? Work through these guides in order:
 
-[Store resources in SQLite](getting-started.md#store-resources-in-sqlite) or [save text with Java imports](getting-started.md#save-notes-in-sqlite) and review the [storage contract](reference.md#sqlite-storage).
+1. **[Getting started](getting-started.md)** — Build the CLI, scaffold a project, run requests with `eval`, add SQLite persistence, and start the local HTTPS server.
+2. **[Resources and types](resources.md)** — Project layout, naming rules, explicit imports, shared types, and connecting an AI coding agent over MCP.
+3. **[Web console](ui.md)** — Expose any resource as server-rendered browser forms at `/web` with no UI code.
+4. **[Java interop](java.md)** — Call static JDK methods, install Maven Central packages, load local JARs, and handle failures with `match`.
 
-[Run a shared app over authenticated HTTPS](deployment.md).
+## Language & CLI reference
 
-[Try Fieldwork CRM](examples/crm/README.md) to seed companies, contacts, deals, and activities and review the sales pipeline.
+The authoritative specifications for writing, checking, and running Jingle programs:
 
-[Call Java from Jingle](java.md) with a JDK method, a local JAR or an [installed Maven Central library](java.md#install-a-maven-central-library). See [imports and match](reference.md#java-imports-and-match) for typing and failure handling.
+- **[Language & CLI reference](reference.md)** — Exact rules for projects, imports, indentation, types, lists and loops, Java interop, persistent resources, HTTP request handling, CLI commands, exit codes, structured logs, and diagnostic codes (`JGL001`–`JGL301`).
+- **[Grammar (`spec/v0.ebnf`)](../spec/v0.ebnf)** — Formal EBNF grammar for Jingle source files.
 
-## Review an agent’s change
+## Tooling, editors & deployment
 
-1. [Replay a policy change](../README.md#replay-the-change) and compare the status and body on both sides of the boundary.
-2. [Check the whole project](reference.md#projects-and-shared-declarations) to catch errors in resource declarations and overlapping routes.
-3. [Trace a change](analysis.md) from a field or helper to its callers.
-4. [Interpret structured diagnostics](reference.md#diagnostics) and [command exit codes](reference.md#command-line).
+- **[Static analysis & impact tracing](analysis.md)** — Use `jingle analyze` to trace fields, helpers, call order, effects, and multi-branch diagnostic repairs.
+- **[Editor setup (Zed & IntelliJ)](zed.md)** — Install the Zed extension, configure semantic tokens, and use `jingle lsp` for diagnostics, quick fixes, and rename.
+- **[Shared HTTPS deployment](deployment.md)** — Run a single Jingle instance for a team over TLS with Basic authentication and persistent SQLite storage.
 
-## Work on Jingle
+## Examples
 
-- [Feature backlog](features.md) groups GitHub issues by capability and shows where work can start.
-- [Maven dependencies](dependencies.md) covers Arg, Kindling and the first build with or without package credentials.
-- [Kindling integration](kindling.md) covers release provenance and the limits of the development server.
-- [Documentation workflow](contributing.md) explains how examples, tests and reference pages move together.
-- [Implementation board](implementation.md) tracks ownership, evidence and handoffs for Claude and Codex.
-- [Customer directory proposal](v1.md) describes a service with persistence, authorization, management views and OkHttp clients. The larger example is a future acceptance test.
+Every example in [`docs/examples/`](examples/) is verified by the test suite:
+
+| Example | Focus |
+| --- | --- |
+| [Catalog](examples/catalog/) | Starter project: health route, typed report, helper import, `web resource` |
+| [Greeting](examples/greeting/) | Path/query parameters and `400` validation responses |
+| [People](examples/people/) | Typed lists, helper functions, and bounded `for each` loops |
+| [Store](examples/store/) | `POST`, `PUT`, `PATCH`, and `DELETE` with JSON request bodies |
+| [Directory](examples/directory/) | Persistent SQLite resources with unique fields and foreign keys |
+| [Fieldwork CRM](examples/crm/README.md) | Full multi-resource CRM with seeded data and web console workflows |
+| [Numbers](examples/numbers/) | Calling JDK static methods with exhaustive `match` handling |
+| [Reverse](examples/reverse/) | Installing a Maven Central dependency (`jingle.toml` + `jingle.lock`) |
+| [Java library](examples/java-library/) | Local JAR on `JINGLE_JAVA_CLASSPATH` |
+| [SQLite KV](examples/sqlite/) | Low-level `com.kerosenelabs.jingle.SQLite` key-value storage |
+| [Analysis](examples/analysis/) & [Tags](examples/tags/) | Call graphs, shared constants, and branch guard analysis |
+
+## Contributing & architecture
+
+Working on the Jingle runtime, CLI, LSP, MCP server, or docs?
+
+- **[Contributing & doc workflow](contributing.md)** — How features, examples, tests, docs, coverage, capacity checks, and upstream changes fit together.
+- **[Build & Maven dependencies](dependencies.md)** — Building the 10 Maven modules, Arg and Kindling pins, GitHub Packages vs. public tags, and JaCoCo coverage.
+- **[Kindling integration](kindling.md)** — HTTP/TLS server contract, release provenance, SHA-256 verification, and open transport work.
+- **[Implementation board](implementation.md)** — Current status (all 39 backlog issues closed), ownership, and coordination rules.
+- **[Feature backlog (historical)](features.md)** — Completed index of all 39 GitHub issues.
+- **[Design proposal (`v1.md`)](v1.md)** — Original customer directory design proposal and future vision beyond current v0 behavior.

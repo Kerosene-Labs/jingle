@@ -1,10 +1,10 @@
 # Call Java from Jingle
 
-Use a public static method to reuse a trusted library. Jingle resolves the exact signature when it loads the service. It calls the method only while evaluating a request.
+Jingle can import `public static` methods from the JDK, Maven Central libraries, or local JARs. Method signatures are resolved and checked at load time; calls execute only when evaluating a request.
 
-## Try a JDK method
+## Call a JDK method
 
-After the [Java 21 build](getting-started.md#build-once), run the [numbers service](examples/numbers/resources/numbers/number.jgl) from the repository root.
+Run the [numbers example](examples/numbers/resources/numbers/number.jgl) from the repository root:
 
 ```sh
 ./jingle check docs/examples/numbers
@@ -12,7 +12,8 @@ After the [Java 21 build](getting-started.md#build-once), run the [numbers servi
 ./jingle eval docs/examples/numbers /api/numbers/oops
 ```
 
-The first request calls `Long.parseLong` and then `Math.max`. It returns status 200 and `{"value":0}`. The second takes the declared `InvalidInteger` arm and returns status 400 and `{"error":"Invalid integer"}`.
+- `/api/numbers/-7` calls `Long.parseLong` and `Math.max`, returning `200` with `{"value":0}`.
+- `/api/numbers/oops` triggers the `InvalidInteger` failure arm, returning `400` with `{"error":"Invalid integer"}`.
 
 ```jingle
 import java "java.lang.Long.parseLong" as parseInteger
@@ -21,13 +22,21 @@ import java "java.lang.Long.parseLong" as parseInteger
     fails with InvalidInteger on "java.lang.NumberFormatException"
 ```
 
-Use the alias like any other function when the import declares no failures. For a fallible import, use `match` in the endpoint. The example binds `number` only in the success arm. A failure arm receives no Java exception or message. `import java` is its own declaration, so it stays in the file that declares it. Other files in the same resource bring the alias in with a normal [import line](reference.md#imports), such as `import parseInteger from "./lib/numbers"`.
+- **Infallible imports** (no `fails with` lines) are called like regular Jingle functions.
+- **Fallible imports** must be handled directly with an exhaustive `match` inside an endpoint. Each failure arm runs without access to the Java exception message.
+- **Sharing within a resource:** `import java` stays in the file that declares it; sibling files in the same resource bring the alias in with a regular [`import`](reference.md#imports) line (for example, `import parseInteger from "./lib/numbers"`).
 
-Run `./jingle check fixtures/invalid/missing-java-case.jgl`. It exits 1 with JGL115 at the call on line 9. Restore the missing `on InvalidInteger` arm as shown in [number.jgl](examples/numbers/resources/numbers/number.jgl). Every case must return a response on every path.
+Verify exhaustive checking by running:
+
+```sh
+./jingle check fixtures/invalid/missing-java-case.jgl
+```
+
+That exits `1` with `JGL115` because the `on InvalidInteger` arm is missing.
 
 ## Install a Maven Central library
 
-Use the [reverse project](examples/reverse/) to call Commons Lang. `jingle install` works on the current directory, so start there.
+The [reverse example](examples/reverse/) calls Apache Commons Lang. Run `jingle install` from inside the project directory:
 
 ```sh
 cd docs/examples/reverse
@@ -37,23 +46,23 @@ cd docs/examples/reverse
 ../../../jingle run .
 ```
 
-Expect one installed dependency, `OK .` and `{"status":200,"body":{"value":"adA"}}`. The last command serves the [web console](ui.md). Checking fails until the dependency is installed. Return to the repository root for the other examples.
+Expect `OK .` and `{"status":200,"body":{"value":"adA"}}`.
 
-To add the same library to your own project, run the following in the directory containing `resources/`.
+To add a library to your own project:
 
 ```sh
 jingle install org.apache.commons:commons-lang3:3.17.0
 ```
 
-This adds a direct dependency to [jingle.toml](examples/reverse/jingle.toml). Use the same command with another exact version to change it. Commit both the manifest and [jingle.lock](examples/reverse/jingle.lock). After cloning or moving the project, review both files and run `jingle install` in the new directory. The CLI uses Maven Central directly. No Maven executable or application POM is required.
+- This writes the pinned version to [`jingle.toml`](examples/reverse/jingle.toml) and locks the resolved classpath and SHA-256 hashes in [`jingle.lock`](examples/reverse/jingle.lock).
+- Commit both files. After cloning or moving the project, run `jingle install` to restore the exact locked JARs—no Maven installation or `pom.xml` is needed.
+- To remove a dependency, delete its imports and callers first, then run `jingle remove org.apache.commons:commons-lang3`. (Shared transitive JARs remain if another dependency still requires them.)
 
-Remove the import and its callers before running `jingle remove org.apache.commons:commons-lang3`. If another dependency still needs Commons Lang, it stays on the classpath. The installed count includes transitive JARs.
+See the [dependencies reference](reference.md#project-dependencies) for cache locations, version rules, and recovery steps.
 
-See the [dependency reference](reference.md#project-dependencies) for cache locations, supported versions and recovery. For a local adapter that calls an installed library, put the adapter JAR on `JINGLE_JAVA_CLASSPATH` as below.
+## Bring a local JAR
 
-## Bring a library
-
-[Names.java](examples/java-library/Names.java) is a small Java library. Its [Jingle caller](examples/java-library/resources/names/name.jgl) handles a lookup timeout and passes a typed list to an uppercase helper. Its [start script](examples/java-library/start.sh) compiles just the library and puts it on the classpath. Jingle source stays interpreted.
+The [java-library example](examples/java-library/) compiles [`Names.java`](examples/java-library/Names.java) and calls it from [`name.jgl`](examples/java-library/resources/names/name.jgl):
 
 ```sh
 ./docs/examples/java-library/start.sh check
@@ -62,17 +71,22 @@ See the [dependency reference](reference.md#project-dependencies) for cache loca
 ./docs/examples/java-library/start.sh run
 ```
 
-Expect `{"names":["ADA","LIN"]}` with status 200 for Ada. The fixture throws a timeout for the literal name `slow`. The example maps it to `{"error":"Lookup timed out"}` with status 400, one of the currently supported response statuses. No network request is made.
+- `/api/names/Ada` returns `200` with `{"names":["ADA","LIN"]}`.
+- `/api/names/slow` maps the timeout exception to `400` with `{"error":"Lookup timed out"}`.
 
-To use your own library, compile it and set `JINGLE_JAVA_CLASSPATH` as the script does. Use the same setting when launching `run`, `lsp` or `mcp` for code that uses the library.
+For your own JARs, set `JINGLE_JAVA_CLASSPATH` to absolute colon-separated paths when launching `check`, `eval`, `run`, `lsp`, or `mcp`.
 
 ## Choose what to trust
 
-Java libraries run in the service JVM with its permissions. They can access secrets, write to files, block a worker, start threads or change shared state. Only put reviewed, version-pinned artifacts and their trusted dependencies on the classpath. The host is responsible for verifying those artifacts.
+**Running a Jingle project runs its Java calls with your process permissions.** Imported Java code can read files, access environment secrets, block workers, spawn threads, or mutate global state.
 
-An `import java` line is all a project needs to call a public static method of the JDK or of any class on the classpath. **Running a project runs its Java calls with your permissions**, so review a project from someone else before you use `run` or `eval`. `check`, `inspect`, `analyze`, `lsp` and `mcp` resolve the methods without calling them or initializing their classes.
+- Only place reviewed, version-pinned artifacts on the classpath.
+- Review third-party `.jgl` projects before running `eval` or `run`.
+- Static commands (`check`, `inspect`, `analyze`, `lsp`, `mcp`) resolve method signatures without calling them or initializing their classes.
+- On macOS/Linux, `./jingle` appends `JINGLE_JAVA_CLASSPATH` to the CLI classpath. With direct Java execution, use:
+  ```sh
+  java -cp "cli/target/jingle.jar:$JINGLE_JAVA_CLASSPATH" com.kerosenelabs.jingle.Main <command> [args]
+  ```
+- **`JGL114`** means the declared Java import could not be linked. Double-check class/method spelling, exact parameter/return types, exception mappings, library version, and classpath.
 
-- The `./jingle` launcher appends `JINGLE_JAVA_CLASSPATH` to the packaged CLI classpath. Use absolute paths separated by colons on macOS or Linux. Avoid empty entries, wildcards and untrusted directories. Use the install command to download project dependencies. With direct Java invocation use `java -cp "cli/target/jingle.jar:$JINGLE_JAVA_CLASSPATH" com.kerosenelabs.jingle.Main` followed by the command and arguments.
-- JGL114 means the import could not be linked. Check the spelling, overload, exception mappings, library version and classpath.
-
-See the [language reference](reference.md#java-imports-and-match) for type mappings, limits and failure handling.
+See the [Java imports reference](reference.md#java-imports-and-match) for exact type mappings, limits, and failure behavior.

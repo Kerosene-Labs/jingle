@@ -1,20 +1,24 @@
-# Give people a console for your app
+# Web Console
 
-`jingle run` serves a web console at `/web` for the people who use your app. It needs no UI code. Jingle reads the checked program and turns each `web resource` into a section and each endpoint into an action such as **Add item** or **Find report**. The pages never show paths, HTTP methods, status codes or source locations. For those, use [`inspect` and `eval`](reference.md#command-line) or [MCP](resources.md#connect-an-agent-over-mcp).
+`jingle run` serves a built-in web console at `/web` with no UI code to write or build. Jingle reads your checked program and turns every `web resource` into a section and every endpoint into a form-based action (such as **Add item** or **Find report**).
 
-Jingle renders the pages on the server with [htmx](https://htmx.org) and [Tailwind CSS](https://tailwindcss.com). Nothing is generated on disk and no Node.js installation is needed.
+The console hides raw HTTP paths, methods, status codes, and source locations—it is built for the people using your app. For developer/agent views, use [`jingle inspect` and `eval`](reference.md#command-line) or [MCP](resources.md#connect-an-agent-over-mcp).
+
+Pages are server-rendered with [htmx](https://htmx.org) and [Tailwind CSS](https://tailwindcss.com). No Node.js runtime or generated frontend files are needed.
+
+## Try it
 
 ```sh
 ./jingle run docs/examples/store
 ```
 
-Open the `Web UI:` URL from the startup output. Your browser will warn about the [temporary certificate](getting-started.md#serve-the-program-locally), because it is not in your system trust store. Choose **Add item**, enter a title and a quantity and select the button. The console answers **Item added** with the details.
+Open the printed `Web UI:` URL (accepting the [temporary local certificate](getting-started.md#serve-the-program-locally)). Select **Add item**, fill in a title and quantity, and submit.
 
-**Actions are real.** An endpoint that calls a [Java method](java.md) with side effects performs them. The console has no sign-in, so keep the server on loopback with sample data.
+> **Actions are real.** Endpoints with side effects (like SQLite writes or Java calls) execute normally when submitted from the console. Keep local development servers on loopback with sample data.
 
 ## Choose what people see
 
-Put `web` before `resource` to show it in the console. A plain `resource` is API only, and its console address returns 404.
+Prefix a resource declaration with `web` to expose it in `/web`. A plain `resource` stays API-only and returns `404` under `/web`.
 
 ```jingle
 import label from "./lib/labels"
@@ -27,57 +31,65 @@ web resource Report
         return {"label": label(name)} with 200
 ```
 
-`web` does not control access. The `allow` line in each endpoint does. In the [catalog](examples/catalog/), `Report` appears in the console and `Health` does not, while `/api/reports/{name}` and `/api/health` both answer anyone.
+`web` only controls console visibility—it does **not** change API access. In the [catalog example](examples/catalog/), `Report` appears in `/web` while `Health` does not, yet both `/api/reports/{name}` and `/api/health` serve public requests.
 
-## Names
+## How names map to the UI
 
-The console takes its words from your source. Clear resource, path and field names give clear pages.
+Clear resource, path, and field names automatically produce clear pages:
 
 | In your source | In the console |
 | --- | --- |
-| `name = "Corner store"` in [jingle.toml](reference.md#project-settings) | **Corner store** at the top of each page |
-| Project directory `order_desk`, without a name in `jingle.toml` | **Order desk** |
-| First path segment, `/order_items` | Section **Order items** at `/web/order_items` |
-| `GET` without inputs | **View items**, loaded with the page |
-| `GET` with inputs | **Find item** for one, **Find items** for a list |
+| `name = "Corner store"` in [`jingle.toml`](reference.md#project-settings) | **Corner store** in the header |
+| Directory `order_desk` (no `jingle.toml`) | **Order desk** |
+| First path segment `/order_items` | Section **Order items** at `/web/order_items` |
+| `GET` with no inputs | **View items** (loads automatically with the page) |
+| `GET` with inputs | **Find item** (single) or **Find items** (list) |
 | `POST` | **Add item** |
-| `PATCH`, or `PUT` on its own | **Update item** |
-| `PUT` beside a `PATCH` on the same path | **Replace item** |
-| `DELETE` | **Delete item**, which asks first |
+| `PATCH`, or `PUT` alone | **Update item** |
+| `PUT` alongside `PATCH` on the same path | **Replace item** |
+| `DELETE` | **Delete item** (prompts for confirmation first) |
 | `POST "/{id}/cancel"` | **Cancel** |
 | Field `unit_price` | **Unit price** |
 | Input `id` | **Item ID** |
 
-If two actions in a section would share a name, the later one gets a number. Each action has an address built from its name, such as `/web/items/add-item`. It stays the same until you rename something. `/web` lists every section, or opens the only one.
+Duplicate action names within a section are numbered automatically. Action URLs follow the generated name (for example `/web/items/add-item`). Visiting `/web` lists all sections—or redirects straight to the only section if there is just one.
 
 ## Forms and results
 
-`Text` and `Integer` inputs use a text box, and `Boolean` offers yes or no. A list of scalars takes one entry per line. Other lists and objects ask for JSON, so prefer simple inputs in the endpoints that people use.
+- `Text` and `Integer` inputs render as text fields; `Boolean` renders as yes/no.
+- Lists of scalars take one entry per line; nested lists and objects accept JSON.
+- Validation errors appear next to the field and preserve typed input.
+- Empty `Text` values are allowed except in path parameters. To reject blank input, check it in your endpoint and return `400` with an `error` or `message` field—the console displays that message directly.
+- Responses render as labelled key/value details; lists of objects render as tables; booleans display as **Yes** / **No**.
+- Forms work without JavaScript (returning a full page).
 
-Problems appear beside the field and keep what was typed. Empty `Text` inputs are accepted except in a path. To require one, check it in the endpoint and return a 400 with an `error` or `message` field. The console shows that text to the person.
+## Security and request checks
 
-Results show labelled details, and lists of objects become tables. `true` and `false` read as Yes and No. Forms work without JavaScript, in which case the answer arrives as a full page.
+- **Cross-site protection:** Console writes check `Sec-Fetch-Site` and reject cross-site browser submissions with `403`. Non-browser clients like `curl` without that header are still accepted.
+- **Strict CSP & escaping:** Pages set a Content Security Policy allowing only bundled scripts and styles; all request and response values are HTML-escaped.
+- **Body limits:** Form submissions must be UTF-8 `application/x-www-form-urlencoded` up to 1 MiB (otherwise `400`, `413`, or `415`).
+- **Status mapping:** Pages mirror the underlying endpoint status, except `204` renders as `200` (since a `204` response cannot carry a body).
+- **Safe logging:** The [server log](reference.md#server-log) records fixed route templates such as `/web/{section}/{action}`—never raw inputs or form values.
 
-## Request checks
+## Customize or rebuild assets
 
-- Browsers let any website submit a form to your server. The console refuses a form sent from another site with 403, based on the `Sec-Fetch-Site` header. Clients such as `curl` do not send the header and are accepted. The `/api` routes require `application/json`, which a cross-site form cannot send.
-- Pages set a Content Security Policy that allows only bundled scripts and styles. Values from requests and responses are escaped.
-- Form bodies must be UTF-8 `application/x-www-form-urlencoded` up to 1 MiB. Others fail with 400, 413 or 415.
-- A page carries the status of the endpoint behind it. A 204 cannot have a body, so the page is a 200.
-- The [server log](reference.md#server-log) records a fixed route such as `/web/{section}/{action}`. It never contains names, queries or form values.
+The [`ui` module](../ui/) depends only on `interpreter`:
 
-## Change the console
+- [`WebUi`](../ui/src/main/java/com/kerosenelabs/jingle/ui/WebUi.java) — HTTP routing for `/web`
+- [`Console`](../ui/src/main/java/com/kerosenelabs/jingle/ui/Console.java) — section and action naming
+- [`HtmlRenderer`](../ui/src/main/java/com/kerosenelabs/jingle/ui/HtmlRenderer.java) — server-rendered HTML templates
+- [`RequestBuilder`](../ui/src/main/java/com/kerosenelabs/jingle/ui/RequestBuilder.java) — maps form data to API requests
 
-The [ui module](../ui/) depends only on the interpreter. [WebUi](../ui/src/main/java/com/kerosenelabs/jingle/ui/WebUi.java) routes requests, [Console](../ui/src/main/java/com/kerosenelabs/jingle/ui/Console.java) names the sections and actions, [HtmlRenderer](../ui/src/main/java/com/kerosenelabs/jingle/ui/HtmlRenderer.java) writes the pages and [RequestBuilder](../ui/src/main/java/com/kerosenelabs/jingle/ui/RequestBuilder.java) turns a form into an API request. Run its tests with `./mvnw -pl ui -am clean verify`.
+Run module tests with `./mvnw -pl ui -am clean verify`.
 
-Two files are bundled in the JAR and served from `/web/_assets/`:
+Bundled assets served from `/web/_assets/` (with content-hashed URLs):
 
 | File | Source |
 | --- | --- |
-| `htmx.min.js` | Unmodified `dist/htmx.min.js` from [htmx.org 2.0.11](https://www.npmjs.com/package/htmx.org/v/2.0.11), 0BSD license |
-| `styles.css` | Compiled by Tailwind CSS 4.3.5, MIT license, from [styles.css](../ui/src/main/tailwind/styles.css) and the classes in HtmlRenderer |
+| `htmx.min.js` | Unmodified `dist/htmx.min.js` from [htmx.org 2.0.11](https://www.npmjs.com/package/htmx.org/v/2.0.11) (0BSD) |
+| `styles.css` | Compiled with Tailwind CSS 4.3.5 (MIT) from [`styles.css`](../ui/src/main/tailwind/styles.css) and classes used in `HtmlRenderer` |
 
-The Maven build does not run Tailwind. After using a new class in HtmlRenderer, rebuild the stylesheet from the repository root with Node.js and commit the result. `WebUiTest` fails when a rendered class is missing from it. Page links to both files carry a hash of their contents, so browsers fetch them again after an upgrade.
+Maven does not run Tailwind automatically. If you add new utility classes to `HtmlRenderer`, rebuild and commit `styles.css` (`WebUiTest` fails if a rendered class is missing):
 
 ```sh
 work=$(mktemp -d)

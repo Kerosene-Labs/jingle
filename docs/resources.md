@@ -1,10 +1,39 @@
-# Resources and types
+# Resources, Types, and MCP
 
-A resource owns a group of routes. Its directory supplies the URL prefix, and its singular definition file contains the endpoints. A health check or a computed report can serve requests without database configuration.
+Every Jingle service is organized around **resources**. Each resource owns a URL prefix, its own helper scope, and a singular definition file containing its endpoints (or persistent fields). Shared or resource-owned **types** describe checked `200` response shapes.
 
-## Start a resource project
+## Project layout
 
-With the [built launcher](getting-started.md) on your PATH, start in an empty directory.
+```text
+my-service/
+├── jingle.toml                    # Optional app display name and Maven dependencies
+├── types/
+│   └── status.jgl                 # Project-wide type (importable by any resource)
+└── resources/
+    ├── health/
+    │   └── health.jgl             # API-only resource → /api/health
+    └── reports/
+        ├── report.jgl             # Web resource → /api/reports/{name} & /web
+        ├── lib/
+        │   └── labels.jgl         # Private helper (importable only in reports/)
+        └── types/
+            └── summary.jgl        # Resource type (importable by any resource)
+```
+
+| Path | Rule |
+| --- | --- |
+| `resources/<plural>/<singular>.jgl` | One resource per directory (PascalCase declaration, snake_case file, plural folder). |
+| `types/<name>.jgl` | One `type Name` per file; visible to every resource definition via import. |
+| `resources/<plural>/types/<name>.jgl` | Same rules as project-level types; grouped next to the owning resource. |
+| `resources/<plural>/lib/**/*.jgl` | Private functions, shared values, and `import java` aliases for that resource only. |
+| `resources/<plural>/service.jgl` | Recognized helper file in the resource root. |
+| `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl` | Reserved supporting filenames (currently comments/blank lines only). |
+
+See the [project structure reference](reference.md#resource-projects) for reserved names, symlink rules, and full layout checks.
+
+## Scaffold a resource
+
+With `jingle` on your `PATH`:
 
 ```sh
 jingle new store
@@ -15,11 +44,13 @@ jingle eval . /api/customers
 jingle inspect .
 ```
 
-The new Customer endpoint is a public GET at the resource root. It returns an empty object with status 200. Review the access declaration before adding response data. The scaffolder refuses an existing resource directory. The project starter already contains Health and Report. To start with Customer alone, run `jingle add resource Customer` in an empty directory.
+`jingle add resource Customer` creates `resources/customers/customer.jgl` with a starter public `GET /` endpoint returning `{}` with status `200`. It refuses to overwrite an existing directory or use a reserved name.
+
+> **Note:** `jingle new` already includes `Health` and `Report`. To start with `Customer` alone, run `jingle add resource Customer` in an empty directory.
 
 ## Follow a typed response
 
-From the Jingle repository root, try [the catalog](examples/catalog/).
+Try the [catalog example](examples/catalog/) from the repository root:
 
 ```sh
 ./jingle check docs/examples/catalog
@@ -34,36 +65,39 @@ OK docs/examples/catalog
 {"status":200,"body":{"label":"Report for Ada"}}
 ```
 
-The [health definition](examples/catalog/resources/health/health.jgl) imports `Status` from `types/status` and declares `returns Status`. Its [Status type](examples/catalog/types/status.jgl) lives at project scope. Health is API only. The report resource starts with `web`, so it also appears in the [web console](ui.md#choose-what-people-see). The [report definition](examples/catalog/resources/reports/report.jgl) imports a [private helper](examples/catalog/resources/reports/lib/labels.jgl) and the [Summary](examples/catalog/resources/reports/types/summary.jgl) type. Another resource can import `Summary` too, but not the helper.
+- [`health.jgl`](examples/catalog/resources/health/health.jgl) imports `Status` from `types/status` and declares `returns Status`. Because it omits `web`, it is API-only.
+- [`report.jgl`](examples/catalog/resources/reports/report.jgl) declares `web resource Report`, so it appears in the [web console](ui.md) as well as `/api/reports/{name}`. It imports a [private helper](examples/catalog/resources/reports/lib/labels.jgl) and [`Summary`](examples/catalog/resources/reports/types/summary.jgl).
+- Another resource can import `Summary`, **never** `lib/labels.jgl`.
 
-In a copy, replace `true` in the health response with `42`. Checking the directory reports JGL204 because the successful response must contain a Boolean. Restore `true` and check again. The [reference](reference.md#resource-projects) covers placement, naming and type checking.
+Try changing `true` to `42` in a copy of `health.jgl` and running `jingle check`: Jingle fails with `JGL204` because `Status` requires a `Boolean`.
 
-## Import what a file uses
+## Imports
 
-A file sees only the names it declares or imports. The [report definition](examples/catalog/resources/reports/report.jgl) starts with two lines for the names it takes from other files.
+A file sees **only** the names it declares and the names it imports—no wildcards, no aliases, no re-exports, and one import per line:
 
 ```jingle
 import label from "./lib/labels"
 import Summary from "./types/summary"
 ```
 
-`./` means a file in or below the importing file's directory. A file elsewhere, such as the Status type that Health imports, uses a path from the project root: `import Status from "types/status"`. A helper can be imported only within its resource, while any resource definition in the project can import a type. Type files cannot import. The [reference](reference.md#imports) has every rule.
+| Target location | Path form | Example |
+| --- | --- | --- |
+| Same directory or below | Starts with `./` | `"./lib/labels"` |
+| Anywhere else in the project | Project-root relative | `"types/status"` |
 
-In a copy of the catalog, delete the first line of `resources/reports/report.jgl` and check the project.
+Omit `.jgl` and use forward slashes. See the [imports reference](reference.md#imports) for every rule and error code.
 
-```sh
-jingle check .
-```
-
-```text
-resources/reports/report.jgl:7:26 [JGL108] Unknown name 'label'. Add 'import label from "./lib/labels"'.
-```
-
-Put the line back and check again. The project passes. In an editor, the quick fix **Import 'label' from './lib/labels'** adds it for you. If you change an import to a wrong path such as `./lib/Labels`, the JGL205 error names the right one. An import that nothing uses is JGL206. Delete it.
+- **Missing import (`JGL108` / `JGL203`):** The diagnostic tells you the exact `import` line to add (and LSP offers a quick fix).
+- **Wrong path or name (`JGL205`):** The message gives the canonical path or a spelling suggestion.
+- **Unused import (`JGL206`):** Remove the unused line; rename previews are disabled until the project checks cleanly.
 
 ## Connect an agent over MCP
 
-Register `jingle mcp` once. When the launcher is on the client's PATH, this configuration works across projects and machines. If a desktop client cannot find `jingle`, use the absolute launcher path on that machine. The launcher needs Java 21.
+Jingle ships a built-in, **read-only** [MCP server](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) (`jingle mcp`) over standard I/O. It lets coding agents inspect contracts, trace impact, preview renames, and validate proposed file edits without writing to disk or running endpoints.
+
+### Register the server
+
+Add `jingle mcp` to your MCP client configuration (use the absolute path to `jingle` if the client doesn't inherit your `PATH`):
 
 ```json
 {
@@ -76,38 +110,42 @@ Register `jingle mcp` once. When the launcher is on the client's PATH, this conf
 }
 ```
 
-Every tool requires a `project` argument in this mode. Use the absolute path of the application containing `resources/` on the machine running the server. The agent supplies this path for each call. There is no current project carried over from a previous call. For example, pass the following to `explain_route` after replacing the sample directory with your catalog path.
+In this shared mode, **every tool call requires an absolute `project` path** pointing to the directory containing `resources/`:
 
 ```json
-{"project":"/work/store","path":"/api/reports/{name}"}
+{"project": "/work/store", "path": "/api/reports/{name}"}
 ```
 
-The server can inspect any local Jingle project readable by its process. To limit access to one application, launch `jingle mcp --project /work/store` instead. In that mode the tools omit `project` from their input schemas and reject overrides. The examples below use this restricted mode. For a shared registration add `project` to each argument object, alongside `files` for `check_changes`.
+To pin the server to a single application and disallow overrides, start it with `--project /work/store` instead:
 
-The client starts a local process using [MCP standard I/O](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). The server negotiates protocol revision `2025-11-25` and offers ten read-only [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
+```sh
+jingle mcp --project /work/store
+```
 
-| Tool | Arguments | Result |
+In pinned mode, `project` is omitted from tool schemas. The examples below assume pinned mode.
+
+### Available tools
+
+Protocol revision: `2025-11-25` (10 read-only tools):
+
+| Tool | Example arguments | What it returns |
 | --- | --- | --- |
-| `list_resources` | `{}` | Same inventory as `jingle inspect .`, including persistent model fields |
-| `inspect_resource` | `{"name":"Report"}` | Resource routes, console visibility, storage flag and types owned by the resource |
-| `explain_route` | `{"path":"/api/reports/{name}"}` | Exact mounted path, access, inputs, declared response type and source location |
-| `check_project` | `{}` | Successful check with any warnings, or [source diagnostics](reference.md#diagnostics) |
-| `check_changes` | A `files` object with paths and full source text | [Check proposed files together](#try-a-field-change-without-writing-files) against saved siblings |
-| `list_symbols` | `{}` or `{"query":"label"}` | Declarations with IDs, optionally filtered by case-sensitive name substring |
-| `analyze_project` | `{}` | Same symbols, references, calls, typed response values, effects and warnings as `jingle analyze .` |
-| `analyze_impact` | `{"symbol":"resources/reports/lib/labels.jgl:1:10"}` | Signature, captures, effects, references, outgoing calls, affected declarations and typed response values |
-| `call_hierarchy` | `{"symbol":"resources/reports/lib/labels.jgl:1:10"}` | Direct incoming and outgoing calls with [argument and branch dependencies](analysis.md#which-calls-need-another-result-first) |
-| `preview_rename` | `{"symbol":"resources/reports/lib/labels.jgl:1:10","newName":"heading"}` | Validated replacement spans with new text, or a reason the rename was rejected |
+| `list_resources` | `{}` | Same inventory as `jingle inspect`, including persistent fields |
+| `inspect_resource` | `{"name":"Report"}` | Routes, console visibility, storage flag, and owned types |
+| `explain_route` | `{"path":"/api/reports/{name}"}` | Mounted path, access rule, inputs, response type, and source location |
+| `check_project` | `{}` | Pass/warnings or structured [diagnostics](reference.md#diagnostics) |
+| `check_changes` | `{"files":{...}}` | Check proposed file edits together with saved sibling files |
+| `list_symbols` | `{"query":"label"}` | Declarations with IDs (optional case-sensitive substring filter) |
+| `analyze_project` | `{}` | Full symbols, references, calls, responses, effects, and warnings |
+| `analyze_impact` | `{"symbol":"resources/reports/lib/labels.jgl:1:10"}` | Signature, captures, effects, callers, and affected declarations |
+| `call_hierarchy` | `{"symbol":"resources/reports/lib/labels.jgl:1:10"}` | Incoming/outgoing calls with [argument and branch guards](analysis.md#which-calls-need-another-result-first) |
+| `preview_rename` | `{"symbol":"resources/reports/lib/labels.jgl:1:10","newName":"heading"}` | Validated edit spans (or why the rename was rejected) |
 
-In the catalog, `list_symbols` with query `label` returns both a function and a field. Use the function’s ID with `call_hierarchy` to find `GET /reports/{name}`. Preview renaming it to `heading`. Expect edits in the helper, the import line and the call in the report definition. The JSON key and the field in Summary stay unchanged. [Trace the same change in the CLI](analysis.md).
+> **Tip:** Symbol IDs use one-based UTF-16 `file:line:column` positions. Refresh them after edits.
 
-Use the exact ID of a declaration from the current inventory. The server compares IDs to declarations in the selected project and never opens a path supplied as an ID. IDs use one-based UTF-16 source positions. Refresh them after changes. A rename preview contains proposed replacements only. Apply them in a separate editor workflow and check the result.
+### Try a field change without writing files
 
-Point the server at the catalog and ask the agent which file defines the route for a report and what a successful response contains. Check its answer against the inventory. Each call reads saved files again. Invalid source yields diagnostics. An agent can still check a proposed repair with `check_changes`. The tools cannot edit files or run endpoints. Only attach projects whose declarations and diagnostics you intend to share with the client.
-
-## Try a field change without writing files
-
-Run against the catalog. Send these arguments to `check_changes` to add a required field to `Summary`.
+Send proposed edits to `check_changes` to verify a breaking change before touching disk:
 
 ```json
 {
@@ -117,7 +155,9 @@ Run against the catalog. Send these arguments to `check_changes` to add a requir
 }
 ```
 
-Expect `isError: true` with JGL204. The field diagnostic identifies the route and the new declaration. Its `field.endpoint` is `GET /reports/{name}` and `field.declaration` points to `greeting` on line 3 of the proposed type. Its missing value is in `resources/reports/report.jgl`. Now send all three files together. The report imports `welcome` from the new helper file.
+Expect `isError: true` with `JGL204`: `field.endpoint` names `GET /reports/{name}`, `field.declaration` points to `greeting` on line 3 of the proposed type, and the error points to the missing key in `resources/reports/report.jgl`.
+
+Now pass all three files together:
 
 ```json
 {
@@ -129,6 +169,4 @@ Expect `isError: true` with JGL204. The field diagnostic identifies the route an
 }
 ```
 
-Expect `{"ok":true}` in `structuredContent`. A subsequent `list_symbols` with query `welcome` still finds nothing. Every call starts from the saved project.
-
-Supply one or more complete additions or replacements. Use project-relative `.jgl` paths under `resources/` or `types/` with forward slashes. Absolute paths, parent traversal, symlink traversal and deletions are unsupported. The server runs the same checks as `check_project`. It discards the proposed texts after the call.
+Expect `{"ok":true}` in `structuredContent`. Nothing is saved to disk—every MCP call starts fresh from saved files.

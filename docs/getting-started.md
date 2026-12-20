@@ -1,23 +1,34 @@
-# Run your first endpoint
+# Getting Started
 
-Use a full JDK 21 including `keytool`. In this checkout, `./jingle` starts the locally built interpreter. If the launcher is on your PATH you can type `jingle` from any directory. On Windows the corresponding commands use `.\mvnw.cmd` and `java -jar cli/target/jingle.jar`.
+This guide takes you from a fresh checkout to a running Jingle API with typed validation, lists and loops, write endpoints, SQLite persistence, and a local HTTPS server with a built-in web console.
+
+## Prerequisites
+
+- **JDK 21** (full JDK, including `keytool` for local HTTPS)
+- On macOS, select Java 21 if needed:
+  ```sh
+  export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+  ```
+- Verify with `./mvnw -v`.
+
+In this checkout, `./jingle` runs the locally built interpreter. If you add it to your `PATH`, you can invoke `jingle` from anywhere. On Windows, use `.\mvnw.cmd` and `java -jar cli/target/jingle.jar`.
 
 ## Build once
 
-Start in the repository root. On macOS, select Java 21 with `export JAVA_HOME=$(/usr/libexec/java_home -v 21)` if needed. Check the Java version in `./mvnw -v`. Follow [the Arg and Kindling setup](dependencies.md) for the first build. Once the dependencies are cached, the usual build is
+First-time setup requires installing the two pinned dependencies (Arg and Kindling)—see [Build & Maven dependencies](dependencies.md). Once cached, build and verify with:
 
 ```sh
 ./mvnw clean verify
 ./jingle --version
 ```
 
-The version command prints `jingle` and the version of the installed runtime. Maven builds and tests the Java runtime. When you change a `.jgl` file, rerun the command that reads it. There is no build step for your file.
+Maven builds and tests the Java runtime. Your `.jgl` files have no compile or build step: editing a source file takes effect on the next `check`, `eval`, or `run`.
 
-Run `./jingle` or `./jingle --help`. Both print **Jingle — Write less. Get some REST.** followed by the commands registered with Arg.
+Run `./jingle` or `./jingle --help` to see all commands and options.
 
-## Create a project
+## Create your first project
 
-A Jingle service is a directory. Choose an unused name.
+A Jingle service is just a directory. Scaffold the starter project, check it, and evaluate two requests:
 
 ```sh
 ./jingle new store
@@ -33,23 +44,26 @@ OK store
 {"status":200,"body":{"ready":true}}
 ```
 
-`new` copies the [catalog](examples/catalog/) from the JAR and refuses to overwrite an existing directory. Each directory under `resources/` holds one resource. The report file starts with `import` lines for the helper and the type it uses from other files. At runtime Jingle mounts every endpoint under `/api`. `eval` runs one request without opening a port.
+- `new` copies the [catalog example](examples/catalog/) and refuses to overwrite an existing directory.
+- Every resource lives in its own subdirectory under `resources/`.
+- Every endpoint mounts under `/api` at runtime.
+- `eval` executes one request in memory without opening a network port.
 
-Change `"Report for "` in `store/resources/reports/lib/labels.jgl` and repeat the first `eval`. Run `jingle add resource Customer` inside the directory to [add a resource](resources.md).
+Try editing `"Report for "` in `store/resources/reports/lib/labels.jgl` and re-running `./jingle eval store /api/reports/Ada`. To add another resource, run `jingle add resource Customer` inside `store/` ([resources guide](resources.md)).
 
 ### Name your app
 
-Put a `jingle.toml` beside `resources/` to choose the name people see in the [web console](ui.md). Each [example project](examples/) has one, such as the [store](examples/store/jingle.toml).
+Add a `jingle.toml` file beside `resources/` to set the display name shown in the [web console](ui.md) (see [store/jingle.toml](examples/store/jingle.toml)):
 
 ```toml
 name = "Corner store"
 ```
 
-Without it, the console uses the directory name. `jingle new` leaves it out, so a new project starts with the name of its directory.
+Without `jingle.toml`, the console formats the directory name instead (for example, `order_desk` becomes **Order desk**).
 
-## Accept and check inputs
+## Accept and validate inputs
 
-The [greeting resource](examples/greeting/resources/greetings/greeting.jgl) declares two required inputs. `name` comes from the path, `visits` from the query. `let` names the greeting and `as Text` declares its type. `if` selects the response.
+The [greeting example](examples/greeting/resources/greetings/greeting.jgl) declares two required inputs: `name` from the path and `visits` from the query string. `let` binds a typed local value, and `if … else` chooses the response.
 
 ```sh
 ./jingle eval docs/examples/greeting '/api/greetings/Ada?visits=2'
@@ -61,11 +75,11 @@ The [greeting resource](examples/greeting/resources/greetings/greeting.jgl) decl
 {"status":400,"body":{"error":"Visits must be positive"}}
 ```
 
-Try omitting `?visits=2`. The runtime reports `missing_input` for `visits` before entering your code. Quote request targets to keep the shell from interpreting `?` or `&`.
+Try omitting `?visits=2`: Jingle rejects the request with `missing_input` for `visits` before executing your endpoint body. Always quote request targets containing `?` or `&` so your shell doesn't interpret them.
 
-## Build an array with a loop
+## Build lists with bounded loops
 
-The [people example](examples/people/resources/people/person.jgl) passes two names to a function that returns a `List of Text`. Declare the type before `be` for both lists and scalars. The source list already declares the type of `name`.
+The [people example](examples/people/resources/people/person.jgl) transforms a `List of Text` using a bounded `for each` loop:
 
 ```jingle
 let greetings as List of Text be []
@@ -74,48 +88,46 @@ for each name in names
     add greeting to greetings
 ```
 
-After the loop, the function returns `greetings`. The endpoint uses a second loop to put each greeting in a JSON object.
+Run it with both non-empty and empty inputs:
 
 ```sh
 ./jingle eval docs/examples/people '/api/people?empty=false'
 ./jingle eval docs/examples/people '/api/people?empty=true'
 ```
 
-The first response has status 200 and a body of `{"items":[{"message":"Hello, Ada"},{"message":"Hello, Lin"}]}`. The second has the same status and an empty array in `items`.
+- `empty=false` returns `200` with `{"items":[{"message":"Hello, Ada"},{"message":"Hello, Lin"}]}`.
+- `empty=true` returns `200` with `{"items":[]}`.
 
-Run `./jingle check fixtures/invalid/mixed-array.jgl` to see JGL109 at `42`. Replace it with another quoted name to keep the element type consistent. See [arrays and loops](reference.md#arrays-and-loops) for empty lists and limits.
+To see how Jingle catches type mismatches inside lists, run:
 
-## Call a Java method
+```sh
+./jingle check fixtures/invalid/mixed-array.jgl
+```
 
-Run `./jingle eval docs/examples/numbers /api/numbers/-7` to parse a number and clamp it to zero. Try `/api/numbers/oops` to take the failure arm. [Use your own JAR](java.md#bring-a-library) to return a typed list from Java.
+That exits `1` with `JGL109` on `42`. See [arrays and loops](reference.md#arrays-and-loops) for rules and limits.
 
-## Check one file
+## Check a single file and fix diagnostics
 
-`run`, `eval`, `inspect` and `analyze` take a project directory. `check` also accepts a single `.jgl` file.
+While `run`, `eval`, `inspect`, and `analyze` take a project directory, `check` also accepts a single `.jgl` file:
 
 ```sh
 ./jingle check docs/examples/catalog/resources/reports/report.jgl
-```
-
-A file inside a project is checked together with that project, because its imports point at the project's other files. An error in another file therefore fails the check too. A file outside a project is checked alone, so it can't import anything. See [imports](reference.md#imports).
-
-Use `jingle check --json .` inside a project to locate a misplaced source or a response that disagrees with its declared type. If you have an older `src/routes/` project, [migrate its routes and helpers](reference.md#resource-projects) first.
-
-## Fix a source error
-
-```sh
 ./jingle check fixtures/invalid/unknown-name.jgl
 ```
+
+The second command fails with exit code `1`:
 
 ```text
 fixtures/invalid/unknown-name.jgl:4:22 [JGL108] Unknown name 'nmae'. Did you mean 'name'?
 ```
 
-Exit code 1 means the program failed checking. In a copy of [the fixture](../fixtures/invalid/unknown-name.jgl), change `nmae` to `name` on line 4. The same check now passes. See the [reference](reference.md#diagnostics) for structured output.
+- A file **inside** a project is checked together with its whole project so its imports resolve against sibling files.
+- A file **outside** a project is checked standalone and cannot use imports.
+- Pass `--json` (`./jingle check --json .`) for machine-readable diagnostics in CI or scripts. See [diagnostics](reference.md#diagnostics) for every error code.
 
 ## Send write requests
 
-The [write example](examples/store/resources/items/item.jgl) declares `POST`, `PUT`, `PATCH` and `DELETE` endpoints on `/items` (mounted at `/api/items`). Check it, then evaluate each request in memory:
+The [store example](examples/store/resources/items/item.jgl) defines `POST`, `PUT`, `PATCH`, and `DELETE` endpoints on `/items` (mounted at `/api/items`):
 
 ```sh
 ./jingle check docs/examples/store
@@ -125,13 +137,20 @@ The [write example](examples/store/resources/items/item.jgl) declares `POST`, `P
 ./jingle eval docs/examples/store /api/items/7
 ```
 
-The first request returns 201 with the object, the second returns 200, and the third returns 204 with an empty body. The last request uses GET, which the path does not declare, so it returns 405 with `method_not_allowed`. Quote the JSON so the shell passes it unchanged. Try a body with `"quantity":"3"` to see `invalid_input` for `quantity`. Over HTTPS, `run` serves the same routes; send `Content-Type: application/json` with each body.
+| Request | Status | Outcome |
+| --- | --- | --- |
+| `POST /api/items` | `201` | Returns the created object |
+| `PATCH /api/items/7` | `200` | Returns the updated object |
+| `DELETE /api/items/7` | `204` | Empty body |
+| `GET /api/items/7` | `405` | `method_not_allowed` (no `GET` handler declared) |
+
+Try `"quantity":"3"` to verify that Jingle rejects type mismatches with `invalid_input` instead of coercing strings to integers.
 
 ## Store resources in SQLite
 
-The [directory example](examples/directory/) declares a [customer](examples/directory/resources/customers/customer.jgl) with a unique email and an [order](examples/directory/resources/orders/order.jgl) that references the customer. Mark a resource `persistent resource` or `persistent web resource` to give it a table. The health resource in the same app declares its own endpoint.
+Mark a resource `persistent resource` or `persistent web resource` to back it with a SQLite table. The [directory example](examples/directory/) defines a [customer](examples/directory/resources/customers/customer.jgl) with a unique email and an [order](examples/directory/resources/orders/order.jgl) that references the customer by ID.
 
-From the repository root, initialize a fresh database, create a customer, and read it in another process.
+Initialize a scratch database, create a customer, and read it back in a separate process:
 
 ```sh
 db="$(mktemp -d)/directory.sqlite"
@@ -141,54 +160,89 @@ db="$(mktemp -d)/directory.sqlite"
 ./jingle eval docs/examples/directory /api/customers --database "$db"
 ```
 
-The POST returns 201 with a generated `id` and `active: true`. The GET returns 200 with the customer in `items`. Repeat the POST to see a 409 `storage_conflict`. For an order, POST to `/api/orders` with `customerId` set to the returned ID and an integer `quantity`.
+- `POST` returns `201` with a generated `id` and `active: true`.
+- `GET` returns `200` with the record inside `items`.
+- Repeating the `POST` returns `409` (`storage_conflict`) because `email` is unique.
+- To create an order, `POST` to `/api/orders` with `customerId` set to the returned UUID and an integer `quantity`.
 
-Run `./jingle run docs/examples/directory --database "$db"` to use the same data over HTTPS or the web console. Without `--database`, all three commands use `jingle.sqlite` in the project directory. If startup reports a schema mismatch, keep the existing file and use a fresh file to try the new schema. The [persistence reference](reference.md#persistent-resources) lists field rules, routes, and failure statuses.
-
-[Build a sales pipeline with Fieldwork CRM](examples/crm/README.md) for a larger example with four related resources, sample accounts, and a follow-up report.
-
-## Save notes in SQLite
-
-The store example above only echoes data. The [notes project](examples/sqlite/resources/notes/note.jgl) uses three Java imports bundled with the CLI to save text across requests and restarts. From the repository root, choose a fresh file for this session and try a write, a read and a deletion.
+Start the HTTPS server and web console against the same database with:
 
 ```sh
-export JINGLE_SQLITE="$(mktemp -d)/notes.sqlite"
-./jingle check docs/examples/sqlite
-./jingle eval docs/examples/sqlite /api/notes/desk --method PUT --body '{"content":"Order pens"}'
-./jingle eval docs/examples/sqlite /api/notes/desk
-./jingle eval docs/examples/sqlite /api/notes/desk --method DELETE
-./jingle eval docs/examples/sqlite /api/notes/desk
-unset JINGLE_SQLITE
+./jingle run docs/examples/directory --database "$db"
 ```
 
-Both the PUT and the next process's GET return 200 with `{"content":"Order pens"}`. DELETE returns 204. The last GET returns 404. Repeat PUT with the same key to replace a note.
+Without `--database`, Jingle uses `jingle.sqlite` inside the project directory. If startup reports schema drift, keep the existing file and test against a fresh path. See [persistent resources](reference.md#persistent-resources) for all field modifiers, generated routes, and error codes.
 
-For HTTPS, set `JINGLE_SQLITE` to a writable file path and start `./jingle run docs/examples/sqlite` in the same shell. Use a separate file per app. If you see `java_failure`, check the variable and the parent directory's permissions. See [SQLite storage](reference.md#sqlite-storage) for the effects of each call.
+For a larger multi-resource app with seeded data, try [Fieldwork CRM](examples/crm/README.md).
+
+## Call a Java method
+
+Run the [numbers example](examples/numbers/) to call `Long.parseLong` and `Math.max`, including exhaustive failure handling:
+
+```sh
+./jingle eval docs/examples/numbers /api/numbers/-7
+./jingle eval docs/examples/numbers /api/numbers/oops
+```
+
+- `/api/numbers/-7` returns `200` with `{"value":0}`.
+- `/api/numbers/oops` takes the `InvalidInteger` failure arm and returns `400` with `{"error":"Invalid integer"}`.
+
+See the [Java interop guide](java.md) for Maven Central dependencies and custom JARs. For low-level key-value persistence using the bundled `com.kerosenelabs.jingle.SQLite` class, see the [notes example](examples/sqlite/resources/notes/note.jgl) and [SQLite storage reference](reference.md#sqlite-storage).
 
 ## Serve the program locally
+
+Start a local HTTPS server for the greeting example:
 
 ```sh
 ./jingle run docs/examples/greeting
 ```
 
-Startup prints the path to a temporary certificate, the loopback URL on `127.0.0.1` and the built-in [web console](ui.md) URL (`/web`). In another terminal, replace the example path below with the path after `Certificate:`. Use the URL the server printed if you changed the port.
+Startup prints three things:
+
+- The path to a freshly generated, one-day loopback certificate
+- The HTTPS listener URL (defaults to `https://127.0.0.1:8443`)
+- The built-in [web console](ui.md) URL (`/web`)
+
+In another terminal, pass the printed certificate path to `curl`:
 
 ```sh
 curl --cacert '/path/from/startup/localhost.pem' 'https://127.0.0.1:8443/api/greetings/Ada?visits=2'
 ```
 
-The HTTP body is `{"message":"Hello, Ada","visits":2}`. Requests to unprefixed paths such as `/greetings/Ada?visits=2` return 404. Open `https://127.0.0.1:8443/web` in a browser to use the same endpoints through forms. The status travels in the HTTP response. `eval` includes both in its terminal output. Press Ctrl+C to stop. Restart after editing the source or when the one-day certificate expires. Each launch creates a new certificate. Your system trust store is unchanged.
+Response:
 
-The server logs each request to stderr.
+```json
+{"message":"Hello, Ada","visits":2}
+```
+
+Open `https://127.0.0.1:8443/web` in a browser to try the same endpoints through generated forms. Unprefixed paths like `/greetings/Ada` return `404`. Press `Ctrl+C` to stop, and restart after editing source files.
+
+### Reading request logs
+
+Every request logs one line to stderr with a generated `X-Request-Id`:
 
 ```text
 2026-12-18T15:04:05.123Z INFO  request id=0f3c… method=GET route=/greetings/{name} status=200 duration_ms=0.214
 ```
 
-To investigate a failure, repeat the request with `curl -i` and search the log for the `X-Request-Id` value. Try `/api/greetings/Ada?visits=` for a 400 with `code=invalid_input field=visits`. Add `--log-format json` for one JSON object per line. The [server log reference](reference.md#server-log) lists every event and what is left out.
+- Use `curl -i` and search stderr for the `X-Request-Id` header when debugging a failure.
+- Add `--log-format json` for structured JSON log lines.
+- See the [server log reference](reference.md#server-log) for every event type and redacted field.
 
-If `curl` reports an untrusted certificate, the log shows `connection_failed` with `phase=handshake`. Pass the current certificate path with `--cacert`.
+### Common local issues
 
-If the address is in use, run `./jingle run docs/examples/greeting --port 0` for an available port. If the JAR is missing, rerun `./mvnw clean verify`. If TLS startup fails, check the selected JDK for `bin/keytool` and ensure loopback sockets are allowed.
+| Problem | Fix |
+| --- | --- |
+| Port already in use | Pass `--port 0` to pick any available port. |
+| `curl` says certificate is untrusted | Pass the current startup certificate with `--cacert` (each restart generates a new one). |
+| Missing `jingle.jar` | Run `./mvnw clean verify`. |
+| TLS startup fails | Confirm JDK 21 includes `bin/keytool` and loopback sockets are permitted. |
 
-The default listener is for local development and uses loopback. See the [shared deployment guide](deployment.md) for a team instance with a trusted TLS identity and a deployment credential. [Trace a change](analysis.md) in the terminal or use [Zed](zed.md) for live diagnostics and navigation.
+## Next steps
+
+- Organize multi-file services and connect AI agents: [Resources and types](resources.md)
+- Customize the browser console: [Web console guide](ui.md)
+- Reuse JDK or Maven libraries: [Java interop](java.md)
+- Trace dependencies and impact: [Static analysis](analysis.md)
+- Set up live diagnostics in your editor: [Zed & IntelliJ setup](zed.md)
+- Deploy for a team on a private network: [Shared HTTPS deployment](deployment.md)
