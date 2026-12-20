@@ -1,0 +1,12 @@
+persistent web resource Note
+    has companyId as UUID references Company
+    has authorEmail as Email
+    has content as Text
+    has createdAt as Timestamp default "2026-01-01T00:00:00Z"
+    has pinned as Boolean default false
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to replace
+    allow public to delete

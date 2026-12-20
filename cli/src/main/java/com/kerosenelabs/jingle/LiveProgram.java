@@ -54,6 +54,10 @@ final class LiveProgram implements Closeable {
         return current.get().webUi();
     }
 
+    Program program() {
+        return current.get().program();
+    }
+
     void start(long pollMillis) {
         if (!running.compareAndSet(false, true)) return;
         watcher = Thread.ofVirtual().name("jingle-watch").start(() -> {

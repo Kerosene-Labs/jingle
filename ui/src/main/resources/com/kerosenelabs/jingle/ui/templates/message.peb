@@ -1,0 +1,6 @@
+{% extends "layout.peb" %}
+{% block content %}
+<h1 class="text-4xl font-bold">{{ heading }}</h1>
+<p class="mt-4 text-soft">{{ detail }}</p>
+<p class="mt-6"><a href="{{ webPrefix }}" class="text-brand underline">Go to the start page</a></p>
+{% endblock %}

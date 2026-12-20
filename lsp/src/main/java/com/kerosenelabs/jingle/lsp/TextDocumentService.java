@@ -8,6 +8,7 @@ import com.kerosenelabs.jingle.analysis.Importables;
 import com.kerosenelabs.jingle.analysis.Rename;
 import com.kerosenelabs.jingle.analysis.SemanticTools;
 import com.kerosenelabs.jingle.analysis.StaticAnalysis;
+import com.kerosenelabs.jingle.formatter.Formatter;
 import com.kerosenelabs.jingle.lsp.Workspace.Document;
 import com.kerosenelabs.jingle.lsp.Workspace.Location;
 import com.kerosenelabs.jingle.lsp.Workspace.Range;
@@ -52,6 +53,7 @@ final class TextDocumentService {
         capabilities.put("renameProvider", Map.of("prepareProvider", true));
         capabilities.put("codeActionProvider", true);
         capabilities.put("callHierarchyProvider", true);
+        capabilities.put("documentFormattingProvider", true);
         return capabilities;
     }
 
@@ -62,6 +64,7 @@ final class TextDocumentService {
             case "textDocument/signatureHelp" -> signatureHelp(position(params.path("position")));
             case "textDocument/codeAction" -> quickFix(params.path("range"));
             case "textDocument/documentSymbol" -> outline();
+            case "textDocument/formatting" -> formatDocument();
             case "callHierarchy/incomingCalls", "callHierarchy/outgoingCalls" ->
                     hierarchy(params.path("item"), method.equals("callHierarchy/incomingCalls"));
             case "textDocument/hover", "textDocument/definition", "textDocument/references",
@@ -69,6 +72,23 @@ final class TextDocumentService {
                     at(method, params, position(params.path("position")));
             default -> throw new UnsupportedOperationException();
         };
+    }
+
+    private List<Map<String, Object>> formatDocument() {
+        String original = document.text();
+        String formatted = Formatter.format(original);
+        if (original.equals(formatted)) return List.of();
+        int line = 0;
+        int col = 0;
+        for (int i = 0; i < original.length(); i++) {
+            char c = original.charAt(i);
+            if (c == '\n') { line++; col = 0; }
+            else col++;
+        }
+        var range = Map.of(
+                "start", Map.of("line", 0, "character", 0),
+                "end", Map.of("line", line, "character", col));
+        return List.of(Map.of("range", range, "newText", formatted));
     }
 
     private static Position position(JsonNode point) {

@@ -1,0 +1,12 @@
+{% extends "layout.peb" %}
+{% block content %}
+<h1 class="text-4xl font-bold">{{ sectionLabel }}</h1>
+{% if tabs.size > 1 %}
+<nav aria-label="{{ sectionLabel }}" class="mt-5 flex flex-wrap gap-x-6 gap-y-1 border-b border-line">
+{% for tab in tabs %}
+<a href="{{ tab.href }}"{% if tab.current %} aria-current="page"{% endif %} class="border-b-4 py-2 {% if tab.current %}border-brand font-bold text-brand{% else %}border-transparent text-soft hover:text-ink{% endif %}">{{ tab.label }}</a>
+{% endfor %}
+</nav>
+{% endif %}
+{{ panel | raw }}
+{% endblock %}

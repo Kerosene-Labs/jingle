@@ -4,10 +4,13 @@ Fieldwork is a small sales CRM built with Jingle's persistent resources. Use it 
 
 | Resource | What it tracks | Relationship |
 | --- | --- | --- |
-| [Company](resources/companies/company.jgl) | Account code, name, industry, owner, and active status | An account code is unique. |
-| [Contact](resources/contacts/contact.jgl) | Name, work email, job title, phone, and email opt-in | Belongs to a company. Work email is unique. |
-| [Deal](resources/deals/deal.jgl) | Stage, value in US cents, expected close date, and next step | Belongs to a company. The default stage is `qualified`. |
+| [Company](resources/companies/company.jgl) | Account code, name, industry, validated `URL` website, owner, and active status | An account code is unique. |
+| [Contact](resources/contacts/contact.jgl) | Name, validated `Email` work email, job title, phone, and email opt-in | Belongs to a company. Work email is unique. |
+| [Deal](resources/deals/deal.jgl) | Stage, value in US cents, close date, next step, plus `/tools/quote` and `/tools/stage-note` endpoints | Belongs to a company. Uses `Result`, `Optional`, and `Number` arithmetic. |
 | [Activity](resources/activities/activity.jgl) | A call, meeting, email, note, or task with an optional follow-up date | Belongs to a deal. Incomplete activities can appear in the follow-up list. |
+| [Note](resources/notes/note.jgl) | Account note with validated `Email` author, `Timestamp` creation time, and pin flag | Belongs to a company. |
+| [Lead](resources/leads/lead.jgl) | Stateless lead qualification & scoring engine (`POST /api/leads/qualify`) | Validates `Email`, `URL`, `Timestamp`, `Decimal`, and returns typed `Qualification`. |
+| [Forecast](resources/forecasts/forecast.jgl) | Revenue & commission planner (`/api/forecasts/commission`, `/api/forecasts/quarter`) | Uses `Result`, `Number` arithmetic, logical ops, and `else if` chains. |
 
 ## Start with sample data
 

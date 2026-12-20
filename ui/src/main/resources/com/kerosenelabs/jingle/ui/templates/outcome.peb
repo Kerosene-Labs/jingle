@@ -1,0 +1,7 @@
+{% if bodyEmpty %}
+{% if heading is not empty %}<div class="rounded bg-panel p-6"><p class="text-xl font-bold text-brand">{{ heading }}</p></div>
+{% else %}<p class="text-soft">There's nothing to show.</p>
+{% endif %}
+{% else %}
+<div class="overflow-x-auto rounded bg-panel p-6">{% if heading is not empty %}<p class="text-xl font-bold text-brand">{{ heading }}</p><div class="mt-4">{% endif %}{% include "value.peb" with {"node": root} %}{% if heading is not empty %}</div>{% endif %}</div>
+{% endif %}

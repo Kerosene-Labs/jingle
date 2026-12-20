@@ -391,11 +391,11 @@ public final class Main {
                 live.start(300);
                 System.err.println(console.purple("Watching ") + console.cyan(project.toString())
                         + console.dim(" for .jgl changes..."));
-                new LocalServer(live::evaluate, console, live::webUi, JSON, log, access)
+                new LocalServer(live::evaluate, console, live::webUi, () -> OpenApi.spec(live.program(), name), JSON, log, access)
                         .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
             }
         } else {
-            new LocalServer(program::evaluate, console, webUi, JSON, log, access)
+            new LocalServer(program::evaluate, console, () -> webUi, () -> OpenApi.spec(program, name), JSON, log, access)
                     .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
         }
     }

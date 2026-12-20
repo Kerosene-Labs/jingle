@@ -1,0 +1,6 @@
+type Qualification
+    has email as Email
+    has score as Number
+    has tier as Text
+    has fastTrack as Boolean
+    has note as Text

@@ -1,0 +1,71 @@
+web resource Forecast
+    function stageWeight returns Result of Number or Text
+        accepts stage as Text
+        if stage is "qualified"
+            return success (20)
+        else if stage is "discovery"
+            return success (35)
+        else if stage is "proposal"
+            return success (60)
+        else if stage is "negotiation"
+            return success (80)
+        else if stage is "won"
+            return success (100)
+        else if stage is "lost"
+            return success (0)
+        else
+            return failure ("Unknown stage. Use qualified, discovery, proposal, negotiation, won or lost.")
+
+    function commissionRate returns Number
+        accepts amountCents as Number
+        accepts accelerator as Boolean
+        if accelerator and amountCents is greater than or equal to 1000000
+            return 15
+        else if accelerator or amountCents is greater than or equal to 2500000
+            return 12
+        else
+            return 10
+
+    function quotaStatus returns Text
+        accepts total as Number
+        accepts target as Number
+        if total is greater than or equal to target
+            return "hit"
+        else if total is greater than or equal to (target times 80) divided by 100
+            return "on_track"
+        else if total is greater than or equal to (target times 50) divided by 100
+            return "at_risk"
+        else
+            return "behind"
+
+    endpoint GET "/commission"
+        allow public
+        accepts amountCents as Number from query
+        accepts stage as Text from query
+        accepts accelerator as Boolean from query
+        if amountCents is less than 0
+            return {"error": "Amount cannot be negative."} with 400
+        else
+            match stageWeight(stage)
+                on failure message
+                    return {"error": message} with 400
+                on success weight
+                    let weightedCents as Number be (amountCents times weight) divided by 100
+                    let rate as Number be commissionRate(amountCents, accelerator)
+                    let commissionCents as Number be (weightedCents times rate) divided by 100
+                    return {"weightedCents": weightedCents, "commissionRate": rate, "commissionCents": commissionCents} with 200
+
+    endpoint GET "/quarter"
+        allow public
+        accepts monthOne as Number from query
+        accepts monthTwo as Number from query
+        accepts monthThree as Number from query
+        accepts target as Number from query
+        if monthOne is less than 0 or monthTwo is less than 0 or monthThree is less than 0 or target is less than or equal to 0
+            return {"error": "Months cannot be negative and target must be positive."} with 400
+        else
+            let total as Number be monthOne plus monthTwo plus monthThree
+            let average as Number be total divided by 3
+            let gap as Number be target minus total
+            let status as Text be quotaStatus(total, target)
+            return {"total": total, "average": average, "gap": gap, "status": status} with 200

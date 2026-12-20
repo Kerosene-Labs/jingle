@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{{ htmxConfig | raw }}'>
+<title>{{ title }}</title>
+<link rel="stylesheet" href="{{ webPrefix }}/_assets/styles.css?v={{ assetVersion }}">
+<script src="{{ webPrefix }}/_assets/htmx.min.js?v={{ assetVersion }}" defer></script>
+</head>
+<body class="min-h-screen bg-page font-sans text-lg text-ink">
+<header class="bg-band text-on-band"><div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-10 gap-y-1 px-5 pt-3">
+<a href="{{ webPrefix }}" class="jingle-brand border-b-4 border-transparent py-2 text-2xl font-bold">{{ appName }}</a>
+<nav aria-label="Main" class="flex flex-wrap gap-x-6">
+{% for section in sections %}
+<a href="{{ section.href }}"{% if section.current %} aria-current="page"{% endif %} class="border-b-4 py-2 {% if section.current %}border-mark font-bold{% else %}border-transparent hover:border-on-band{% endif %}">{{ section.label }}</a>
+{% endfor %}
+</nav>
+</div></header>
+<main class="mx-auto max-w-5xl px-5 py-10">
+{% block content %}{% endblock %}
+</main>
+<footer class="jingle-footer"><div class="mx-auto max-w-5xl px-5"><span class="jingle-dot" aria-hidden="true"></span> Powered by <strong>Jingle</strong></div></footer>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{% extends "layout.peb" %}
+{% block content %}
+{% if sections is empty %}
+<h1 class="text-4xl font-bold">There's nothing to do here yet</h1>
+{% else %}
+<h1 class="text-4xl font-bold">What would you like to do?</h1>
+<ul class="mt-8 divide-y divide-line border-y border-line">
+{% for section in sections %}
+<li class="grid gap-x-8 gap-y-2 py-5 sm:grid-cols-3"><a href="{{ section.href }}" class="text-xl font-bold text-brand hover:underline">{{ section.label }}</a><ul class="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2">{% for action in section.actions %}<li><a href="{{ action.href }}" class="text-ink underline hover:text-brand">{{ action.label }}</a></li>{% endfor %}</ul></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

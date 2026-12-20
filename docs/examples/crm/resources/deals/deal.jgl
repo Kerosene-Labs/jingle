@@ -3,6 +3,8 @@ persistent web resource Deal
     has name as Text
     has stage as Text default "qualified"
     has amountCents as Number
+    has annualRecurringValue as Decimal optional
+    has createdAt as Timestamp default "2026-01-01T00:00:00Z"
     has expectedCloseOn as Text optional
     has nextStep as Text optional
 
@@ -11,3 +13,57 @@ persistent web resource Deal
     allow public to list
     allow public to replace
     allow public to delete
+
+    function validateQuote returns Result of Number or Text
+        accepts seats as Number
+        accepts pricePerSeatCents as Number
+        if seats is less than or equal to 0 or pricePerSeatCents is less than or equal to 0
+            return failure ("Seats and price per seat must be positive.")
+        else
+            return success (seats times pricePerSeatCents)
+
+    function discountPercent returns Number
+        accepts seats as Number
+        if seats is greater than or equal to 100
+            return 20
+        else if seats is greater than or equal to 25
+            return 10
+        else if seats is greater than or equal to 10
+            return 5
+        else
+            return 0
+
+    function stageGuidance returns Optional of Text
+        accepts stage as Text
+        if stage is "qualified"
+            return present ("Schedule a discovery call with the buying committee.")
+        else if stage is "discovery"
+            return present ("Document technical requirements and confirm budget.")
+        else if stage is "proposal"
+            return present ("Send the formal quote and align on close date.")
+        else if stage is "negotiation"
+            return present ("Review redlines and secure final sign-off.")
+        else
+            return absent
+
+    endpoint GET "/tools/quote"
+        allow public
+        accepts seats as Number from query
+        accepts pricePerSeatCents as Number from query
+        match validateQuote(seats, pricePerSeatCents)
+            on failure reason
+                return {"error": reason} with 400
+            on success subtotal
+                let discount as Number be discountPercent(seats)
+                let discountCents as Number be (subtotal times discount) divided by 100
+                let totalCents as Number be subtotal minus discountCents
+                return {"subtotalCents": subtotal, "discountPercent": discount, "discountCents": discountCents, "totalCents": totalCents} with 200
+
+    endpoint GET "/tools/stage-note"
+        allow public
+        accepts stage as Text from query
+        match stageGuidance(stage)
+            on present guidance
+                return {"stage": stage, "guidance": guidance} with 200
+            on absent
+                return {"error": "No active guidance for this stage."} with 404

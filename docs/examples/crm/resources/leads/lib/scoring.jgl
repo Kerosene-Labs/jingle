@@ -1,0 +1,39 @@
+function scoreLead returns Number
+    accepts employees as Number
+    accepts inbound as Boolean
+    let base as Number be 10
+    if employees is greater than or equal to 500 and inbound
+        return base plus 90
+    else if employees is greater than or equal to 500
+        return base plus 70
+    else if employees is greater than or equal to 100 and inbound
+        return base plus 65
+    else if employees is greater than or equal to 100
+        return base plus 45
+    else if employees is greater than or equal to 25 and inbound
+        return base plus 35
+    else if employees is greater than or equal to 10
+        return base plus 20
+    else
+        return base
+
+function tierFor returns Result of Text or Text
+    accepts employees as Number
+    if employees is less than or equal to 0
+        return failure ("Employee count must be positive.")
+    else if employees is greater than or equal to 250
+        return success ("enterprise")
+    else if employees is greater than or equal to 25
+        return success ("growth")
+    else
+        return success ("starter")
+
+function fastTrackNote returns Optional of Text
+    accepts tier as Text
+    accepts inbound as Boolean
+    if tier is "enterprise" and inbound
+        return present ("Assign an account executive within 2 hours.")
+    else if tier is "growth" and inbound
+        return present ("Send the interactive product tour today.")
+    else
+        return absent

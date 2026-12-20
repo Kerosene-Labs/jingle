@@ -1,0 +1,25 @@
+import Qualification from "./types/qualification"
+import scoreLead from "./lib/scoring"
+import tierFor from "./lib/scoring"
+import fastTrackNote from "./lib/scoring"
+
+web resource Lead
+    endpoint POST "/qualify" returns Qualification
+        allow public
+        accepts email as Email from body
+        accepts website as URL from body
+        accepts employees as Number from body
+        accepts lastContacted as Timestamp from body
+        accepts estimatedBudget as Decimal from body
+        accepts inbound as Boolean from body
+        match tierFor(employees)
+            on failure reason
+                return {"error": reason} with 400
+            on success tier
+                let score as Number be scoreLead(employees, inbound)
+                let fastTrack as Boolean be (tier is "enterprise" or tier is "growth") and inbound
+                match fastTrackNote(tier, inbound)
+                    on present note
+                        return {"email": email, "score": score, "tier": tier, "fastTrack": fastTrack, "note": note} with 200
+                    on absent
+                        return {"email": email, "score": score, "tier": tier, "fastTrack": fastTrack, "note": "Add to standard nurture sequence."} with 200

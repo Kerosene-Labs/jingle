@@ -31,29 +31,31 @@ final class LocalServer extends RequestHandler {
     private final Function<Program.Input, Program.Outcome> service;
     private final Console console;
     private final Supplier<WebUi> webUi;
+    private final Supplier<Map<String, Object>> openApi;
     private final ObjectMapper json;
     private final ServerLog log;
     private final SharedAccess access;
     private final AtomicLong requests = new AtomicLong();
 
     LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
-        this(service, new Console(false), () -> null, json, log, null);
+        this(service, new Console(false), () -> null, () -> null, json, log, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log) {
-        this(service, new Console(false), () -> webUi, json, log, null);
+        this(service, new Console(false), () -> webUi, () -> null, json, log, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, WebUi webUi, ObjectMapper json,
                 ServerLog log, SharedAccess access) {
-        this(service, console, () -> webUi, json, log, access);
+        this(service, console, () -> webUi, () -> null, json, log, access);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
-                ObjectMapper json, ServerLog log, SharedAccess access) {
+                Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access) {
         this.service = service;
         this.console = console;
         this.webUi = webUi;
+        this.openApi = openApi;
         this.json = json;
         this.log = log;
         this.access = access;
@@ -153,6 +155,20 @@ final class LocalServer extends RequestHandler {
             return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
         }
         String target = request.getResource();
+        if (method.equals("GET") && target.equals("/openapi.json")) {
+            Map<String, Object> spec = openApi.get();
+            if (spec != null) {
+                try {
+                    var response = new HttpResponse.Builder().headers(responseHeaders(id)).status(HttpStatus.OK)
+                            .contentType(MimeType.APPLICATION_JSON).content(json.writeValueAsString(spec)).build();
+                    log.webRequest(id, method, "/openapi.json", 200, System.nanoTime() - started);
+                    return response;
+                } catch (Exception e) {
+                    log.requestFailed(id, method, "/openapi.json", e, System.nanoTime() - started);
+                    return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
+                }
+            }
+        }
         WebUi activeUi = webUi.get();
         if (activeUi != null && activeUi.handles(target)) {
             return handleWeb(activeUi, id, method, target, request, started);

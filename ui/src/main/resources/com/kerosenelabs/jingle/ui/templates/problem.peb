@@ -1,0 +1,1 @@
+<div role="alert" class="rounded bg-bad-panel p-6"><p class="text-xl font-bold text-bad">{{ heading }}</p>{% if detail is not null %}<p class="mt-2">{{ detail }}</p>{% endif %}{{ extra | raw }}</div>
