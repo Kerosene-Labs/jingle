@@ -1,13 +1,20 @@
+<img src="docs/assets/jingle-logo.png" width="104" height="104" alt="Jingle logo">
+
 # Jingle
 
-**Write less. Get some REST.**
+**An agent-first, statically typed language for REST APIs and internal tools.**
 
-[![Verify](https://github.com/Kerosene-Labs/jingle/actions/workflows/verify.yml/badge.svg)](https://github.com/Kerosene-Labs/jingle/actions/workflows/verify.yml)
-[Quickstart](#try-it-locally) · [Language reference](docs/reference.md) · [Examples](docs/examples/) · [Tooling](#tooling) · [Documentation](docs/README.md)
+[![Verify Jingle](https://github.com/Kerosene-Labs/jingle/actions/workflows/verify.yml/badge.svg)](https://github.com/Kerosene-Labs/jingle/actions/workflows/verify.yml)
 
-Jingle is a statically typed, interpreted language for REST APIs. Routes, request inputs, JSON bodies and responses are part of the language. Jingle checks the whole service before it accepts a request.
+[Quickstart](#quickstart) · [Examples](#examples) · [Language reference](docs/reference.md) · [Tooling](#tooling) · [Documentation](docs/README.md)
 
-Here's the [Report resource](docs/examples/catalog/resources/reports/report.jgl) from the catalog example. It declares `GET /reports/{name}` and mounts it at `GET /api/reports/{name}` at runtime.
+Use Jingle to build an API, a data-backed tool, or a small service your team can use in a browser. Declare routes, typed inputs, and response shapes in `.jgl` files. Add SQLite-backed resources where you need storage. The Java 21 runtime checks the project before serving requests and interprets the source directly.
+
+Jingle gives coding agents and human reviewers the same view of the application. Inspect the routes and types a change touches, check proposed edits in memory, and replay requests to verify the response before shipping.
+
+## A taste of Jingle
+
+This [report resource](docs/examples/catalog/resources/reports/report.jgl) serves `GET /api/reports/{name}`. It imports its formatting function and a `Summary` response type with a single `label` field.
 
 ```jingle
 import label from "./lib/labels"
@@ -20,71 +27,81 @@ web resource Report
         return {"label": label(name)} with 200
 ```
 
-The [private function](docs/examples/catalog/resources/reports/lib/labels.jgl) decides how to format the label. The [response type](docs/examples/catalog/resources/reports/types/summary.jgl) defines what callers receive. Each file [imports](docs/reference.md#imports) the names it uses from other files.
+Blocks use four-space indentation. Files explicitly import the names they use from other files. Add a required field to [`Summary`](docs/examples/catalog/resources/reports/types/summary.jgl) and the checker points to a `200` response that must supply it. The checker also catches overlapping routes, missing path bindings, unresolved imports, and endpoint branches that fail to return a response. At runtime, Jingle validates and converts request inputs before executing the endpoint body.
 
-```jingle
-type Summary
-    has label as Text
-```
+## Quickstart
 
-Add `has count as Integer` to `Summary` and run the checker. It catches the missing field at the return statement.
-
-```text
-resources/reports/report.jgl:8:37 [JGL204] Missing Summary.count (Integer) in the 200 response from GET /reports/{name}. See resources/reports/types/summary.jgl:3:9.
-```
-
-Jingle [checks every success branch](docs/analysis.md#what-did-a-new-field-break) against the updated type, even branches your tests never reach.
-
-## What Jingle guarantees
-
-| Guarantee | How it works |
-| --- | --- |
-| Unambiguous routing | Jingle rejects overlapping routes across the entire program. Declaring both `/users/current` and `/users/{id}` is an error in either order. |
-| Typed inputs | Every path placeholder has a matching declaration. Before the endpoint body runs, Jingle converts required inputs to `Text`, `Integer` or `Boolean` and rejects missing or invalid values and repeated or undeclared query keys. |
-| Complete control flow | Every `if` has an `else` and every `match` handles all declared failures. Jingle checks both branches and requires every path to end in a response with an explicit status. |
-| Exact success responses | With `returns Summary`, every 200 response must match the declared field names and types exactly. Error responses can have their own fields. |
-| Isolated requests | Each request gets a fresh scope. Shared values are immutable. Functions can use their parameters and shared declarations, and can only receive request data through arguments. |
-
-Jingle fits health checks, computed reports and APIs whose results depend entirely on their inputs. A service is a project directory. Group endpoints and private helpers into [resources](docs/resources.md) and share response types across them.
-
-Every endpoint explicitly declares `allow public`. Programs support `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, typed JSON request bodies and JSON objects with [arrays, loops and nested objects](docs/reference.md#arrays-and-loops). Endpoints can return status `200`, `201`, `204`, `400`, `404` or `409`, while the runtime returns `405` with `Allow`, `413`, `415` and other standard error statuses. All API routes mount under `/api`, and `jingle run` serves a built-in [web console](docs/ui.md) for your app's users at `/web`. The CLI includes [relational SQLite storage](docs/getting-started.md#store-resources-in-sqlite). The [shared HTTPS mode](docs/deployment.md) gates an instance with a deployment credential. The runtime has no per-route roles or built-in outbound client. [Trusted Java methods](docs/java.md) run with the host process’s permissions and may have side effects. See the [request rules](docs/reference.md#request-handling) for runtime errors and evaluation limits.
-
-## Try it locally
-
-Use a full **JDK 21** with `keytool`. Follow the [one-time setup for Arg and Kindling](docs/dependencies.md) or [build them from public tags without GitHub credentials](docs/dependencies.md#public-tags-without-github-credentials). From the repository root, build the runtime and try the report endpoint.
+You need **JDK 21** with `keytool` for local HTTPS. First, clone the repository.
 
 ```sh
-./mvnw clean verify
-./jingle check docs/examples/catalog
-./jingle eval docs/examples/catalog /api/reports/Ada
+git clone https://github.com/Kerosene-Labs/jingle.git
+cd jingle
+```
+
+Follow the [build instructions](docs/dependencies.md#public-tags-without-github-credentials) to install the two pinned dependencies from public tags and build `cli/target/jingle.jar`. Then run these commands from the checkout. You can also copy `jingle.jar` outside the checkout and use `java -jar /path/to/jingle.jar` in place of `./jingle`.
+
+```sh
+./jingle new my-catalog
+./jingle check my-catalog
+./jingle eval my-catalog /api/reports/Ada
 ```
 
 ```json
 {"status":200,"body":{"label":"Report for Ada"}}
 ```
 
-`eval` runs one request without opening a port. Edit the [label function](docs/examples/catalog/resources/reports/lib/labels.jgl) and repeat the request. The interpreter reads your changes on the next invocation without a rebuild.
+`new` gives you the report above, a health endpoint, and sample types. `eval` runs one request without opening a port. Try editing `my-catalog/resources/reports/lib/labels.jgl` and repeating the request. Jingle picks up the edit on the next invocation.
 
-To serve the same program over HTTPS, run `./jingle run docs/examples/catalog --port 0`. The [development server](docs/getting-started.md#serve-the-program-locally) prints its loopback URL, temporary certificate path and [web console](docs/ui.md) URL (`/web`). Keep it on loopback with sample data. After edits, press Ctrl+C and start it again.
+### Serve it over HTTPS
+
+```sh
+./jingle run my-catalog --port 0
+```
+
+Open the **Web UI** URL printed at startup and run the report from its form. Jingle serves API routes under `/api` and the [browser console](docs/ui.md) under `/web`. Port `0` picks an available port on `127.0.0.1`. To call the API with curl, use the printed HTTPS URL and pass the printed certificate path to `curl --cacert`. Press Ctrl+C to stop and restart after editing the source. [Local HTTPS walkthrough](docs/getting-started.md#serve-the-program-locally)
+
+For a team on a private network or VPN, shared mode takes a TLS identity and a single deployment credential for the API and console. All authenticated callers share the same access. [Shared HTTPS deployment](docs/deployment.md)
+
+## What you can build
+
+| Capability | What Jingle provides |
+| --- | --- |
+| REST endpoints | `GET`, `POST`, `PUT`, `PATCH`, and `DELETE`, typed path and query parameters, checked JSON write bodies, and declared shapes for `200` responses. [Request handling](docs/reference.md#request-handling) |
+| Multi-file programs | Resources with explicit imports, shared types, typed functions, lists, and bounded loops. [Resources and types](docs/resources.md) · [Arrays and loops](docs/reference.md#arrays-and-loops) |
+| Persistent resources | SQLite tables with generated UUIDs, defaults, uniqueness, and foreign keys. Expose create, find, list, replace, and delete individually. Initialize the schema with `jingle db-init`. [Persistence reference](docs/reference.md#persistent-resources) |
+| Browser forms | Mark a resource with `web` to show its API operations as forms in the built-in console. [Web console guide](docs/ui.md) |
+| Java libraries | Import supported static Java methods from the JDK or a library and handle declared failures with `match`. Restore Maven dependencies from the project lockfile. [Java interop guide](docs/java.md) |
+
+## Examples
+
+| Project | Try it for |
+| --- | --- |
+| [Catalog](docs/examples/catalog/) | The starter project, with a health route and a report that imports its response type and helper. |
+| [Greeting](docs/examples/greeting/) | Typed path and query parameters, plus a business rule that returns `400`. |
+| [Customer directory](docs/examples/directory/) | Create and list customers in SQLite, then link orders by customer ID. [Walkthrough](docs/getting-started.md#store-resources-in-sqlite) |
+| [Fieldwork CRM](docs/examples/crm/README.md) | Seed a sales pipeline and manage companies, contacts, deals, and activities in the console. |
+| [Java library](docs/examples/java-library/) | Call a static method from a local JAR and handle its declared failure. [Walkthrough](docs/java.md) |
 
 ## Tooling
 
-The CLI, editor and coding agents share the same [semantic analysis](docs/analysis.md). You can trace a field to its uses or a function to its callers without executing an endpoint.
+The CLI, language server, and MCP server share Jingle's semantic analysis. You can review a project without running its endpoints or opening its database.
 
-| Task | Tool |
+The [Jingle agent skill](.claude/skills/jingle/SKILL.md) teaches Codex and Claude Code how to scaffold, inspect, change, and verify Jingle applications. Both agents discover it from this checkout. Invoke it with `$jingle` in Codex or `/jingle` in Claude Code.
+
+| Task | Command or integration |
 | --- | --- |
-| Start a service | `jingle new store` creates a project with two resources and typed responses. |
-| Check source in CI | `jingle check --json` reports [diagnostic codes, source spans and suggested repairs](docs/reference.md#diagnostics). |
-| Explore an API | `jingle inspect` lists routes and response types as JSON. `jingle analyze --at` traces references and the impact of a change. |
-| Edit across files | `jingle lsp` provides completion, hover, go to definition, quick fixes and rename. [Set up Zed](docs/zed.md). |
-| Work with an agent | The [read-only MCP server](docs/resources.md#connect-an-agent-over-mcp) lets an agent inspect a project, preview a rename or check proposed edits in memory. |
+| Check a change in CI | `./jingle check my-catalog --json` emits structured diagnostics with codes and source locations. |
+| See what a service exposes | `./jingle inspect my-catalog` lists resources, routes, and response types as JSON. |
+| Find the impact of an edit | `./jingle analyze my-catalog --at resources/reports/report.jgl:8:27` traces the report helper from its call site. [Semantic analysis](docs/analysis.md) |
+| Edit with language support | `jingle lsp` provides diagnostics, completion, hover, definition, references, quick fixes, and rename. [Set up Zed](docs/zed.md) |
+| Connect a coding agent | `jingle mcp` exposes read-only inspection, rename previews, and checks on proposed file contents. [MCP setup](docs/resources.md#connect-an-agent-over-mcp) |
 
 ### Replay the change
 
 <details>
-<summary>Check a change to an input rule with three requests</summary>
+<summary>Review a validation change with three requests</summary>
 
-Suppose you ask an agent to let first-time visitors send `visits=0`. Copy the [greeting project](docs/examples/greeting/) with `cp -R docs/examples/greeting hello` and apply this edit to `hello/resources/greetings/greeting.jgl`.
+From the checkout, copy the [greeting project](docs/examples/greeting/) with `cp -R docs/examples/greeting hello`. To allow a first visit with `visits=0`, edit `hello/resources/greetings/greeting.jgl`.
 
 ```diff
 -        if visits is less than 1
@@ -94,7 +111,7 @@ Suppose you ask an agent to let first-time visitors send `visits=0`. Copy the [g
 ```
 
 ```sh
-./jingle check --json hello
+./jingle check hello --json
 ./jingle eval hello '/api/greetings/Ada?visits=0'
 ./jingle eval hello '/api/greetings/Ada?visits=-1'
 ./jingle eval hello '/api/greetings/Ada?visits=two'
@@ -106,13 +123,12 @@ Suppose you ask an agent to let first-time visitors send `visits=0`. Copy the [g
 | `-1` | 400 | `{"error":"Visits cannot be negative"}` |
 | `two` | 400 | `{"code":"invalid_input","field":"visits"}` |
 
-The endpoint decides which integers to accept. Jingle rejects `two` before the condition runs. In automated tests, assert both `status` and `body`. A successful `eval` [exits 0](docs/reference.md#command-line) even for a 400 response.
+The endpoint decides which integers to accept. Jingle rejects `two` during input binding. In automated checks, assert the response `status` and `body`. An evaluated `400` still gives the command a successful exit. [CLI exit codes](docs/reference.md#command-line)
 
 </details>
 
-## Learn more
+## Documentation and contributing
 
-- [Getting started](docs/getting-started.md) covers your first request, multi-file programs and HTTPS.
-- The [web console](docs/ui.md) gives the people using your app a section for each `web resource` and an action for each of its endpoints.
-- The [language reference](docs/reference.md) and [grammar](spec/v0.ebnf) define syntax, types, evaluation and diagnostics.
-- The [contribution guide](docs/contributing.md), [feature backlog](docs/features.md) and [implementation board](docs/implementation.md) cover development and proposed language features.
+- [Getting started](docs/getting-started.md) covers your first project, source errors, write requests, and local HTTPS.
+- The [language reference](docs/reference.md), [grammar](spec/v0.ebnf), and [CLI reference](docs/reference.md#command-line) define the syntax and runtime behavior.
+- The [contribution guide](docs/contributing.md) covers the Java 21 build and how to verify a change. Use the [issue tracker](https://github.com/Kerosene-Labs/jingle/issues) for bug reports and feature requests.
