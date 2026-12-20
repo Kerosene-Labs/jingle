@@ -43,7 +43,7 @@ final class TextDocumentService {
         capabilities.put("textDocumentSync", Map.of("openClose", true, "change", 1, "save", true));
         capabilities.put("semanticTokensProvider", Map.of("full", true, "legend",
                 Map.of("tokenTypes", LEGEND, "tokenModifiers", List.of())));
-        capabilities.put("completionProvider", Map.of());
+        capabilities.put("completionProvider", Map.of("triggerCharacters", List.of(" ", "/", ".")));
         capabilities.put("signatureHelpProvider", Map.of("triggerCharacters", List.of("(", ",")));
         capabilities.put("workspaceSymbolProvider", true);
         capabilities.put("hoverProvider", true);
@@ -54,6 +54,11 @@ final class TextDocumentService {
         capabilities.put("codeActionProvider", true);
         capabilities.put("callHierarchyProvider", true);
         capabilities.put("documentFormattingProvider", true);
+        capabilities.put("documentRangeFormattingProvider", true);
+        capabilities.put("codeLensProvider", Map.of("resolveProvider", false));
+        capabilities.put("inlayHintProvider", true);
+        capabilities.put("foldingRangeProvider", true);
+        capabilities.put("documentLinkProvider", Map.of("resolveProvider", false));
         return capabilities;
     }
 
@@ -65,6 +70,11 @@ final class TextDocumentService {
             case "textDocument/codeAction" -> quickFix(params.path("range"));
             case "textDocument/documentSymbol" -> outline();
             case "textDocument/formatting" -> formatDocument();
+            case "textDocument/rangeFormatting" -> formatRange(params.path("range"));
+            case "textDocument/codeLens" -> codeLenses();
+            case "textDocument/inlayHint" -> inlayHints(params.path("range"));
+            case "textDocument/foldingRange" -> foldingRanges();
+            case "textDocument/documentLink" -> documentLinks();
             case "callHierarchy/incomingCalls", "callHierarchy/outgoingCalls" ->
                     hierarchy(params.path("item"), method.equals("callHierarchy/incomingCalls"));
             case "textDocument/hover", "textDocument/definition", "textDocument/references",
@@ -89,6 +99,156 @@ final class TextDocumentService {
                 "start", Map.of("line", 0, "character", 0),
                 "end", Map.of("line", line, "character", col));
         return List.of(Map.of("range", range, "newText", formatted));
+    }
+
+    private List<Map<String, Object>> formatRange(JsonNode range) {
+        String[] lines = document.text().split("\n", -1);
+        int startLine = Math.max(0, range.path("start").path("line").asInt(0));
+        int endLine = Math.min(lines.length - 1, range.path("end").path("line").asInt(lines.length - 1));
+        if (startLine > endLine) return List.of();
+        var slice = new StringBuilder();
+        for (int i = startLine; i <= endLine; i++) {
+            if (i > startLine) slice.append('\n');
+            slice.append(lines[i]);
+        }
+        String original = slice.toString();
+        String formatted = Formatter.format(original);
+        if (formatted.endsWith("\n") && !original.endsWith("\n")) {
+            formatted = formatted.substring(0, formatted.length() - 1);
+        }
+        if (original.equals(formatted)) return List.of();
+        return List.of(Map.of("range", Map.of(
+                "start", Map.of("line", startLine, "character", 0),
+                "end", Map.of("line", endLine, "character", lines[endLine].length())),
+                "newText", formatted));
+    }
+
+    private List<Map<String, Object>> codeLenses() {
+        var lenses = new ArrayList<Map<String, Object>>();
+        if (snapshot.checked == null) return lenses;
+        var program = snapshot.checked.program();
+        var inspection = com.kerosenelabs.jingle.Inspection.of(program);
+        for (var route : inspection.routes()) {
+            if (!document.file().equals(route.source().file())) continue;
+            int line = Math.max(0, route.source().line() - 1);
+            lenses.add(Map.of(
+                    "range", Map.of(
+                            "start", Map.of("line", line, "character", 0),
+                            "end", Map.of("line", line, "character", 0)),
+                    "command", Map.of(
+                            "title", route.method() + " " + route.path() + " · " + route.access(),
+                            "command", "")));
+        }
+        for (var job : program.jobs()) {
+            if (!document.file().equals(job.source().file())) continue;
+            int line = Math.max(0, job.source().line() - 1);
+            lenses.add(Map.of(
+                    "range", Map.of(
+                            "start", Map.of("line", line, "character", 0),
+                            "end", Map.of("line", line, "character", 0)),
+                    "command", Map.of(
+                            "title", "cron · " + job.schedule() + " → " + job.target() + "()",
+                            "command", "")));
+        }
+        if (snapshot.analysis != null) {
+            var model = snapshot.analysis.model();
+            for (var symbol : model.symbols()) {
+                if (!document.file().equals(symbol.at().file())) continue;
+                if (symbol.kind() != Kind.FUNCTION && symbol.kind() != Kind.TYPE) continue;
+                long refCount = model.references().stream()
+                        .filter(ref -> symbol.at().equals(ref.target())).count();
+                int line = symbol.at().start().line();
+                lenses.add(Map.of(
+                        "range", Map.of(
+                                "start", Map.of("line", line, "character", 0),
+                                "end", Map.of("line", line, "character", 0)),
+                        "command", Map.of(
+                                "title", refCount == 1 ? "1 reference" : refCount + " references",
+                                "command", "")));
+            }
+        }
+        return lenses;
+    }
+
+    private List<Map<String, Object>> inlayHints(JsonNode range) {
+        var hints = new ArrayList<Map<String, Object>>();
+        if (snapshot.analysis == null) return hints;
+        var model = snapshot.analysis.model();
+        int startLine = range.path("start").path("line").asInt(0);
+        int endLine = range.path("end").path("line").asInt(Integer.MAX_VALUE);
+        var bySpan = new HashMap<Span, Symbol>();
+        for (var symbol : model.symbols()) bySpan.put(symbol.at(), symbol);
+        for (var call : model.calls()) {
+            if (!document.file().equals(call.call().at().file())) continue;
+            int callLine = call.call().at().start().line();
+            if (callLine < startLine || callLine > endLine) continue;
+            for (var arg : call.arguments()) {
+                var param = bySpan.get(arg.parameter());
+                if (param == null) continue;
+                hints.add(Map.of(
+                        "position", Map.of("line", arg.expression().start().line(),
+                                "character", arg.expression().start().character()),
+                        "label", param.name() + ":",
+                        "kind", 2,
+                        "paddingRight", true));
+            }
+        }
+        return hints;
+    }
+
+    private List<Map<String, Object>> foldingRanges() {
+        String[] lines = document.text().split("\n", -1);
+        var ranges = new ArrayList<Map<String, Object>>();
+        var stack = new java.util.ArrayDeque<int[]>();
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.isBlank() || line.stripLeading().startsWith("#")) continue;
+            int indent = 0;
+            while (indent < line.length() && line.charAt(indent) == ' ') indent++;
+            while (!stack.isEmpty() && indent <= stack.peek()[1]) {
+                int[] opened = stack.pop();
+                int endLine = i - 1;
+                while (endLine > opened[0] && lines[endLine].isBlank()) endLine--;
+                if (endLine > opened[0]) {
+                    ranges.add(Map.of("startLine", opened[0], "endLine", endLine, "kind", "region"));
+                }
+            }
+            stack.push(new int[]{i, indent});
+        }
+        while (!stack.isEmpty()) {
+            int[] opened = stack.pop();
+            int endLine = lines.length - 1;
+            while (endLine > opened[0] && lines[endLine].isBlank()) endLine--;
+            if (endLine > opened[0]) {
+                ranges.add(Map.of("startLine", opened[0], "endLine", endLine, "kind", "region"));
+            }
+        }
+        return ranges;
+    }
+
+    private List<Map<String, Object>> documentLinks() {
+        var links = new ArrayList<Map<String, Object>>();
+        String[] lines = document.text().split("\n", -1);
+        var root = snapshot.unit.root();
+        if (root == null) return links;
+        var currentDir = root.resolve(document.file()).getParent();
+        for (int i = 0; i < lines.length; i++) {
+            var matcher = IMPORT.matcher(lines[i]);
+            if (!matcher.find() || matcher.group(3).isEmpty()) continue;
+            String rawPath = matcher.group(2);
+            if (rawPath.isBlank()) continue;
+            var candidate = rawPath.startsWith("./") && currentDir != null
+                    ? currentDir.resolve(rawPath + ".jgl").normalize()
+                    : root.resolve(rawPath + ".jgl").normalize();
+            if (java.nio.file.Files.isRegularFile(candidate)) {
+                links.add(Map.of(
+                        "range", Map.of(
+                                "start", Map.of("line", i, "character", matcher.start(2)),
+                                "end", Map.of("line", i, "character", matcher.end(2))),
+                        "target", candidate.toUri().toString()));
+            }
+        }
+        return links;
     }
 
     private static Position position(JsonNode point) {
@@ -281,7 +441,8 @@ final class TextDocumentService {
             return labels(List.of("Text", "Number", "Boolean", "UUID", "Email", "URL", "Timestamp", "Decimal"), 7);
         }
         if (prefix.matches(".*\\b(as|returns|List\\s+of)\\s+\\w*") && !prefix.startsWith("endpoint ")) {
-            return labels(List.of("Text", "Number", "Boolean", "Email", "URL", "Timestamp", "Decimal", "List of "), 7);
+            return labels(List.of("Text", "Number", "Boolean", "Email", "URL", "Timestamp", "Decimal",
+                    "List of ", "Optional of ", "Result of "), 7);
         }
         boolean response = prefix.startsWith("endpoint ") && prefix.matches(".*\\breturns\\s+\\w*");
         for (var error : snapshot.errors) {
@@ -290,8 +451,9 @@ final class TextDocumentService {
                 return labels(error.candidates(), response ? 22 : 6);
             }
         }
-        if (prefix.matches(".*\\bfrom\\s+\\w*")) return labels(List.of("path", "query"), 14);
-        if (prefix.matches(".*\\ballow\\s+\\w*")) return labels(List.of("public"), 14);
+        if (prefix.matches(".*\\bfrom\\s+\\w*")) return labels(List.of("path", "query", "body"), 14);
+        if (prefix.matches(".*\\ballow\\s+\\w*")) return labels(List.of("public", "authenticated", "role "), 14);
+        if (prefix.matches("\\s*every\\s+\\w*")) return labels(List.of("15 minutes", "hour", "day at \"09:00\""), 14);
         if (prefix.matches("\\s*web\\s+\\w*")) return labels(List.of("resource"), 14);
         if (snapshot.tools == null) return labels(List.of("resource", "web", "persistent", "endpoint", "function", "accepts",
                 "allow", "let", "import", "java", "match", "on", "success", "fails", "for", "each", "in", "add", "to", "if", "else", "return"), 14);
