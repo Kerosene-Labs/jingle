@@ -139,11 +139,16 @@ Bind values with `let name as Type be expression`. Missing annotations produce `
 | --- | --- | --- |
 | `a + b` | `Text`, `Text` | Concatenated `Text` |
 | `a is b`, `a is not b` | Same type | `Boolean` equality / inequality |
-| `a is less than b`, `a is greater than b` | `Integer`, `Integer` | `Boolean` ordering |
+| `a is less than b`, `a is greater than b` | `Integer`, `Integer` | `Boolean` strict ordering |
+| `a is less than or equal to b`, `a is greater than or equal to b` | `Integer`, `Integer` | `Boolean` inclusive ordering |
+| `not a` | `Boolean` | `Boolean` negation |
+| `a and b`, `a or b` | `Boolean`, `Boolean` | Short-circuit logical conjunction / disjunction |
+| `(expr)` | Any | Grouped expression |
 
-- Concatenation binds tighter than comparison. Comparisons cannot be chained. No implicit conversions.
-- Every endpoint or branch contains zero or more `let` / `for each` statements followed by exactly one terminal `return`, `match`, or `if … else`.
-- Maximum combined nesting depth for `if`, `match`, and `for each`: **32**.
+- Precedence from highest to lowest: `(...)`, `+`, comparisons (`is`, `is not`, `is less than`, `is greater than`, `is less than or equal to`, `is greater than or equal to`), `not`, `and`, `or`. Comparisons cannot be chained. No implicit conversions.
+- Every endpoint or branch contains zero or more `let` / `for each` statements followed by exactly one terminal `return`, `match`, or `if … [else if …] else`. Pure `function` bodies support the same `if … [else if …] else` branching, returning the declared type on every branch.
+- `equal` is matched contextually inside `is less than or equal to` / `is greater than or equal to`, so it remains valid as an identifier.
+- Maximum combined nesting depth for `if`, `else if`, `match`, and `for each`: **32**.
 - `return { ... } with STATUS` requires unique decoded keys at each level. Empty objects `{}` are allowed.
 
 ## Arrays and loops

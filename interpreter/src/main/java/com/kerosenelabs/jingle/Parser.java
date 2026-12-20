@@ -340,21 +340,65 @@ final class Parser {
     Definition definition(Token name, Map<String, Property> parameters, boolean function, Type result) {
         var scope = new HashMap<>(parameters);
         List<Statement> statements = List.of();
-        Expression value;
+        Expression value = null;
+        FunctionBody body = null;
+        Token end;
         if (function) {
-            statements = statements(scope, 0, new HashSet<>());
-            expect("return");
-            value = expression(scope);
-            requireType(value.first(), value, result, "Function result does not match its declared type.");
+            body = functionBlock(scope, 0, new HashSet<>(), result);
+            end = bodyEnd(body);
         } else {
             value = initializer(scope, result);
             if (usesJava) throw new SourceError(name, "JGL114", "Shared values cannot call Java, even through helpers.");
+            endLine();
+            end = value.last();
         }
-        endLine();
-        Token end = value.last();
         Token boundary = function ? close() : end;
-        return new Definition(name, List.copyOf(parameters.values()), function, result, statements, value, end, usesJava,
-                boundary);
+        return new Definition(name, List.copyOf(parameters.values()), function, result, statements, value, body, end,
+                usesJava, boundary);
+    }
+
+    private FunctionBody functionBlock(Map<String, Property> scope, int depth, Set<String> arrays, Type result) {
+        var statements = statements(scope, depth, arrays);
+        FunctionResult outcome;
+        if (take("if")) {
+            outcome = functionBranch(scope, depth, arrays, result);
+        } else {
+            expect("return");
+            Expression value = expression(scope);
+            requireType(value.first(), value, result, "Function result does not match its declared type.");
+            endLine();
+            outcome = new FunctionReturn(value);
+        }
+        return new FunctionBody(statements, outcome);
+    }
+
+    private FunctionBranch functionBranch(Map<String, Property> scope, int depth, Set<String> arrays, Type result) {
+        if (depth >= 32) throw new SourceError(current(), "JGL112", "Use at most 32 nested blocks.");
+        Token start = current();
+        Expression condition = expression(scope);
+        requireType(start, condition, Scalar.BOOLEAN, "An if condition must be Boolean.");
+        endLine();
+        open();
+        FunctionBody yes = functionBlock(new HashMap<>(scope), depth + 1, new HashSet<>(arrays), result);
+        close();
+        expect("else");
+        FunctionBody no;
+        if (take("if")) {
+            no = new FunctionBody(List.of(), functionBranch(new HashMap<>(scope), depth + 1, new HashSet<>(arrays), result));
+        } else {
+            endLine();
+            open();
+            no = functionBlock(new HashMap<>(scope), depth + 1, new HashSet<>(arrays), result);
+            close();
+        }
+        return new FunctionBranch(condition, yes, no);
+    }
+
+    private static Token bodyEnd(FunctionBody body) {
+        return switch (body.result()) {
+            case FunctionReturn ret -> ret.value().last();
+            case FunctionBranch branch -> bodyEnd(branch.no());
+        };
     }
 
     private Expression initializer(Map<String, Property> scope, Type declared) {
@@ -553,19 +597,7 @@ final class Parser {
         var statements = statements(scope, depth, arrays);
         Result result;
         if (take("if")) {
-            Token start = current();
-            Expression condition = expression(scope);
-            requireType(start, condition, Scalar.BOOLEAN, "An if condition must be Boolean.");
-            endLine();
-            open();
-            Block yes = block(new HashMap<>(scope), depth + 1, new HashSet<>(arrays));
-            close();
-            expect("else");
-            endLine();
-            open();
-            Block no = block(new HashMap<>(scope), depth + 1, new HashSet<>(arrays));
-            close();
-            result = new Branch(condition, yes, no);
+            result = branch(scope, depth, arrays);
         } else if (take("match")) {
             result = match(scope, depth, arrays);
         } else if (take("return")) {
@@ -574,6 +606,28 @@ final class Parser {
             throw syntax("Expected let, for each, if, match or return.");
         }
         return new Block(statements, result, current());
+    }
+
+    private Branch branch(Map<String, Property> scope, int depth, Set<String> arrays) {
+        if (depth >= 32) throw new SourceError(current(), "JGL112", "Use at most 32 nested blocks.");
+        Token start = current();
+        Expression condition = expression(scope);
+        requireType(start, condition, Scalar.BOOLEAN, "An if condition must be Boolean.");
+        endLine();
+        open();
+        Block yes = block(new HashMap<>(scope), depth + 1, new HashSet<>(arrays));
+        close();
+        expect("else");
+        Block no;
+        if (take("if")) {
+            no = new Block(List.of(), branch(new HashMap<>(scope), depth + 1, new HashSet<>(arrays)), current());
+        } else {
+            endLine();
+            open();
+            no = block(new HashMap<>(scope), depth + 1, new HashSet<>(arrays));
+            close();
+        }
+        return new Branch(condition, yes, no);
     }
 
     private Match match(Map<String, Property> scope, int depth, Set<String> arrays) {
@@ -652,6 +706,50 @@ final class Parser {
     }
 
     private Expression expression(Map<String, Property> scope) {
+        return orExpr(scope);
+    }
+
+    private Expression orExpr(Map<String, Property> scope) {
+        Expression left = andExpr(scope);
+        while (current().kind() == Kind.KEYWORD && current().text().equals("or")) {
+            Token operator = current();
+            position++;
+            requireType(left.first(), left, Scalar.BOOLEAN, "Use or only between Boolean values.");
+            Token rightStart = current();
+            Expression right = andExpr(scope);
+            requireType(rightStart, right, Scalar.BOOLEAN, "Use or only between Boolean values.");
+            left = new Logical(left, LogicalOperator.OR, right);
+        }
+        return left;
+    }
+
+    private Expression andExpr(Map<String, Property> scope) {
+        Expression left = notExpr(scope);
+        while (current().kind() == Kind.KEYWORD && current().text().equals("and")) {
+            Token operator = current();
+            position++;
+            requireType(left.first(), left, Scalar.BOOLEAN, "Use and only between Boolean values.");
+            Token rightStart = current();
+            Expression right = notExpr(scope);
+            requireType(rightStart, right, Scalar.BOOLEAN, "Use and only between Boolean values.");
+            left = new Logical(left, LogicalOperator.AND, right);
+        }
+        return left;
+    }
+
+    private Expression notExpr(Map<String, Property> scope) {
+        if (current().kind() == Kind.KEYWORD && current().text().equals("not")) {
+            Token operator = current();
+            position++;
+            Token operandStart = current();
+            Expression operand = notExpr(scope);
+            requireType(operandStart, operand, Scalar.BOOLEAN, "Use not only before a Boolean value.");
+            return new Not(operator, operand);
+        }
+        return comparison(scope);
+    }
+
+    private Expression comparison(Map<String, Property> scope) {
         Expression left = joined(scope);
         Token operator = current();
         if (!take("is")) {
@@ -661,8 +759,18 @@ final class Parser {
         if (take("not")) {
             op = Operator.NOT_EQUAL;
         } else if (take("less") || take("greater")) {
-            op = tokens.get(position - 1).text().equals("less") ? Operator.LESS : Operator.GREATER;
+            boolean less = tokens.get(position - 1).text().equals("less");
             expect("than");
+            if (take("or")) {
+                if (!current().text().equals("equal")) {
+                    throw syntax("Expected equal after or in comparison.");
+                }
+                position++;
+                expect("to");
+                op = less ? Operator.LESS_OR_EQUAL : Operator.GREATER_OR_EQUAL;
+            } else {
+                op = less ? Operator.LESS : Operator.GREATER;
+            }
             requireType(operator, left, Scalar.INTEGER, "Ordered comparisons require Integer operands.");
         }
         Expression right = joined(scope);
@@ -738,6 +846,13 @@ final class Parser {
 
     private Expression atom(Map<String, Property> scope) {
         Token token = current();
+        if (token.text().equals("(")) {
+            position++;
+            Expression inner = expression(scope);
+            Token closing = current();
+            expect(")");
+            return new Grouped(token, inner, closing);
+        }
         if (token.text().equals("[") || token.text().equals("{")) {
             symbols.enter(token);
             try {

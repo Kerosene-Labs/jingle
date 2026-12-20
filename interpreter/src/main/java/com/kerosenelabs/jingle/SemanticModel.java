@@ -177,8 +177,12 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                     declare(parameter.name(), Kind.PARAMETER, parameter.type().spelling(), parameter.name(),
                             at(name), until(parameter.name(), definition.boundary()));
                 }
-                statements(at(name), definition.statements(), definition.boundary());
-                expression(at(name), definition.value());
+                if (definition.body() != null) {
+                    functionBody(at(name), definition.body(), definition.boundary());
+                } else {
+                    statements(at(name), definition.statements(), definition.boundary());
+                    expression(at(name), definition.value());
+                }
             }
             for (var endpoint : scope.endpoints()) endpoint(endpoint, owner);
         }
@@ -284,6 +288,22 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
         }
 
+        private void functionBody(Span owner, FunctionBody body, Token boundary) {
+            statements(owner, body.statements(), boundary);
+            switch (body.result()) {
+                case FunctionReturn ret -> expression(owner, ret.value());
+                case FunctionBranch branch -> {
+                    expression(owner, branch.condition());
+                    var condition = through(branch.condition().first(), branch.condition().last());
+                    guards.add(new Guard(condition, true, null));
+                    functionBody(owner, branch.yes(), boundary);
+                    guards.set(guards.size() - 1, new Guard(condition, false, null));
+                    functionBody(owner, branch.no(), boundary);
+                    guards.removeLast();
+                }
+            }
+        }
+
         private void expression(Span owner, Expression value) {
             switch (value) {
                 case Literal ignored -> {}
@@ -309,6 +329,12 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                     expression(owner, comparison.left());
                     expression(owner, comparison.right());
                 }
+                case Not not -> expression(owner, not.operand());
+                case Logical logical -> {
+                    expression(owner, logical.left());
+                    expression(owner, logical.right());
+                }
+                case Grouped grouped -> expression(owner, grouped.inner());
             }
         }
 

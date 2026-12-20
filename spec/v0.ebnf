@@ -17,7 +17,11 @@ shared      = "let", name, "as", type, "be", initializer, line ;
 initializer = elements | expression ;
 function    = "function", name, "returns", type, line, indent,
               { "accepts", name, "as", type, line },
-              { local }, "return", expression, line, dedent ;
+              functionBlock, dedent ;
+functionBlock = { local }, ( functionBranch | "return", expression, line ) ;
+functionBranch = "if", expression, line, indent, functionBlock, dedent,
+                 { "else", "if", expression, line, indent, functionBlock, dedent },
+                 "else", line, indent, functionBlock, dedent ;
 javaImport  = "import", "java", string, "as", name, line, indent,
               { "accepts", name, "as", type, line }, "returns", type, line,
               { "fails", "with", name, "on", string, line }, dedent ;
@@ -37,6 +41,7 @@ local       = shared | loop ;
 loop        = "for", "each", name, "in", expression, line, indent,
               { local }, "add", expression, "to", name, line, dedent ;
 branch      = "if", expression, line, indent, block, dedent,
+              { "else", "if", expression, line, indent, block, dedent },
               "else", line, indent, block, dedent ;
 (* Exactly one success arm and one arm per declared failure, in any order. *)
 match       = "match", call, line, indent, arm, { arm }, dedent ;
@@ -46,9 +51,13 @@ object      = "{", [ field, { ",", field } ], "}" ;
 array       = elements, "as", listType ;
 elements    = "[", [ expression, { ",", expression } ], "]" ;
 field       = string, ":", expression ;
-expression  = joined, [ "is", [ "not" | "less", "than" | "greater", "than" ], joined ] ;
+expression  = orExpr ;
+orExpr      = andExpr, { "or", andExpr } ;
+andExpr     = notExpr, { "and", notExpr } ;
+notExpr     = "not", notExpr | comparison ;
+comparison  = joined, [ "is", [ "not" | ("less" | "greater"), "than", [ "or", "equal", "to" ] ], joined ] ;
 joined      = atom, { "+", atom } ;
-atom        = array | object | string | integer | "true" | "false" | name | call ;
+atom        = "(", expression, ")" | array | object | string | integer | "true" | "false" | name | call ;
 call        = name, "(", [ expression, { ",", expression } ], ")" ;
 
 (* A name cannot be a quoted keyword, HTTP verb, scalar type or Boolean literal

@@ -408,6 +408,9 @@ public final class Program {
                         String name = call.declaration().parameters().get(i).name().text();
                         parameters.put(name, value(call.arguments().get(i), locals, depth + 1));
                     }
+                    if (call.declaration().body() != null) {
+                        yield evaluateBody(call.declaration().body(), parameters, depth + 1);
+                    }
                     execute(call.declaration().statements(), parameters, depth + 1);
                     yield value(call.declaration().value(), parameters, depth + 1);
                 }
@@ -438,11 +441,45 @@ public final class Program {
                         case NOT_EQUAL -> !a.equals(b);
                         case LESS -> (long) a < (long) b;
                         case GREATER -> (long) a > (long) b;
+                        case LESS_OR_EQUAL -> (long) a <= (long) b;
+                        case GREATER_OR_EQUAL -> (long) a >= (long) b;
                     };
                 }
+                case Not not -> {
+                    Object operand = value(not.operand(), locals, depth);
+                    yield lengthsOnly ? false : !(boolean) operand;
+                }
+                case Logical logical -> {
+                    if (lengthsOnly) {
+                        value(logical.left(), locals, depth);
+                        value(logical.right(), locals, depth);
+                        yield false;
+                    }
+                    boolean left = (boolean) value(logical.left(), locals, depth);
+                    yield switch (logical.operator()) {
+                        case AND -> left && (boolean) value(logical.right(), locals, depth);
+                        case OR -> left || (boolean) value(logical.right(), locals, depth);
+                    };
+                }
+                case Grouped grouped -> value(grouped.inner(), locals, depth);
             };
             if (collection) collectionDepth--;
             return evaluated;
+        }
+
+        private Object evaluateBody(FunctionBody body, Map<String, Object> locals, int depth) {
+            execute(body.statements(), locals, depth);
+            return switch (body.result()) {
+                case FunctionReturn ret -> value(ret.value(), locals, depth);
+                case FunctionBranch branch -> {
+                    if (lengthsOnly) {
+                        value(branch.condition(), locals, depth);
+                        yield evaluateBody(branch.yes(), new HashMap<>(locals), depth);
+                    }
+                    boolean taken = (boolean) value(branch.condition(), locals, depth);
+                    yield evaluateBody(taken ? branch.yes() : branch.no(), new HashMap<>(locals), depth);
+                }
+            };
         }
     }
 }

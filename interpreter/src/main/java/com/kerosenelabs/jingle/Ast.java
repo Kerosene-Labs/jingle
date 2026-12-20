@@ -44,7 +44,8 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     }
 
     enum Source { PATH, QUERY, BODY }
-    enum Operator { EQUAL, NOT_EQUAL, LESS, GREATER }
+    enum Operator { EQUAL, NOT_EQUAL, LESS, GREATER, LESS_OR_EQUAL, GREATER_OR_EQUAL }
+    enum LogicalOperator { AND, OR }
 
     record Shape(Token name, Map<String, Property> fields, Token end) {}
     record Property(Token name, Type type) {}
@@ -61,11 +62,22 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
         }
     }
     record Definition(Token name, List<Property> parameters, boolean function, Type type,
-                      List<Statement> statements, Expression value, Token end, boolean usesJava, Token boundary) {
+                      List<Statement> statements, Expression value, FunctionBody body, Token end, boolean usesJava,
+                      Token boundary) {
+        Definition(Token name, List<Property> parameters, boolean function, Type type,
+                   List<Statement> statements, Expression value, Token end, boolean usesJava, Token boundary) {
+            this(name, parameters, function, type, statements, value, null, end, usesJava, boundary);
+        }
         boolean fallible() {
             return value instanceof JavaBinding binding && !binding.failures().isEmpty();
         }
     }
+
+    /** Function body supporting local bindings and {@code if / else if / else} returning the declared type. */
+    record FunctionBody(List<Statement> statements, FunctionResult result) {}
+    sealed interface FunctionResult permits FunctionReturn, FunctionBranch {}
+    record FunctionReturn(Expression value) implements FunctionResult {}
+    record FunctionBranch(Expression condition, FunctionBody yes, FunctionBody no) implements FunctionResult {}
     record Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType, Token end,
                     Token boundary, Storage.Operation storage) {
         Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType,
@@ -91,7 +103,8 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     }
     record Field(Token key, String name, Expression expression) {}
 
-    sealed interface Expression permits JavaBinding, ArrayLiteral, ObjectLiteral, Literal, Variable, Shared, Call, Join, Comparison {
+    sealed interface Expression permits JavaBinding, ArrayLiteral, ObjectLiteral, Literal, Variable, Shared, Call,
+            Join, Comparison, Not, Logical, Grouped {
         Type type();
         Token first();
         default Token last() { return first(); }
@@ -119,5 +132,17 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
         public Type type() { return Scalar.BOOLEAN; }
         public Token first() { return left.first(); }
         public Token last() { return right.last(); }
+    }
+    record Not(Token first, Expression operand) implements Expression {
+        public Type type() { return Scalar.BOOLEAN; }
+        public Token last() { return operand.last(); }
+    }
+    record Logical(Expression left, LogicalOperator operator, Expression right) implements Expression {
+        public Type type() { return Scalar.BOOLEAN; }
+        public Token first() { return left.first(); }
+        public Token last() { return right.last(); }
+    }
+    record Grouped(Token first, Expression inner, Token last) implements Expression {
+        public Type type() { return inner.type(); }
     }
 }
