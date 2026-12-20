@@ -5,7 +5,7 @@ Shared mode runs a single Jingle instance for a team over a private network or V
 ## 1. Prepare the host
 
 1. Copy `cli/target/jingle.jar` and your project directory to a host with **Java 21**.
-2. Create a persistent directory writable by the service account for the SQLite database.
+2. Create a persistent directory writable by the service account for the SQLite database (or configure `[database]` in `jingle.toml` to point at an external JDBC server like PostgreSQL).
 3. Provide a TLS certificate trusted by team devices with a matching hostname/IP. If you have PEM files, export a PKCS#12 keystore (restrict file permissions):
 
    ```sh

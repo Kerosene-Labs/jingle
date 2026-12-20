@@ -179,13 +179,19 @@ See the [people example](examples/people/resources/people/person.jgl). Reserved 
 
 ## Project settings
 
-Optional `jingle.toml` beside `resources/` sets the display name used by the [web console](ui.md):
+Optional `jingle.toml` beside `resources/` configures the display name used by the [web console](ui.md), an optional JDBC database server, and Maven dependencies:
 
 ```toml
 name = "Corner store"
+
+[database]
+url = "jdbc:postgresql://localhost:5432/store"
+username = "app"
+password = "secret"
 ```
 
-Place `name` before any `[dependencies]` table in double quotes (no backslashes). Default: formatted directory name (for example, `order_desk` → **Order desk**).
+- Place `name` before any `[database]` or `[dependencies]` table in double quotes (no backslashes). Default: formatted directory name (for example, `order_desk` → **Order desk**).
+- `[database]` is optional. Without it, persistent resources use a local SQLite file (`PROJECT/jingle.sqlite`). When present, `url` is required and must start with `jdbc:`; `username` and `password` are optional. Add the matching JDBC driver JAR via `[dependencies]` (for example, PostgreSQL or MySQL).
 
 ## Project dependencies
 
@@ -229,7 +235,7 @@ Nulls, malformed Unicode, or invalid returned elements produce sanitized `500` `
 
 ## Persistent resources
 
-Declare `persistent resource` or `persistent web resource` to own a SQLite table named after the resource directory.
+Declare `persistent resource` or `persistent web resource` to own a database table named after the resource directory (SQLite by default, or any JDBC server configured in `jingle.toml`).
 
 ### Stored fields
 
@@ -238,7 +244,7 @@ Place `has` declarations at the top of the resource. Every record has a generate
 - **Supported types:** `Text`, `Number`, `Boolean`, `UUID` (canonical hyphenated lowercase on output; uppercase hex accepted on lookup/reference input), `Email`, `URL`, `Timestamp`, and `Decimal`.
 - **Limits:** Required `Text` must contain a non-whitespace character. Max `4,096` UTF-16 units per `Text` field. Max `32` fields plus `id`.
 - **Modifiers (in order):** `optional`, `unique`, `default <literal>` or `references <Resource>`. Explicit JSON `null` is rejected. Absent optional fields without a default are omitted from responses.
-- **Referential integrity:** SQLite rejects references to missing records and deletes that would orphan references. Case-insensitive column-name collisions are rejected at check time.
+- **Referential integrity:** The database rejects references to missing records and deletes that would orphan references. Case-insensitive column-name collisions are rejected at check time.
 
 ### Expose operations
 
@@ -258,8 +264,8 @@ Opt in to each HTTP operation with `allow public to OPERATION` (no routes are ex
 
 ### Manage the database
 
-- `jingle db-init PROJECT [--database FILE]` creates the schema in one transaction (idempotent if identical; refuses a differing schema).
-- Without `--database`, commands use `PROJECT/jingle.sqlite`. Relative overrides resolve from the working directory.
+- `jingle db-init PROJECT [--database TARGET]` creates the schema in one transaction (idempotent if identical; refuses a differing schema).
+- `--database` accepts either a SQLite file path or a `jdbc:` URL. Without it, commands use `[database]` in `jingle.toml` if configured, or `PROJECT/jingle.sqlite` by default. Relative file paths resolve from the working directory.
 - `eval` and `run` verify the existing schema before executing. No migrations command is included yet.
 - `check`, `inspect`, `analyze`, `lsp`, and `mcp` never touch the database.
 
@@ -331,9 +337,9 @@ Invoke with `./jingle`, `jingle` on `PATH`, or `java -jar cli/target/jingle.jar`
 | `jingle analyze PROJECT [--at FILE:LINE:COLUMN]` | Print semantic/impact JSON report (unknown position exits `2`) |
 | `jingle check PATH [--json]` | Validate a project or single `.jgl` file |
 | `jingle fmt PATH [--check]` | Format `.jgl` files canonically (4-space indent, LF, spacing); `--check` exits `1` without rewriting |
-| `jingle db-init PROJECT [--database FILE]` | Create initial SQLite schema |
-| `jingle eval PROJECT TARGET [--method M] [--body JSON] [--database FILE]` | Evaluate one `/api` request and print `{status, body}` JSON |
-| `jingle run PROJECT [--port N] [--log-format F] [--database FILE] [--host ADDR] [--tls-keystore FILE] [--watch]` | Serve HTTPS + `/web` console (default `127.0.0.1:8443`; `--port 0` picks free port; `--watch` live-reloads `.jgl` edits) |
+| `jingle db-init PROJECT [--database TARGET]` | Create initial database schema (SQLite by default, or JDBC URL) |
+| `jingle eval PROJECT TARGET [--method M] [--body JSON] [--database TARGET]` | Evaluate one `/api` request and print `{status, body}` JSON |
+| `jingle run PROJECT [--port N] [--log-format F] [--database TARGET] [--host ADDR] [--tls-keystore FILE] [--watch]` | Serve HTTPS + `/web` console (default `127.0.0.1:8443`; `--port 0` picks free port; `--watch` live-reloads `.jgl` edits) |
 | `jingle lsp` | Start LSP stdio server |
 | `jingle --version`, `jingle --help` | Print version or usage |
 

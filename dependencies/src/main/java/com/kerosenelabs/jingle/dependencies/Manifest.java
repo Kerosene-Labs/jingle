@@ -13,37 +13,66 @@ final class Manifest {
     private static final String VERSION = "[A-Za-z0-9][A-Za-z0-9._+-]*";
     private static final Pattern KEY = Pattern.compile(NAME + ":" + NAME);
     private static final Pattern ENTRY = Pattern.compile("\\s*\"([^\"]+)\"\\s*=\\s*\"([^\"]+)\"\\s*(#.*)?");
+    private static final Pattern DB_ENTRY = Pattern.compile("(url|username|password)\\s*=\\s*\"([^\"\\\\\\p{Cntrl}]*)\"\\s*(#.*)?");
     private static final Pattern APP_NAME = Pattern.compile("name\\s*=\\s*\"([^\"\\\\\\p{Cntrl}]*)\"\\s*(#.*)?");
     private final List<String> lines;
     private final Map<String, Integer> positions = new LinkedHashMap<>();
     private final Map<String, String> versions = new LinkedHashMap<>();
+    private final Map<String, String> database = new LinkedHashMap<>();
 
-    private boolean header;
+    private enum Section { TOP, DEPENDENCIES, DATABASE }
+
+    private boolean hasDependencies;
+    private boolean hasDatabase;
     private String name;
 
     Manifest(String text) throws IOException {
         lines = new ArrayList<>(text.lines().toList());
+        Section section = Section.TOP;
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i).strip();
             if (line.isEmpty() || line.startsWith("#")) continue;
-            if (!header && line.equals("[dependencies]")) {
-                header = true;
+            if (line.equals("[dependencies]")) {
+                if (hasDependencies) throw new IOException("Duplicate [dependencies] section in jingle.toml at line " + (i + 1) + ".");
+                hasDependencies = true;
+                section = Section.DEPENDENCIES;
                 continue;
             }
-            if (!header) {
-                var app = APP_NAME.matcher(line);
-                if (name != null || !app.matches() || app.group(1).isBlank()) {
-                    throw new IOException("Expected one name = \"App name\" before [dependencies] in jingle.toml at line " + (i + 1) + ".");
+            if (line.equals("[database]")) {
+                if (hasDatabase) throw new IOException("Duplicate [database] section in jingle.toml at line " + (i + 1) + ".");
+                hasDatabase = true;
+                section = Section.DATABASE;
+                continue;
+            }
+            switch (section) {
+                case TOP -> {
+                    var app = APP_NAME.matcher(line);
+                    if (name != null || !app.matches() || app.group(1).isBlank()) {
+                        throw new IOException("Expected one name = \"App name\" before [dependencies] in jingle.toml at line " + (i + 1) + ".");
+                    }
+                    name = app.group(1).strip();
                 }
-                name = app.group(1).strip();
-                continue;
+                case DATABASE -> {
+                    var entry = DB_ENTRY.matcher(line);
+                    if (!entry.matches() || database.putIfAbsent(entry.group(1), entry.group(2)) != null) {
+                        throw new IOException("Invalid or duplicate setting in [database] in jingle.toml at line " + (i + 1) + ".");
+                    }
+                }
+                case DEPENDENCIES -> {
+                    var match = ENTRY.matcher(line);
+                    if (!match.matches() || positions.putIfAbsent(match.group(1), i) != null) {
+                        throw new IOException("Invalid or duplicate dependency in jingle.toml at line " + (i + 1) + ".");
+                    }
+                    validate(match.group(1), match.group(2));
+                    versions.put(match.group(1), match.group(2));
+                }
             }
-            var match = ENTRY.matcher(line);
-            if (!match.matches() || positions.putIfAbsent(match.group(1), i) != null) {
-                throw new IOException("Invalid or duplicate dependency in jingle.toml at line " + (i + 1) + ".");
+        }
+        if (hasDatabase) {
+            String url = database.get("url");
+            if (url == null || !url.startsWith("jdbc:") || url.length() <= "jdbc:".length()) {
+                throw new IOException("Expected url = \"jdbc:...\" in [database] in jingle.toml.");
             }
-            validate(match.group(1), match.group(2));
-            versions.put(match.group(1), match.group(2));
         }
     }
 
@@ -64,9 +93,22 @@ final class Manifest {
         validate(key, version);
         Integer index = positions.get(key);
         if (index == null) {
-            if (!header) lines.addAll(List.of("", "[dependencies]"));
-            header = true;
-            lines.add("\"" + key + "\" = \"" + version + "\"");
+            if (!hasDependencies) {
+                if (!lines.isEmpty()) lines.add("");
+                lines.add("[dependencies]");
+                hasDependencies = true;
+                lines.add("\"" + key + "\" = \"" + version + "\"");
+            } else {
+                int insertAt = lines.size();
+                for (int i = 0; i < lines.size(); i++) {
+                    if (lines.get(i).strip().equals("[dependencies]")) {
+                        insertAt = i + 1;
+                        while (insertAt < lines.size() && !lines.get(insertAt).strip().startsWith("[")) insertAt++;
+                        break;
+                    }
+                }
+                lines.add(insertAt, "\"" + key + "\" = \"" + version + "\"");
+            }
         } else {
             String line = lines.get(index);
             var match = ENTRY.matcher(line);
@@ -86,6 +128,12 @@ final class Manifest {
     /** The name that the project gives itself, or null. */
     String name() {
         return name;
+    }
+
+    /** The [database] configuration, or null when omitted. */
+    Dependencies.Database database() {
+        if (!hasDatabase) return null;
+        return new Dependencies.Database(database.get("url"), database.get("username"), database.get("password"));
     }
 
     List<String> coordinates() {

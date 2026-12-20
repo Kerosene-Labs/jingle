@@ -47,7 +47,7 @@ Every example in [`docs/examples/`](examples/) is verified by the test suite:
 Working on the Jingle runtime, CLI, LSP, MCP server, or docs?
 
 - **[Contributing & doc workflow](contributing.md)** — How features, examples, tests, docs, coverage, capacity checks, and upstream changes fit together.
-- **[Build & Maven dependencies](dependencies.md)** — Building the 11 Maven modules, Arg and Kindling pins, GitHub Packages vs. public tags, and JaCoCo coverage.
+- **[Build & Maven dependencies](dependencies.md)** — Building the 13 Maven modules, Arg and Kindling pins, GitHub Packages vs. public tags, and JaCoCo coverage.
 - **[Kindling integration](kindling.md)** — HTTP/TLS server contract, release provenance, SHA-256 verification, and open transport work.
 - **[Features & roadmap](https://github.com/Kerosene-Labs/jingle/issues)** — Track planned and active work in GitHub issues.
 - **[Design proposal (`v1.md`)](v1.md)** — Original customer directory design proposal and future vision beyond current v0 behavior.

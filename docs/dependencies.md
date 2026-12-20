@@ -37,16 +37,18 @@ Once Arg and Kindling are cached locally, run `./mvnw clean verify`. Keep tokens
 
 | Module | Responsibility | Internal dependencies |
 | --- | --- | --- |
-| [`interpreter`](../interpreter/) | Lexer, parser, checker, evaluator, and semantic model | None |
-| [`ui`](../ui/) | Server-rendered `/web` console (bundled htmx + Tailwind CSS) | `interpreter` |
+| [`interpreter`](../interpreter/) | Lexer, parser, checker, evaluator, `ScalarType`, and semantic model | None |
+| [`formatter`](../formatter/) | Canonical `.jgl` source formatter | `interpreter` |
+| [`ui`](../ui/) | Server-rendered `/web` console (Pebble + bundled htmx + Tailwind CSS) | `interpreter` |
 | [`dependencies`](../dependencies/) | Maven Resolver 2.0.26, `jingle.toml`/`jingle.lock`, offline cache | None |
-| [`project`](../project/) | File discovery, scaffolding, project loading | `interpreter`, `dependencies` |
+| [`project`](../project/) | File discovery, scaffolding, `ProjectConfig`, project loading | `interpreter`, `dependencies` |
 | [`analysis`](../analysis/) | Static analysis, impact graph, rename validation, reports | `project`, `interpreter` |
 | [`jsonrpc`](../jsonrpc/) | Shared JSON-RPC response/error envelopes | None |
-| [`lsp`](../lsp/) | Language server over stdio (overlays unsaved buffers) | `analysis`, `project`, `interpreter`, `jsonrpc` |
-| [`mcp`](../mcp/) | Read-only MCP server over stdio | `analysis`, `project`, `interpreter`, `jsonrpc` |
-| [`orm`](../orm/) | SQLite schema init, validation, and CRUD via jOOQ | `interpreter` |
-| [`cli`](../cli/) | Arg commands, HTTPS listener, protocol startup, fat JAR | All except `jsonrpc` directly |
+| [`lsp`](../lsp/) | Language server over stdio (overlays unsaved buffers, formatting) | `analysis`, `project`, `interpreter`, `formatter`, `jsonrpc` |
+| [`mcp`](../mcp/) | Read-only MCP server over stdio (including `format_source`) | `analysis`, `project`, `interpreter`, `formatter`, `jsonrpc` |
+| [`orm`](../orm/) | JDBC schema init, validation, CRUD via jOOQ (`JdbcStorage`, `SQLite`) | `interpreter`, `project` |
+| [`runtime`](../runtime/) | HTTP/TLS listener, shared auth, live reload, OpenAPI 3.1, logging | `interpreter`, `project`, `ui` |
+| [`cli`](../cli/) | Arg command entrypoint (`Main.java`) and shaded fat JAR | All except `jsonrpc` directly |
 
 Build individual modules quickly with Maven Central only:
 

@@ -130,6 +130,41 @@ class DependenciesTest {
         assertEquals(java.util.List.of("org.example:library:1"), reread.coordinates());
     }
 
+    @Test
+    void parsesOptionalDatabaseSectionAndPreservesItWhenAddingDependency() throws IOException {
+        Path manifest = project.resolve("jingle.toml");
+        assertTrue(dependencies.database().isEmpty());
+        Files.writeString(manifest, """
+                name = "Store"
+
+                [database]
+                url = "jdbc:postgresql://localhost:5432/store"
+                username = "app"
+                password = "secret"
+                """);
+        var db = dependencies.database().orElseThrow();
+        assertEquals("jdbc:postgresql://localhost:5432/store", db.url());
+        assertEquals("app", db.username());
+        assertEquals("secret", db.password());
+        assertEquals("Store", dependencies.projectName().orElseThrow());
+
+        var edited = new Manifest(Files.readString(manifest));
+        edited.add("org.postgresql:postgresql:42.7.5");
+        var reread = new Manifest(edited.render());
+        assertEquals("jdbc:postgresql://localhost:5432/store", reread.database().url());
+        assertEquals(java.util.List.of("org.postgresql:postgresql:42.7.5"), reread.coordinates());
+
+        for (String invalid : new String[]{
+                "[database]\nusername = \"app\"\n",
+                "[database]\nurl = \"postgres://localhost/db\"\n",
+                "[database]\nurl = \"jdbc:sqlite:a\"\nhost = \"localhost\"\n",
+                "[database]\nurl = \"jdbc:sqlite:a\"\nurl = \"jdbc:sqlite:b\"\n",
+                "[database]\nurl = \"jdbc:sqlite:a\"\n[database]\nurl = \"jdbc:sqlite:b\"\n"}) {
+            Files.writeString(manifest, invalid);
+            assertThrows(IOException.class, dependencies::database, invalid);
+        }
+    }
+
     private void seed(String name, String children, boolean hiddenClasspath) throws IOException {
         Path directory = Files.createDirectories(home.resolve("repository/example/" + name + "/1"));
         Files.writeString(directory.resolve(name + "-1.pom"), """

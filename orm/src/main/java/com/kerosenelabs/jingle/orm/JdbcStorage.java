@@ -1,16 +1,19 @@
 package com.kerosenelabs.jingle.orm;
 
 import com.kerosenelabs.jingle.Storage;
+import com.kerosenelabs.jingle.project.ProjectConfig;
 import org.jooq.Constraint;
 import org.jooq.CreateTableElementListStep;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Record;
+import org.jooq.SQLDialect;
 import org.jooq.Table;
 import org.jooq.conf.ParamType;
 import org.jooq.conf.Settings;
 import org.jooq.exception.DataAccessException;
 import org.jooq.impl.SQLDataType;
+import org.jooq.tools.jdbc.JDBCUtils;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteException;
 import org.sqlite.SQLiteOpenMode;
@@ -18,26 +21,68 @@ import org.sqlite.SQLiteOpenMode;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 
-import static org.jooq.SQLDialect.SQLITE;
 import static org.jooq.impl.DSL.*;
 
-public final class SqliteStorage implements Storage {
+/**
+ * JDBC-backed storage for persistent Jingle resources. Defaults to SQLite with strict
+ * type checks and foreign keys; also accepts any JDBC server URL with a matching driver
+ * on the classpath (for example PostgreSQL, MySQL, MariaDB, or H2).
+ */
+public final class JdbcStorage implements Storage {
     private static final Field<String> ID = field(name("id"), String.class);
     private final String url;
+    private final String username;
+    private final String password;
+    private final SQLDialect dialect;
     private final Map<String, Mapping> mappings;
 
     private record Mapping(Model model, Table<Record> table, List<Field<?>> fields) {}
 
-    public SqliteStorage(Path file, List<Model> models) {
-        url = "jdbc:sqlite:" + file.toAbsolutePath().normalize().toUri().toASCIIString();
+    /**
+     * Resolve storage for a project: explicit {@code override} (file path or {@code jdbc:} URL),
+     * otherwise {@code [database]} in {@code jingle.toml}, otherwise {@code PROJECT/jingle.sqlite}.
+     */
+    public static JdbcStorage open(Path project, Optional<String> override, List<Model> models) throws IOException {
+        if (override.isPresent()) {
+            String target = override.get();
+            return target.startsWith("jdbc:")
+                    ? new JdbcStorage(target, null, null, models)
+                    : new JdbcStorage(Path.of(target), models);
+        }
+        var configured = ProjectConfig.load(project).database();
+        if (configured.isPresent()) {
+            var db = configured.get();
+            return new JdbcStorage(db.url(), db.username(), db.password(), models);
+        }
+        return new JdbcStorage(project.resolve("jingle.sqlite"), models);
+    }
+
+    /** Open a local SQLite database file (the default backend). */
+    public JdbcStorage(Path file, List<Model> models) {
+        this("jdbc:sqlite:" + file.toAbsolutePath().normalize().toUri().toASCIIString(), null, null, models);
+    }
+
+    /** Open any JDBC database URL with optional credentials. */
+    public JdbcStorage(String url, String username, String password, List<Model> models) {
+        this.url = url;
+        this.username = username;
+        this.password = password;
+        this.dialect = detectDialect(url);
         var all = new LinkedHashMap<String, Mapping>();
         for (var model : models) {
             var fields = new ArrayList<Field<?>>();
@@ -50,7 +95,21 @@ public final class SqliteStorage implements Storage {
             }
             all.put(model.name(), new Mapping(model, table(name(model.table())), List.copyOf(fields)));
         }
-        mappings = java.util.Collections.unmodifiableMap(all);
+        mappings = Collections.unmodifiableMap(all);
+    }
+
+    public SQLDialect dialect() {
+        return dialect;
+    }
+
+    private static SQLDialect detectDialect(String url) {
+        if (url.startsWith("jdbc:sqlite:")) return SQLDialect.SQLITE;
+        var detected = JDBCUtils.dialect(url);
+        return detected == null ? SQLDialect.DEFAULT : detected;
+    }
+
+    private boolean isSqlite() {
+        return dialect == SQLDialect.SQLITE;
     }
 
     /** Create the entire initial schema atomically. Repeating against the same schema is safe. */
@@ -59,33 +118,46 @@ public final class SqliteStorage implements Storage {
         try (var db = open(true)) {
             context(db).transaction(tx -> {
                 var sql = using(tx);
-                var actual = schema(sql);
-                if (actual.isEmpty()) {
-                    for (var mapping : mappings.values()) create(sql, mapping).execute();
+                if (isSqlite()) {
+                    var actual = sqliteSchema(sql);
+                    if (actual.isEmpty()) {
+                        for (var mapping : mappings.values()) create(sql, mapping).execute();
+                    } else {
+                        verifySqlite(sql, actual);
+                    }
                 } else {
-                    verify(sql, actual);
+                    var actual = metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema());
+                    if (actual.isEmpty()) {
+                        for (var mapping : mappings.values()) create(sql, mapping).execute();
+                    } else {
+                        verifyMetadata(actual);
+                    }
                 }
             });
         } catch (DataAccessException | SQLException failure) {
-            throw new IOException("Could not initialize SQLite storage. Check the database path and permissions.", failure);
+            throw new IOException("Could not initialize database storage. Check the connection settings and permissions.", failure);
         } catch (SchemaMismatch failure) {
             throw new IOException(failure.getMessage(), failure);
         }
     }
 
-    /** Open an existing configured file and refuse a schema that differs from the checked program. */
+    /** Open an existing database and refuse a schema that differs from the checked program. */
     public void validateSchema() throws IOException {
         try (var db = open(false)) {
             var sql = context(db);
-            verify(sql, schema(sql));
+            if (isSqlite()) {
+                verifySqlite(sql, sqliteSchema(sql));
+            } else {
+                verifyMetadata(metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema()));
+            }
         } catch (DataAccessException | SQLException failure) {
-            throw new IOException("Could not open SQLite storage. Run 'jingle db-init' for this project first.", failure);
+            throw new IOException("Could not open database storage. Run 'jingle db-init' for this project first.", failure);
         } catch (SchemaMismatch failure) {
             throw new IOException(failure.getMessage(), failure);
         }
     }
 
-    private void verify(DSLContext sql, Map<String, String> actual) {
+    private void verifySqlite(DSLContext sql, Map<String, String> actual) {
         var expected = new LinkedHashMap<String, String>();
         for (var mapping : mappings.values()) {
             // SQLite stores the CREATE TABLE prefix in uppercase in sqlite_schema.
@@ -95,12 +167,43 @@ public final class SqliteStorage implements Storage {
         if (!expected.equals(actual)) throw new SchemaMismatch();
     }
 
-    private static Map<String, String> schema(DSLContext sql) {
+    private void verifyMetadata(Map<String, Set<String>> actual) {
+        var expected = new LinkedHashMap<String, Set<String>>();
+        for (var mapping : mappings.values()) {
+            var columns = new LinkedHashSet<String>();
+            columns.add("id");
+            for (var column : mapping.model().columns()) {
+                columns.add(column.name().toLowerCase(Locale.ROOT));
+            }
+            expected.put(mapping.model().table().toLowerCase(Locale.ROOT), columns);
+        }
+        if (!expected.equals(actual)) throw new SchemaMismatch();
+    }
+
+    private static Map<String, String> sqliteSchema(DSLContext sql) {
         var name = field(name("name"), String.class);
         var definition = field(name("sql"), String.class);
         var schema = new LinkedHashMap<String, String>();
         for (var entry : sql.select(name, definition).from(table(name("sqlite_schema"))).fetch()) {
             if (!entry.value1().startsWith("sqlite_")) schema.put(entry.value1(), entry.value2());
+        }
+        return schema;
+    }
+
+    private static Map<String, Set<String>> metadataSchema(DatabaseMetaData meta, String catalog, String schemaPattern)
+            throws SQLException {
+        var schema = new LinkedHashMap<String, Set<String>>();
+        try (var tables = meta.getTables(catalog, schemaPattern, "%", new String[]{"TABLE"})) {
+            while (tables.next()) {
+                String tableName = tables.getString("TABLE_NAME");
+                var columns = new LinkedHashSet<String>();
+                try (var cols = meta.getColumns(catalog, schemaPattern, tableName, "%")) {
+                    while (cols.next()) {
+                        columns.add(cols.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
+                    }
+                }
+                schema.put(tableName.toLowerCase(Locale.ROOT), columns);
+            }
         }
         return schema;
     }
@@ -121,14 +224,20 @@ public final class SqliteStorage implements Storage {
             };
             ddl.column(columnName, type.nullable(column.optional()));
             if (column.unique()) ddl.unique(columnName);
-            var field = field(columnName);
-            var kind = function(name("typeof"), String.class, field);
-            var valid = switch (column.type()) {
-                case TEXT, UUID, EMAIL, URL, TIMESTAMP, DECIMAL -> kind.eq("text");
-                case INTEGER -> kind.eq("integer");
-                case BOOLEAN -> field(columnName, Long.class).in(0L, 1L);
-            };
-            ddl.constraint(check(column.optional() ? field.isNull().or(valid) : valid));
+            if (isSqlite()) {
+                var field = field(columnName);
+                var kind = function(name("typeof"), String.class, field);
+                var valid = switch (column.type()) {
+                    case TEXT, UUID, EMAIL, URL, TIMESTAMP, DECIMAL -> kind.eq("text");
+                    case INTEGER -> kind.eq("integer");
+                    case BOOLEAN -> field(columnName, Long.class).in(0L, 1L);
+                };
+                ddl.constraint(check(column.optional() ? field.isNull().or(valid) : valid));
+            } else if (column.type() == Type.BOOLEAN) {
+                var field = field(columnName);
+                var valid = field(columnName, Long.class).in(0L, 1L);
+                ddl.constraint(check(column.optional() ? field.isNull().or(valid) : valid));
+            }
             if (column.references() != null) {
                 var other = mappings.get(column.references());
                 Constraint fk = foreignKey(columnName).references(name(other.model().table()), name("id"))
@@ -150,19 +259,30 @@ public final class SqliteStorage implements Storage {
                 case CREATE, REPLACE, DELETE -> sql.transactionResult(tx -> write(using(tx), mapping, call));
             };
         } catch (DataAccessException | SQLException failure) {
-            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-                if (cause instanceof SQLiteException sqlite) {
-                    return switch (sqlite.getResultCode()) {
-                        case SQLITE_CONSTRAINT_UNIQUE, SQLITE_CONSTRAINT_PRIMARYKEY, SQLITE_CONSTRAINT_FOREIGNKEY,
-                             SQLITE_CONSTRAINT_TRIGGER -> Result.Status.CONFLICT;
-                        case SQLITE_BUSY, SQLITE_BUSY_RECOVERY, SQLITE_BUSY_SNAPSHOT, SQLITE_BUSY_TIMEOUT,
-                             SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_READONLY -> Result.Status.UNAVAILABLE;
-                        default -> Result.Status.FAILED;
-                    };
+            return classifyFailure(failure);
+        }
+    }
+
+    private static Result.Status classifyFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLiteException sqlite) {
+                return switch (sqlite.getResultCode()) {
+                    case SQLITE_CONSTRAINT_UNIQUE, SQLITE_CONSTRAINT_PRIMARYKEY, SQLITE_CONSTRAINT_FOREIGNKEY,
+                         SQLITE_CONSTRAINT_TRIGGER -> Result.Status.CONFLICT;
+                    case SQLITE_BUSY, SQLITE_BUSY_RECOVERY, SQLITE_BUSY_SNAPSHOT, SQLITE_BUSY_TIMEOUT,
+                         SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_READONLY -> Result.Status.UNAVAILABLE;
+                    default -> Result.Status.FAILED;
+                };
+            }
+            if (cause instanceof SQLException sqlEx && sqlEx.getSQLState() != null) {
+                String state = sqlEx.getSQLState();
+                if (state.startsWith("23")) return Result.Status.CONFLICT;
+                if (state.startsWith("08") || state.equals("40001") || state.equals("55P03") || state.equals("57P03")) {
+                    return Result.Status.UNAVAILABLE;
                 }
             }
-            return Result.Status.FAILED;
         }
+        return Result.Status.FAILED;
     }
 
     private static Result write(DSLContext sql, Mapping mapping, Call call) {
@@ -219,22 +339,28 @@ public final class SqliteStorage implements Storage {
             if (value == null) continue;
             fields.put(column.name(), column.type() == Type.BOOLEAN ? ((Long) value) != 0L : value);
         }
-        return java.util.Collections.unmodifiableMap(fields);
+        return Collections.unmodifiableMap(fields);
     }
 
     private Connection open(boolean create) throws SQLException {
-        var config = new SQLiteConfig();
-        config.enforceForeignKeys(true);
-        config.setBusyTimeout(1000);
-        if (!create) config.resetOpenMode(SQLiteOpenMode.CREATE);
-        return DriverManager.getConnection(url, config.toProperties());
+        if (isSqlite()) {
+            var config = new SQLiteConfig();
+            config.enforceForeignKeys(true);
+            config.setBusyTimeout(1000);
+            if (!create) config.resetOpenMode(SQLiteOpenMode.CREATE);
+            return DriverManager.getConnection(url, config.toProperties());
+        }
+        var properties = new Properties();
+        if (username != null) properties.setProperty("user", username);
+        if (password != null) properties.setProperty("password", password);
+        return DriverManager.getConnection(url, properties);
     }
 
-    private static DSLContext context(Connection db) {
-        return using(db, SQLITE, new Settings().withExecuteLogging(false).withRenderFormatted(false));
+    private DSLContext context(Connection db) {
+        return using(db, dialect, new Settings().withExecuteLogging(false).withRenderFormatted(false));
     }
 
     private static final class SchemaMismatch extends RuntimeException {
-        SchemaMismatch() { super("SQLite schema differs from this project's persistent resources."); }
+        SchemaMismatch() { super("Database schema differs from this project's persistent resources."); }
     }
 }

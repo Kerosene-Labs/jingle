@@ -1,6 +1,7 @@
 package com.kerosenelabs.jingle.ui;
 
 import com.kerosenelabs.jingle.Program;
+import com.kerosenelabs.jingle.ScalarType;
 import io.pebbletemplates.pebble.PebbleEngine;
 import io.pebbletemplates.pebble.loader.ClasspathLoader;
 
@@ -81,23 +82,24 @@ final class HtmlRenderer {
                     : structured(type) ? "Write this as JSON." : null;
             String described = (hint == null ? "" : id + "-hint")
                     + (error == null ? "" : (hint == null ? "" : " ") + id + "-error");
-            String inputType = switch (type) {
-                case "EMAIL" -> "email";
-                case "URL" -> "url";
-                default -> "text";
-            };
-            String inputMode = switch (type) {
-                case RequestBuilder.INTEGER -> "numeric";
-                case "DECIMAL" -> "decimal";
-                default -> null;
-            };
-            String placeholder = switch (type) {
-                case "EMAIL" -> "name@example.com";
-                case "URL" -> "https://example.com";
-                case "TIMESTAMP" -> "2026-12-20T12:00:00Z";
-                case "DECIMAL" -> "0.00";
-                default -> null;
-            };
+            var scalar = ScalarType.parse(type);
+            String inputType = scalar.map(s -> switch (s) {
+                case EMAIL -> "email";
+                case URL -> "url";
+                case TEXT, INTEGER, BOOLEAN, TIMESTAMP, DECIMAL -> "text";
+            }).orElse("text");
+            String inputMode = scalar.map(s -> switch (s) {
+                case INTEGER -> "numeric";
+                case DECIMAL -> "decimal";
+                case TEXT, BOOLEAN, EMAIL, URL, TIMESTAMP -> null;
+            }).orElse(null);
+            String placeholder = scalar.map(s -> switch (s) {
+                case EMAIL -> "name@example.com";
+                case URL -> "https://example.com";
+                case TIMESTAMP -> "2026-12-20T12:00:00Z";
+                case DECIMAL -> "0.00";
+                case TEXT, INTEGER, BOOLEAN -> null;
+            }).orElse(null);
             var field = new HashMap<String, Object>();
             field.put("id", id);
             field.put("name", RequestBuilder.PREFIX + input.name());
@@ -260,8 +262,6 @@ final class HtmlRenderer {
     }
 
     private static boolean structured(String type) {
-        return RequestBuilder.lineType(type) == null && !type.equals(RequestBuilder.TEXT)
-                && !type.equals(RequestBuilder.INTEGER) && !type.equals(RequestBuilder.BOOLEAN)
-                && !type.equals("EMAIL") && !type.equals("URL") && !type.equals("TIMESTAMP") && !type.equals("DECIMAL");
+        return RequestBuilder.lineType(type) == null && ScalarType.parse(type).isEmpty();
     }
 }

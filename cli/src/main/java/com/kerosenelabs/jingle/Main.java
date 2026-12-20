@@ -7,8 +7,9 @@ import com.kerosenelabs.jingle.dependencies.Dependencies;
 import com.kerosenelabs.jingle.formatter.Formatter;
 import com.kerosenelabs.jingle.lsp.LanguageServer;
 import com.kerosenelabs.jingle.mcp.McpServer;
+import com.kerosenelabs.jingle.project.ProjectConfig;
 import com.kerosenelabs.jingle.project.Sources;
-import com.kerosenelabs.jingle.orm.SqliteStorage;
+import com.kerosenelabs.jingle.orm.JdbcStorage;
 import com.kerosenelabs.jingle.ui.WebUi;
 import io.kerosenelabs.arg.ArgumentParser;
 import io.kerosenelabs.arg.Arguments;
@@ -63,17 +64,17 @@ public final class Main {
                 .argument("PATH").flag("check", "Fail if any file needs formatting without rewriting");
         register("analyze", "List symbols, references and effects, or trace a change", this::analyze)
                 .argument("PROJECT").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
-        register("db-init", "Create the initial SQLite schema", this::initializeDatabase)
-                .argument("PROJECT").option("database", "FILE", "SQLite file (default PROJECT/jingle.sqlite)");
+        register("db-init", "Create the initial database schema", this::initializeDatabase)
+                .argument("PROJECT").option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)");
         register("eval", "Evaluate one request (default GET)", this::evaluate)
                 .argument("PROJECT").argument("TARGET")
                 .option("method", "METHOD", "GET, POST, PUT, PATCH or DELETE")
                 .option("body", "JSON", "JSON request object")
-                .option("database", "FILE", "SQLite file (default PROJECT/jingle.sqlite)");
+                .option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)");
         register("run", "Serve HTTPS (8443 by default, 0 for any free port)", this::serve)
                 .argument("PROJECT").option("port", "N", "HTTPS port")
                 .option("log-format", "FORMAT", "Request log on stderr: text (default) or json")
-                .option("database", "FILE", "SQLite file (default PROJECT/jingle.sqlite)")
+                .option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)")
                 .option("host", "ADDRESS", "Bind address (default 127.0.0.1)")
                 .option("tls-keystore", "FILE", "PKCS#12 TLS identity using JINGLE_TLS_PASSWORD")
                 .flag("watch", "Reload .jgl files automatically when saved");
@@ -313,21 +314,19 @@ public final class Main {
         throw new UsageException("Use positive line and column numbers.");
     }
 
-    private SqliteStorage sqlite(Arguments input, Program program) {
-        Path project = Path.of(input.argument("PROJECT"));
-        Path file = input.value("database").map(Path::of).orElseGet(() -> project.resolve("jingle.sqlite"));
-        return new SqliteStorage(file, program.models());
+    private JdbcStorage storage(Arguments input, Program program) throws IOException {
+        return JdbcStorage.open(Path.of(input.argument("PROJECT")), input.value("database"), program.models());
     }
 
     private void initializeDatabase(Arguments input) throws IOException {
-        sqlite(input, load(input)).initialize();
-        System.out.println(console.green("SQLite schema ready."));
+        storage(input, load(input)).initialize();
+        System.out.println(console.green("Database schema ready."));
     }
 
     private Program loadForExecution(Arguments input) throws IOException {
         var program = load(input);
         if (program.models().isEmpty()) return program;
-        var storage = sqlite(input, program);
+        var storage = storage(input, program);
         storage.validateSchema();
         return program.withStorage(storage);
     }
@@ -381,7 +380,7 @@ public final class Main {
         var program = loadForExecution(input);
         Path project = Path.of(input.argument("PROJECT"));
         // Without a name in jingle.toml, use the directory name, also when the argument is a dot.
-        String name = new Dependencies(project).projectName()
+        String name = ProjectConfig.load(project).name()
                 .orElseGet(() -> WebUi.nameOf(project.toAbsolutePath().normalize()));
         var webUi = new WebUi(program, name);
         var log = new ServerLog(System.err, format, JSON, console);

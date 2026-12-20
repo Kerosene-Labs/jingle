@@ -16,7 +16,7 @@ import java.util.concurrent.Executors;
 import static com.kerosenelabs.jingle.Program.Method.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-class SqliteStorageTest {
+class JdbcStorageTest {
     @TempDir Path files;
 
     private static Program loadDirectory() throws IOException {
@@ -49,7 +49,7 @@ class SqliteStorageTest {
     void enforcesRelationshipsAndServesBoundedPages() throws Exception {
         Program checked = loadDirectory();
         Path file = files.resolve("test.sqlite");
-        var storage = new SqliteStorage(file, checked.models());
+        var storage = new JdbcStorage(file, checked.models());
         assertThrows(IOException.class, storage::validateSchema);
         assertFalse(Files.exists(file));
         storage.initialize();
@@ -111,7 +111,7 @@ class SqliteStorageTest {
     void refusesDriftAndReportsOneWinnerForConcurrentUniqueWrites() throws Exception {
         var checked = loadDirectory();
         Path file = files.resolve("test.sqlite");
-        var storage = new SqliteStorage(file, checked.models());
+        var storage = new JdbcStorage(file, checked.models());
         storage.initialize();
         var app = checked.withStorage(storage);
         try (var workers = Executors.newFixedThreadPool(2)) {
@@ -130,9 +130,18 @@ class SqliteStorageTest {
                 persistent resource Customer
                     has name as Text
                 """);
-        var stale = new SqliteStorage(file, changed.models());
+        var stale = new JdbcStorage(file, changed.models());
         assertThrows(IOException.class, stale::validateSchema);
         assertThrows(IOException.class, stale::initialize);
         storage.validateSchema();
+    }
+
+    @Test
+    void detectsDialectFromJdbcUrl() {
+        assertEquals(org.jooq.SQLDialect.SQLITE, new JdbcStorage(files.resolve("a.sqlite"), List.of()).dialect());
+        assertEquals(org.jooq.SQLDialect.POSTGRES,
+                new JdbcStorage("jdbc:postgresql://localhost:5432/app", "app", "secret", List.of()).dialect());
+        assertEquals(org.jooq.SQLDialect.MYSQL,
+                new JdbcStorage("jdbc:mysql://localhost:3306/app", "app", "secret", List.of()).dialect());
     }
 }

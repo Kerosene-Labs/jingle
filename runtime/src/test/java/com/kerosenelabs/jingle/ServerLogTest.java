@@ -59,7 +59,7 @@ class ServerLogTest {
 
     @Test
     void webUiRequestsLogStaticRouteCategoriesWithoutLeakingInputs() throws Exception {
-        var program = com.kerosenelabs.jingle.project.Sources.load(CliIT.EXAMPLES.resolve("greeting"));
+        var program = com.kerosenelabs.jingle.project.Sources.load(java.nio.file.Path.of("../docs/examples/greeting"));
         var server = new LocalServer(program::evaluate, new WebUi(program, "greeting"), JSON, log(ServerLog.Format.JSON));
         String body = "in.name=sentinel-name&in.visits=sentinel-visits";
         var request = new HttpRequest(new ByteArrayInputStream((

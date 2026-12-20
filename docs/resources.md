@@ -6,7 +6,7 @@ Every Jingle service is organized around **resources**. Each resource owns a URL
 
 ```text
 my-service/
-├── jingle.toml                    # Optional app display name and Maven dependencies
+├── jingle.toml                    # Optional app display name, [database], and Maven dependencies
 ├── types/
 │   └── status.jgl                 # Project-wide type (importable by any resource)
 └── resources/

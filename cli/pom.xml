@@ -26,6 +26,11 @@
         </dependency>
         <dependency>
             <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-runtime</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
             <artifactId>jingle-dependencies</artifactId>
             <version>${project.version}</version>
         </dependency>

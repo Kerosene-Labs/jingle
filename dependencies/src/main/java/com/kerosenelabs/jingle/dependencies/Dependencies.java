@@ -111,10 +111,19 @@ public final class Dependencies {
         }
     }
 
+    /** Database connection settings declared under {@code [database]} in {@code jingle.toml}. */
+    public record Database(String url, String username, String password) {}
+
     /** The name declared in jingle.toml, if any. */
     public Optional<String> projectName() throws IOException {
         String text = read(manifest);
         return text == null ? Optional.empty() : Optional.ofNullable(new Manifest(text).name());
+    }
+
+    /** The {@code [database]} settings declared in {@code jingle.toml}, if any. */
+    public Optional<Database> database() throws IOException {
+        String text = read(manifest);
+        return text == null ? Optional.empty() : Optional.ofNullable(new Manifest(text).database());
     }
 
     /** Offline. Do not let an untrusted checkout supply executable bytes or select another project's lock. */
