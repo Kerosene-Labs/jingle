@@ -158,3 +158,4 @@ Browse the full [documentation index](docs/README.md), start with [Getting Start
 
 - **Contributing:** See [docs/contributing.md](docs/contributing.md) and [docs/dependencies.md](docs/dependencies.md).
 - **Features & roadmap:** Track planned and active work in [GitHub issues](https://github.com/Kerosene-Labs/jingle/issues).
+- **License:** [Apache License 2.0](LICENSE).
