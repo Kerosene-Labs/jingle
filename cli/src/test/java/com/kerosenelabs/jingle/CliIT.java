@@ -23,7 +23,7 @@ class CliIT {
 
     static ProcessBuilder command(String... args) {
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-jar", Path.of("target/jingle.jar").toAbsolutePath().toString()));
+                "--enable-native-access=ALL-UNNAMED", "-jar", Path.of("target/jingle.jar").toAbsolutePath().toString()));
         command.addAll(List.of(args));
         var process = new ProcessBuilder(command);
         process.environment().remove("JINGLE_SHARED_PASSWORD");

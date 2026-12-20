@@ -15,6 +15,6 @@ if [ ! -f "$jar" ]; then
     exit 2
 fi
 if [ -n "${JINGLE_JAVA_CLASSPATH:-}" ]; then
-    exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -cp "$jar:$JINGLE_JAVA_CLASSPATH" com.kerosenelabs.jingle.Main "$@"
+    exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" --enable-native-access=ALL-UNNAMED -cp "$jar:$JINGLE_JAVA_CLASSPATH" com.kerosenelabs.jingle.Main "$@"
 fi
-exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$jar" "$@"
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" --enable-native-access=ALL-UNNAMED -jar "$jar" "$@"
