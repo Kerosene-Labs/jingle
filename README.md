@@ -77,7 +77,7 @@ Open the printed **Web UI** URL to use your endpoints as browser forms under `/w
 | Capability | Summary | Learn more |
 | --- | --- | --- |
 | **REST endpoints** | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`; typed path, query, and JSON body inputs; checked `200` response shapes | [Request handling](docs/reference.md#request-handling) |
-| **Multi-file projects** | Resource-scoped helpers, explicit imports, shared types, typed functions, lists, and bounded `for each` loops | [Resources & types](docs/resources.md) · [Arrays & loops](docs/reference.md#arrays-and-loops) |
+| **Multi-file projects** | Resource-scoped helpers, explicit imports, shared types, typed functions with `if`/`else if`/`else`, `Result of T or E`, `Optional of T`, `Number` arithmetic, validated scalars (`Email`, `URL`, `Timestamp`, `Decimal`), lists, and bounded `for each` loops | [Resources & types](docs/resources.md) · [Arrays & loops](docs/reference.md#arrays-and-loops) |
 | **SQLite persistence** | `persistent resource` tables with UUIDs, defaults, uniqueness, foreign keys, and opt-in CRUD routes | [Persistence reference](docs/reference.md#persistent-resources) |
 | **Built-in web console** | Add `web` to any resource to serve server-rendered forms and tables at `/web` with no UI code | [Web console guide](docs/ui.md) |
 | **Java interop** | Import static JDK or Maven Central methods, lock dependencies, and handle checked failures exhaustively with `match` | [Java interop guide](docs/java.md) |
@@ -101,7 +101,9 @@ One semantic model powers the CLI, language server, and MCP server—without exe
 
 | Task | Command / integration |
 | --- | --- |
-| **Validate in CI** | `./jingle check my-catalog --json` — structured diagnostics with codes and source spans |
+| **Validate in CI** | `./jingle check my-catalog --json` — Rust-style source snippets/carets or structured JSON diagnostics |
+| **Format source** | `./jingle fmt my-catalog [--check]` — canonical 4-space formatter (also available via MCP `format_source`) |
+| **Live reload** | `./jingle run my-catalog --watch` — hot-reloads valid `.jgl` edits without restarting |
 | **Inspect contract** | `./jingle inspect my-catalog` — JSON inventory of resources, routes, and response types |
 | **Trace impact** | `./jingle analyze my-catalog --at resources/reports/report.jgl:8:26` — callers, references, and effects ([guide](docs/analysis.md)) |
 | **Editor support** | `jingle lsp` — diagnostics, completion, hover, definition, references, quick fixes, and rename ([Zed setup](docs/zed.md)) |

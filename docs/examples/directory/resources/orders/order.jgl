@@ -1,6 +1,6 @@
 persistent resource Order
     has customerId as UUID references Customer
-    has quantity as Integer
+    has quantity as Number
 
     allow public to create
     allow public to find

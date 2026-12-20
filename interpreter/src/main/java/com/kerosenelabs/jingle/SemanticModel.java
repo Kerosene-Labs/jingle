@@ -249,13 +249,20 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             switch (block.result()) {
                 case Match match -> {
                     var payload = match.payload();
-                    var success = match.arms().get("success");
-                    var visibility = new Span(owner.file(), at(payload.name()).end(), at(success.boundary()).start());
+                    var primaryArm = match.arms().containsKey("success")
+                            ? match.arms().get("success") : match.arms().get("present");
+                    var visibility = new Span(owner.file(), at(payload.name()).end(), at(primaryArm.boundary()).start());
                     declare(payload.name(), Kind.PAYLOAD, payload.type().spelling(), payload.name(), owner, visibility);
+                    if (match.failurePayload() != null) {
+                        var errPayload = match.failurePayload();
+                        var failureArm = match.arms().get("failure");
+                        var errVis = new Span(owner.file(), at(errPayload.name()).end(), at(failureArm.boundary()).start());
+                        declare(errPayload.name(), Kind.PAYLOAD, errPayload.type().spelling(), errPayload.name(), owner, errVis);
+                    }
                     expression(at(payload.name()), match.call());
                     var condition = through(match.call().first(), match.call().last());
                     match.arms().forEach((variant, arm) -> {
-                        guards.add(new Guard(condition, variant.equals("success"), variant));
+                        guards.add(new Guard(condition, variant.equals("success") || variant.equals("present"), variant));
                         block(owner, arm, responseType);
                         guards.removeLast();
                     });
@@ -325,6 +332,10 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                     calls.add(new CallSite(ref, ArgumentList.of(call.separators(), call.last()), arguments, guards));
                 }
                 case Join join -> join.parts().forEach(part -> expression(owner, part));
+                case Arithmetic arithmetic -> {
+                    expression(owner, arithmetic.left());
+                    expression(owner, arithmetic.right());
+                }
                 case Comparison comparison -> {
                     expression(owner, comparison.left());
                     expression(owner, comparison.right());
@@ -335,6 +346,10 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                     expression(owner, logical.right());
                 }
                 case Grouped grouped -> expression(owner, grouped.inner());
+                case ResultLiteral literal -> expression(owner, literal.value());
+                case OptionalLiteral literal -> {
+                    if (literal.value() != null) expression(owner, literal.value());
+                }
             }
         }
 

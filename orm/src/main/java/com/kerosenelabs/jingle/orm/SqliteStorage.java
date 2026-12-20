@@ -44,7 +44,7 @@ public final class SqliteStorage implements Storage {
             fields.add(ID);
             for (var column : model.columns()) {
                 fields.add(switch (column.type()) {
-                    case TEXT, UUID -> field(name(column.name()), String.class);
+                    case TEXT, UUID, EMAIL, URL, TIMESTAMP, DECIMAL -> field(name(column.name()), String.class);
                     case INTEGER, BOOLEAN -> field(name(column.name()), Long.class);
                 });
             }
@@ -112,7 +112,7 @@ public final class SqliteStorage implements Storage {
         for (var column : mapping.model().columns()) {
             var columnName = name(column.name());
             var type = switch (column.type()) {
-                case TEXT, UUID -> column.defaultValue() == null ? SQLDataType.VARCHAR
+                case TEXT, UUID, EMAIL, URL, TIMESTAMP, DECIMAL -> column.defaultValue() == null ? SQLDataType.VARCHAR
                         : SQLDataType.VARCHAR.defaultValue((String) column.defaultValue());
                 case INTEGER -> column.defaultValue() == null ? SQLDataType.BIGINT
                         : SQLDataType.BIGINT.defaultValue((Long) column.defaultValue());
@@ -124,7 +124,7 @@ public final class SqliteStorage implements Storage {
             var field = field(columnName);
             var kind = function(name("typeof"), String.class, field);
             var valid = switch (column.type()) {
-                case TEXT, UUID -> kind.eq("text");
+                case TEXT, UUID, EMAIL, URL, TIMESTAMP, DECIMAL -> kind.eq("text");
                 case INTEGER -> kind.eq("integer");
                 case BOOLEAN -> field(columnName, Long.class).in(0L, 1L);
             };

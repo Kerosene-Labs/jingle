@@ -118,7 +118,7 @@ class SqliteStorageTest {
             var barrier = new java.util.concurrent.CyclicBarrier(2);
             java.util.concurrent.Callable<Integer> insert = () -> {
                 barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
-                return request(app, POST, "customers", "{\"name\":\"Ada\",\"email\":\"same\"}").status();
+                return request(app, POST, "customers", "{\"name\":\"Ada\",\"email\":\"same@example.com\"}").status();
             };
             var first = workers.submit(insert);
             var second = workers.submit(insert);

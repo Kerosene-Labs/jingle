@@ -78,6 +78,10 @@ final class RequestBuilder {
         return switch (input.type()) {
             case INTEGER -> "Enter a whole number.";
             case BOOLEAN -> "Choose yes or no.";
+            case "EMAIL" -> "Enter a valid email address (for example, name@example.com).";
+            case "URL" -> "Enter a valid http or https URL.";
+            case "TIMESTAMP" -> "Enter an ISO-8601 UTC timestamp (for example, 2026-12-20T12:00:00Z).";
+            case "DECIMAL" -> "Enter a decimal number (up to 15 whole digits and 4 decimal places).";
             case TEXT -> "Some of these characters can't be used.";
             default -> "Check this and try again.";
         };
@@ -87,7 +91,7 @@ final class RequestBuilder {
     static String lineType(String type) {
         return switch (type) {
             case "List of Text" -> TEXT;
-            case "List of Integer" -> INTEGER;
+            case "List of Number" -> INTEGER;
             case "List of Boolean" -> BOOLEAN;
             default -> null;
         };
@@ -95,7 +99,8 @@ final class RequestBuilder {
 
     private static JsonNode value(Inspection.Input input, String raw) {
         String type = input.type();
-        if (type.equals(TEXT) || type.equals(INTEGER) || type.equals(BOOLEAN)) {
+        if (type.equals(TEXT) || type.equals(INTEGER) || type.equals(BOOLEAN)
+                || type.equals("EMAIL") || type.equals("URL") || type.equals("TIMESTAMP") || type.equals("DECIMAL")) {
             if (!type.equals(TEXT) && raw.isBlank()) throw new Invalid(required(input));
             return scalar(type, raw, invalid(input));
         }

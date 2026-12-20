@@ -2,7 +2,7 @@ persistent web resource Company
     has code as Text unique
     has name as Text
     has industry as Text optional
-    has website as Text optional
+    has website as URL optional
     has accountOwner as Text
     has active as Boolean default true
 

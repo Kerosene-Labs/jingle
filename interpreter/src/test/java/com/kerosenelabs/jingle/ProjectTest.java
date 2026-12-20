@@ -97,7 +97,7 @@ class ProjectTest {
     void rejectsWrongArgumentTypesOrArity(String expression) {
         var problem = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
                 "route.jgl", "import join from \"./fn\"\n" + ROUTE.replace("decorate(who, suffix)", expression),
-                "fn.jgl", "function join returns Text\n    accepts count as Integer\n    return \"ok\"")));
+                "fn.jgl", "function join returns Text\n    accepts count as Number\n    return \"ok\"")));
         assertEquals("route.jgl", problem.file());
         assertEquals(switch (expression) {
             case "join()", "join(1, 2)" -> "JGL113";

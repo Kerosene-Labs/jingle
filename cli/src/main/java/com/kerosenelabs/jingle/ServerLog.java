@@ -49,6 +49,20 @@ final class ServerLog {
         write(Level.INFO, "server_stopped", fields);
     }
 
+    void reloaded(int files, long nanos) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("files", files);
+        fields.put("duration_ms", Math.round(nanos / 1_000.0) / 1_000.0);
+        write(Level.INFO, "reloaded", fields);
+    }
+
+    void reloadFailed(String code, String location) {
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("code", code);
+        fields.put("at", location);
+        write(Level.ERROR, "reload_failed", fields);
+    }
+
     /** Duration covers evaluation and encoding. It excludes the TLS handshake, request read and response write. */
     void request(String id, String method, Program.Outcome outcome, long nanos) {
         int status = outcome.response().status();
@@ -160,9 +174,9 @@ final class ServerLog {
             case ERROR -> console.bold(console.red(paddedLevel));
         };
         String coloredEvent = switch (event) {
-            case "server_started" -> console.bold(console.green(event));
+            case "server_started", "reloaded" -> console.bold(console.green(event));
             case "server_stopped" -> console.bold(console.purple(event));
-            case "worker_failed" -> console.bold(console.red(event));
+            case "worker_failed", "reload_failed" -> console.bold(console.red(event));
             case "malformed_request" -> console.bold(console.yellow(event));
             default -> console.bold(event);
         };

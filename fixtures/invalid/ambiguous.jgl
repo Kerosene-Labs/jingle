@@ -1,6 +1,6 @@
 endpoint GET "/users/{id}"
     allow public
-    accepts id as Integer from path
+    accepts id as Number from path
     return {"id": id} with 200
 
 endpoint GET "/users/current"

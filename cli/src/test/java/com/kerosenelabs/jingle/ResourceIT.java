@@ -41,7 +41,7 @@ class ResourceIT {
     @Test
     void reservesSupportNamesBeforeCreatingAnythingAndOnHandwrittenDefinitions() throws Exception {
         for (String name : List.of("Service", "Policy", "Validation", "Error", "Event", "Errors", "Events", "Test",
-                "Tests", "GET", "Text", "Integer", "Boolean")) {
+                "Tests", "GET", "Text", "Number", "Boolean")) {
             assertEquals(1, add(name), name);
             assertFalse(Files.exists(project.resolve("resources")));
         }

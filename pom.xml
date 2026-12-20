@@ -8,6 +8,7 @@
     <packaging>pom</packaging>
     <modules>
         <module>interpreter</module>
+        <module>formatter</module>
         <module>ui</module>
         <module>dependencies</module>
         <module>project</module>

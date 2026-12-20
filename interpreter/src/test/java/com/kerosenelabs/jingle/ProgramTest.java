@@ -69,7 +69,7 @@ class ProgramTest {
         var app = Program.parse("""
                 endpoint GET "/{id}"
                     allow public
-                    accepts id as Integer from path
+                    accepts id as Number from path
                     let positive as Boolean be id is greater than 0
                     if positive
                         let found as Boolean be id is 42
@@ -193,7 +193,7 @@ class ProgramTest {
     @Test
     void consistentlyReservesDeclarationKeywordsInBindingsAndPathParameters() {
         for (var word : new String[]{"resource", "type", "has", "function", "returns", "for", "each", "in", "add", "to", "List", "of"}) {
-            var declaration = assertThrows(SourceError.class, () -> Program.parse("let " + word + " as Integer be 1\n" + HELLO));
+            var declaration = assertThrows(SourceError.class, () -> Program.parse("let " + word + " as Number be 1\n" + HELLO));
             assertEquals("JGL001", declaration.diagnostic().code());
             var parameter = assertThrows(SourceError.class, () -> Program.parse(HELLO.replace("{who}", "{" + word + "}")));
             assertEquals("JGL101", parameter.diagnostic().code());
@@ -237,7 +237,7 @@ class ProgramTest {
                 endpoint GET "/hello/{name}"
                     allow public
                     accepts name as Text from path
-                    accepts visits as Integer from query
+                    accepts visits as Number from query
                     return {"code": name} with 400
                 """);
         var returned = program.evaluate("/api/hello/private?visits=1");
@@ -283,7 +283,7 @@ class ProgramTest {
             """
             endpoint GET "/"
                 allow public
-                let xs as List of Integer be []
+                let xs as List of Number be []
                 for each x in xs
                     add x to xs
                 end
@@ -302,7 +302,7 @@ class ProgramTest {
             """,
             """
             import java "java.lang.Long.toString" as text
-                accepts value as Integer
+                accepts value as Number
                 returns Text
             end
             """,
@@ -325,7 +325,7 @@ class ProgramTest {
     @Test
     void reportsAnOldTerminatorAfterAType() {
         var error = assertThrows(SourceError.class, () ->
-                new ResourceChecker().type("types/value.jgl", "type Value\n    has value as Integer\nend\n"));
+                new ResourceChecker().type("types/value.jgl", "type Value\n    has value as Number\nend\n"));
         assertEquals("JGL001", error.diagnostic().code());
         assertEquals(3, error.diagnostic().line());
     }
@@ -351,7 +351,7 @@ class ProgramTest {
 
                 import java "java.lang.Long.parseLong" as parse
                     accepts value as Text
-                    returns Integer
+                    returns Number
                     fails with Invalid on "java.lang.NumberFormatException"
 
                 endpoint GET "/{raw}"

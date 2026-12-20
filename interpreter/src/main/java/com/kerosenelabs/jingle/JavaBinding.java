@@ -82,12 +82,14 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
                 yield List.class;
             }
             case ObjectType ignored -> throw invalid(site, "Java imports support scalars and lists only.");
+            case ResultType ignored -> throw invalid(site, "Java imports support scalars and lists only.");
+            case OptionalType ignored -> throw invalid(site, "Java imports support scalars and lists only.");
         };
     }
 
     private static Class<?> scalarClass(Scalar scalar, boolean boxed) {
         return switch (scalar) {
-            case TEXT -> String.class;
+            case TEXT, EMAIL, URL, TIMESTAMP, DECIMAL -> String.class;
             case INTEGER -> boxed ? Long.class : long.class;
             case BOOLEAN -> boxed ? Boolean.class : boolean.class;
         };
@@ -101,6 +103,8 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
                         ? generic.getActualTypeArguments()[0] == scalarClass(scalar, true)
                         : matches(list.element(), generic.getActualTypeArguments()[0]));
             case ObjectType ignored -> false;
+            case ResultType ignored -> false;
+            case OptionalType ignored -> false;
         };
     }
 

@@ -73,6 +73,10 @@ final class JsonBody {
         if (type == Scalar.TEXT && parser.hasToken(JsonToken.VALUE_STRING)) {
             String text = parser.getText();
             if (text.codePoints().noneMatch(c -> c >= 0xd800 && c <= 0xdfff)) return text;
+        } else if ((type == Scalar.EMAIL || type == Scalar.URL || type == Scalar.TIMESTAMP || type == Scalar.DECIMAL)
+                && parser.hasToken(JsonToken.VALUE_STRING)) {
+            String valid = Validation.validate((Scalar) type, parser.getText());
+            if (valid != null) return valid;
         } else if (type == Scalar.INTEGER && parser.hasToken(JsonToken.VALUE_NUMBER_INT)) {
             return parser.getLongValue();
         } else if (type == Scalar.BOOLEAN && parser.currentToken() != null && parser.currentToken().isBoolean()) {

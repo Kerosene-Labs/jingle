@@ -34,7 +34,7 @@ class ImportablesTest {
                     """,
             "resources/reports/lib/java.jgl", """
                     import java "java.lang.Long.toString" as digits
-                        accepts value as Integer
+                        accepts value as Number
                         returns Text
                     """,
             "resources/reports/types/summary.jgl", "type Summary\n    has label as Text\n",

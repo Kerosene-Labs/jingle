@@ -2,23 +2,23 @@ web resource Item
     endpoint POST "/"
         allow public
         accepts title as Text from body
-        accepts quantity as Integer from body
+        accepts quantity as Number from body
         return {"title": title, "quantity": quantity} with 201
 
     endpoint PUT "/{id}"
         allow public
-        accepts id as Integer from path
+        accepts id as Number from path
         accepts title as Text from body
         accepts active as Boolean from body
         return {"id": id, "title": title, "active": active} with 200
 
     endpoint PATCH "/{id}"
         allow public
-        accepts id as Integer from path
+        accepts id as Number from path
         accepts active as Boolean from body
         return {"id": id, "active": active} with 200
 
     endpoint DELETE "/{id}"
         allow public
-        accepts id as Integer from path
+        accepts id as Number from path
         return {} with 204

@@ -30,11 +30,13 @@ endpoint    = "endpoint", method, string, line, indent,
               { input }, block, dedent ;
 method      = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" ;
 input       = "accepts", name, "as", type, "from", ("path" | "query" | "body"), line ;
-type        = scalar | listType | objectType ;
+type        = scalar | listType | resultType | optionalType | objectType ;
+resultType  = "Result", "of", type, "or", type ;
+optionalType = "Optional", "of", type ;
 objectType  = "{", [ member, { ",", member } ], "}" ;
 member      = string, ":", type ;
 listType    = "List", "of", type ;
-scalar      = "Text" | "Integer" | "Boolean" ;
+scalar      = "Text" | "Number" | "Boolean" | "Email" | "URL" | "Timestamp" | "Decimal" ;
 
 block       = { local }, (branch | match | response) ;
 local       = shared | loop ;
@@ -45,7 +47,7 @@ branch      = "if", expression, line, indent, block, dedent,
               "else", line, indent, block, dedent ;
 (* Exactly one success arm and one arm per declared failure, in any order. *)
 match       = "match", call, line, indent, arm, { arm }, dedent ;
-arm         = "on", ("success", name | name), line, indent, block, dedent ;
+arm         = "on", (("success" | "failure" | "present"), name | "absent" | name), line, indent, block, dedent ;
 response    = "return", object, "with", ("200" | "201" | "204" | "400" | "404" | "409"), line ;
 object      = "{", [ field, { ",", field } ], "}" ;
 array       = elements, "as", listType ;
@@ -55,7 +57,9 @@ expression  = orExpr ;
 orExpr      = andExpr, { "or", andExpr } ;
 andExpr     = notExpr, { "and", notExpr } ;
 notExpr     = "not", notExpr | comparison ;
-comparison  = joined, [ "is", [ "not" | ("less" | "greater"), "than", [ "or", "equal", "to" ] ], joined ] ;
+comparison  = additive, [ "is", [ "not" | ("less" | "greater"), "than", [ "or", "equal", "to" ] ], additive ] ;
+additive    = multiplicative, { ("plus" | "minus"), multiplicative } ;
+multiplicative = joined, { ("times" | "divided", "by"), joined } ;
 joined      = atom, { "+", atom } ;
 atom        = "(", expression, ")" | array | object | string | integer | "true" | "false" | name | call ;
 call        = name, "(", [ expression, { ",", expression } ], ")" ;

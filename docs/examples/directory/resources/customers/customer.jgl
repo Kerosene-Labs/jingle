@@ -1,6 +1,6 @@
 persistent web resource Customer
     has name as Text required
-    has email as Text unique
+    has email as Email unique
     has active as Boolean default true
     has nickname as Text optional
 

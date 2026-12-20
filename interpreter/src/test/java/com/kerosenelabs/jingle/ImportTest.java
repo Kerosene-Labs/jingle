@@ -93,7 +93,7 @@ final class ImportTest {
                 SERVICE, "let suffix as Text be \"!\"",
                 "resources/reports/lib/java.jgl", """
                         import java "java.lang.Long.toString" as digits
-                            accepts value as Integer
+                            accepts value as Number
                             returns Text
                         """,
                 SUMMARY, SUMMARY_TYPE,
@@ -168,7 +168,7 @@ final class ImportTest {
     @ParameterizedTest
     @ValueSource(strings = {"lib/secrets", "lib/absent", "service", "order"})
     void rejectsImportingAnotherResourcesHelper(String file) {
-        for (String name : List.of("secret", "absent", "label")) {
+        for (String name : List.of("secret", "missing", "label")) {
             String path = "\"resources/orders/" + file + "\"";
             var error = rejects("JGL205", REPORT, 1, path, ORDER, ORDERS, LABELS, LABEL,
                     SECRETS, "let secret as Text be \"x\"",
@@ -289,7 +289,7 @@ final class ImportTest {
                 REPORT, report("", "", "\"a\"") + IMPORT_LABEL).getMessage());
         assertEquals(message, rejects("JGL001", SERVICE, 4, "import", LABELS, LABEL, SERVICE, """
                 import java "java.lang.String.valueOf" as text
-                    accepts value as Integer
+                    accepts value as Number
                     returns Text
                 import label from "./lib/labels"
                 """).getMessage());
@@ -527,7 +527,7 @@ final class ImportTest {
         check("resources/reports/lib/java.jgl", """
                 import java "java.lang.Long.parseLong" as parse
                     accepts value as Text
-                    returns Integer
+                    returns Number
                     fails with Invalid on "java.lang.NumberFormatException"
                 """, REPORT, """
                 import parse from "./lib/java"

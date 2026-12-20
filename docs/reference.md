@@ -48,7 +48,7 @@ Each directory directly under `resources/` holds one singular definition file de
 - Local path `/` maps to `/api/<plural>` (for example, `/{id}` in `resources/customers/customer.jgl` mounts at `/api/customers/{id}`).
 - Every route requires an explicit `allow public` line. There is no implicit database access or generated CRUD on plain resources.
 - **Naming:** PascalCase resource name, snake_case filename stem, pluralized last word for directory (for example, `OrderItem` → `resources/order_items/order_item.jgl`). Use `jingle add resource NAME` to follow [`ResourceNames.java`](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) automatically.
-- **Reserved resource names:** `Service`, `Validation`, `Policy`, `Event`, `Events`, `Error`, `Errors`, `Test`, and `Tests` (and scaffolder also rejects `Text`, `Integer`, `Boolean`, `List`, and `GET`).
+- **Reserved resource names:** `Service`, `Validation`, `Policy`, `Event`, `Events`, `Error`, `Errors`, `Test`, and `Tests` (and scaffolder also rejects `Text`, `Number`, `Boolean`, `List`, and `GET`).
 - **Allowed entries in a resource root:** definition file, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/`, and `lib/`. Supporting files other than `service.jgl` currently accept only comments and blank lines.
 - **Helper scope:** Put Java imports, private functions, and shared values in the definition file, `service.jgl`, or recursively under `lib/`. Resources cannot import each other's helpers.
 - **Types:** One `type Name` per file directly under `types/` or `resources/<plural>/types/`. Fields use scalar, list, or inline object types. Type names are unique across the whole project.
@@ -64,7 +64,7 @@ Each directory directly under `resources/` holds one singular definition file de
 - Route paths are `/` or slash-separated literal segments (`[A-Za-z0-9_-]+`) and unique placeholders (`/{name}`). Overlapping routes (such as `/users/current` and `/users/{id}`) are rejected regardless of input types.
 - Declare all inputs before locals:
   - `accepts name as Text from path` (scalar; must match a placeholder 1:1)
-  - `accepts visits as Integer from query` (scalar; exact query key)
+  - `accepts visits as Number from query` (scalar; exact query key)
   - `accepts title as Text from body` (any type; forbidden on `GET` with `JGL105`, see [fixture](../fixtures/invalid/get-body.jgl))
 - All declared inputs are required. See [reserved-name fixture](../fixtures/invalid/reserved-name.jgl) for an example reserved-word error.
 
@@ -130,24 +130,31 @@ No `..`, leading `/`, backslashes, empty segments, or `.jgl` extensions.
 | Type | Source literal | Path / query form |
 | --- | --- | --- |
 | `Text` | Double-quoted string (JSON escapes, valid Unicode pairs) | Decoded text (empty query value allowed) |
-| `Integer` | Signed 64-bit decimal (optional `-`, ASCII digits) | Same syntax/range (no `+`, decimals, or spaces) |
+| `Number` | Signed 64-bit decimal (optional `-`, ASCII digits) | Same syntax/range (no `+`, decimals, or spaces) |
 | `Boolean` | `true` or `false` | Exact lowercase `true` / `false` |
+| `Email` | Validated string (single `@`, non-empty local/domain, dot in domain, max 254 chars) | Validated email text (no whitespace/control chars) |
+| `URL` | Validated `http`/`https` URI with non-empty host (max 2048 chars) | Validated URL text (no whitespace/control chars) |
+| `Timestamp` | ISO-8601 UTC instant (`java.time.Instant.parse`) | Normalized UTC ISO-8601 string |
+| `Decimal` | Exact plain decimal string (`numeric(19,4)`, max 15 integer / 4 fraction digits) | Plain decimal string (no scientific notation, rounding, or overflow) |
 
 Bind values with `let name as Type be expression`. Missing annotations produce `JGL001`; type mismatches produce `JGL109`. Shadowing or redeclaring a visible name fails checking.
 
 | Expression | Operand types | Result |
 | --- | --- | --- |
 | `a + b` | `Text`, `Text` | Concatenated `Text` |
+| `a plus b`, `a minus b`, `a times b`, `a divided by b` | `Number`, `Number` | Checked signed 64-bit `Number` arithmetic (`division_by_zero` / `number_overflow` on invalid ops) |
 | `a is b`, `a is not b` | Same type | `Boolean` equality / inequality |
-| `a is less than b`, `a is greater than b` | `Integer`, `Integer` | `Boolean` strict ordering |
-| `a is less than or equal to b`, `a is greater than or equal to b` | `Integer`, `Integer` | `Boolean` inclusive ordering |
+| `a is less than b`, `a is greater than b` | `Number`, `Number` | `Boolean` strict ordering |
+| `a is less than or equal to b`, `a is greater than or equal to b` | `Number`, `Number` | `Boolean` inclusive ordering |
 | `not a` | `Boolean` | `Boolean` negation |
 | `a and b`, `a or b` | `Boolean`, `Boolean` | Short-circuit logical conjunction / disjunction |
 | `(expr)` | Any | Grouped expression |
 
-- Precedence from highest to lowest: `(...)`, `+`, comparisons (`is`, `is not`, `is less than`, `is greater than`, `is less than or equal to`, `is greater than or equal to`), `not`, `and`, `or`. Comparisons cannot be chained. No implicit conversions.
+- Precedence from highest to lowest: `(...)`, `+`, `times`/`divided by`, `plus`/`minus`, comparisons, `not`, `and`, `or`. Comparisons cannot be chained. No implicit conversions.
 - Every endpoint or branch contains zero or more `let` / `for each` statements followed by exactly one terminal `return`, `match`, or `if … [else if …] else`. Pure `function` bodies support the same `if … [else if …] else` branching, returning the declared type on every branch.
 - `equal` is matched contextually inside `is less than or equal to` / `is greater than or equal to`, so it remains valid as an identifier.
+- Functions may return **`Result of T or E`** using `success(value)` and `failure(error)` (matched exhaustively with `on success value` / `on failure error`). `Result` is matched contextually before `of`, so `type Result` remains valid.
+- Functions may return **`Optional of T`** using `present(value)` and `absent` (matched exhaustively with `on present value` / `on absent`). `Optional` is matched contextually before `of`.
 - Maximum combined nesting depth for `if`, `else if`, `match`, and `for each`: **32**.
 - `return { ... } with STATUS` requires unique decoded keys at each level. Empty objects `{}` are allowed.
 
@@ -161,7 +168,7 @@ Bind values with `let name as Type be expression`. Missing annotations produce `
       add greeting to greetings
   ```
 - **Rules:** Destination must be a local list at the same loop nesting level (nested loops may append to lists declared inside the enclosing loop). Shared values and function parameters are read-only. Source list is evaluated once. Empty source skips the body (body is still type-checked).
-- **Nesting & objects:** `List of List of Integer` and inline object lists `List of {"id": Integer}` are supported. Object equality ignores key order; list equality compares in order. Indexing and arbitrary reassignment are unsupported.
+- **Nesting & objects:** `List of List of Number` and inline object lists `List of {"id": Number}` are supported. Object equality ignores key order; list equality compares in order. Indexing and arbitrary reassignment are unsupported.
 - **Limits:**
   - Max nesting depth: **16** levels of arrays/objects
   - Max elements/nested fields constructed per request, shared initializer, expanded response, or comparison operand: **10,000**
@@ -199,7 +206,7 @@ Declare a static method binding with `import java`:
 ```jingle
 import java "java.lang.Long.parseLong" as parseInteger
     accepts value as Text
-    returns Integer
+    returns Number
     fails with InvalidInteger on "java.lang.NumberFormatException"
 ```
 
@@ -214,7 +221,7 @@ import java "java.lang.Long.parseLong" as parseInteger
 | Jingle type | Java parameter / return | Inside `java.util.List<…>` |
 | --- | --- | --- |
 | `Text` | `String` | `String` |
-| `Integer` | `long` | `Long` |
+| `Number` | `long` | `Long` |
 | `Boolean` | `boolean` | `Boolean` |
 | `List of T` | `java.util.List<T>` | `java.util.List<T>` |
 
@@ -228,7 +235,7 @@ Declare `persistent resource` or `persistent web resource` to own a SQLite table
 
 Place `has` declarations at the top of the resource. Every record has a generated UUID `id` (optionally explicit via `has id as UUID automatically generated`); omit `id` from write bodies.
 
-- **Supported types:** `Text`, `Integer`, `Boolean`, `UUID` (canonical hyphenated lowercase on output; uppercase hex accepted on lookup/reference input).
+- **Supported types:** `Text`, `Number`, `Boolean`, `UUID` (canonical hyphenated lowercase on output; uppercase hex accepted on lookup/reference input), `Email`, `URL`, `Timestamp`, and `Decimal`.
 - **Limits:** Required `Text` must contain a non-whitespace character. Max `4,096` UTF-16 units per `Text` field. Max `32` fields plus `id`.
 - **Modifiers (in order):** `optional`, `unique`, `default <literal>` or `references <Resource>`. Explicit JSON `null` is rejected. Absent optional fields without a default are omitted from responses.
 - **Referential integrity:** SQLite rejects references to missing records and deletes that would orphan references. Case-insensitive column-name collisions are rejected at check time.
@@ -323,9 +330,10 @@ Invoke with `./jingle`, `jingle` on `PATH`, or `java -jar cli/target/jingle.jar`
 | `jingle mcp [--project DIR]` | Start read-only MCP stdio server (pinned with `--project`, or per-call `project`) |
 | `jingle analyze PROJECT [--at FILE:LINE:COLUMN]` | Print semantic/impact JSON report (unknown position exits `2`) |
 | `jingle check PATH [--json]` | Validate a project or single `.jgl` file |
+| `jingle fmt PATH [--check]` | Format `.jgl` files canonically (4-space indent, LF, spacing); `--check` exits `1` without rewriting |
 | `jingle db-init PROJECT [--database FILE]` | Create initial SQLite schema |
 | `jingle eval PROJECT TARGET [--method M] [--body JSON] [--database FILE]` | Evaluate one `/api` request and print `{status, body}` JSON |
-| `jingle run PROJECT [--port N] [--log-format F] [--database FILE] [--host ADDR] [--tls-keystore FILE]` | Serve HTTPS + `/web` console (default `127.0.0.1:8443`; `--port 0` picks free port) |
+| `jingle run PROJECT [--port N] [--log-format F] [--database FILE] [--host ADDR] [--tls-keystore FILE] [--watch]` | Serve HTTPS + `/web` console (default `127.0.0.1:8443`; `--port 0` picks free port; `--watch` live-reloads `.jgl` edits) |
 | `jingle lsp` | Start LSP stdio server |
 | `jingle --version`, `jingle --help` | Print version or usage |
 

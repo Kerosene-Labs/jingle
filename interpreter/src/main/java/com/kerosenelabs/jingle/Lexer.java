@@ -20,10 +20,11 @@ public final class Lexer {
     }
 
     private static final Set<String> KEYWORDS = Set.of("persistent", "resource", "type", "has", "function", "returns",
-            "import", "java", "fails", "on", "match", "success",
+            "import", "java", "fails", "on", "match", "success", "failure", "present", "absent",
             "endpoint", "GET", "POST", "PUT", "PATCH", "DELETE", "allow", "public", "web",
             "accepts", "as", "from", "path", "query", "body", "let", "be", "if", "else", "is",
-            "for", "each", "in", "add", "to", "of", "not", "and", "or", "less", "greater", "than", "return", "with");
+            "for", "each", "in", "add", "to", "of", "not", "and", "or", "less", "greater", "than",
+            "plus", "minus", "times", "divided", "by", "return", "with");
 
     private Lexer() {}
 
@@ -87,7 +88,7 @@ public final class Lexer {
 
     static Kind wordKind(String word) {
         return switch (word) {
-            case "Text", "Integer", "Boolean", "List" -> Kind.TYPE;
+            case "Text", "Number", "Boolean", "List", "Email", "URL", "Timestamp", "Decimal" -> Kind.TYPE;
             case "true", "false" -> Kind.BOOLEAN;
             default -> KEYWORDS.contains(word) ? Kind.KEYWORD : Kind.NAME;
         };

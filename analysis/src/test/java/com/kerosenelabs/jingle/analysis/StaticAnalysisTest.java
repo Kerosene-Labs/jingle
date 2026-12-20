@@ -185,7 +185,7 @@ class StaticAnalysisTest {
                 endpoint GET %s
                     allow public
                     accepts name as Text from path
-                    accepts id as Integer from path
+                    accepts id as Number from path
                     return {"name": name, "id": id} with 200
                 """.formatted(path)));
         var analysis = new StaticAnalysis(snapshot.program());
@@ -407,7 +407,7 @@ class StaticAnalysisTest {
         // Every endpoint belongs to the importing resource, but only one uses the alias.
         var effects = new StaticAnalysis(catalog(Map.of("resources/reports/lib/java.jgl", """
                 import java "java.lang.Long.toString" as digits
-                    accepts value as Integer
+                    accepts value as Number
                     returns Text
                 """, REPORT, """
                 import digits from "./lib/java"

@@ -258,10 +258,10 @@ final class TextDocumentService {
         if (prefix.matches("persistent\\s+web\\s+\\w*")) return labels(List.of("resource"), 14);
         if (prefix.matches("has\\s+\\w+\\s+as\\s+\\w*")
                 && document.text().lines().anyMatch(header -> header.startsWith("persistent "))) {
-            return labels(List.of("Text", "Integer", "Boolean", "UUID"), 7);
+            return labels(List.of("Text", "Number", "Boolean", "UUID", "Email", "URL", "Timestamp", "Decimal"), 7);
         }
         if (prefix.matches(".*\\b(as|returns|List\\s+of)\\s+\\w*") && !prefix.startsWith("endpoint ")) {
-            return labels(List.of("Text", "Integer", "Boolean", "List of "), 7);
+            return labels(List.of("Text", "Number", "Boolean", "Email", "URL", "Timestamp", "Decimal", "List of "), 7);
         }
         boolean response = prefix.startsWith("endpoint ") && prefix.matches(".*\\breturns\\s+\\w*");
         for (var error : snapshot.errors) {

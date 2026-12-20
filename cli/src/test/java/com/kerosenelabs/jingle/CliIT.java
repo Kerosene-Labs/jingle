@@ -284,7 +284,7 @@ class CliIT {
         assertEquals("GET /reports", primary.at("/field/endpoint").asText());
         assertEquals(8, primary.path("line").asInt());
         assertEquals(30, primary.path("column").asInt());
-        assertEquals("Integer", primary.at("/field/actual").asText());
+        assertEquals("Number", primary.at("/field/actual").asText());
         assertEquals("Text", primary.at("/field/expected").asText());
         assertEquals("types/summary.jgl", primary.at("/field/declaration/file").asText());
         assertEquals(3, invalid.path("additional").size());

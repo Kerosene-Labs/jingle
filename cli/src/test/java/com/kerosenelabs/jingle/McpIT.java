@@ -48,7 +48,7 @@ class McpIT {
             request("initialize", "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{}}");
             input.println("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
             var tools = request("tools/list", "{}").at("/result/tools");
-            assertEquals(10, tools.size());
+            assertEquals(11, tools.size());
             for (var tool : tools) {
                 assertEquals("string", tool.at("/inputSchema/properties/project/type").asText());
                 assertTrue(tool.at("/inputSchema/required").toString().contains("\"project\""));
@@ -149,7 +149,7 @@ class McpIT {
             assertTrue(init.at("/result/capabilities").has("tools"));
             input.println("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
             var tools = request("tools/list", "{}").at("/result/tools");
-            assertEquals(10, tools.size());
+            assertEquals(11, tools.size());
             for (var tool : tools) {
                 assertFalse(tool.at("/inputSchema/properties").has("project"));
                 assertTrue(tool.at("/annotations/readOnlyHint").asBoolean());
@@ -243,7 +243,7 @@ class McpIT {
             assertEquals("WRONG_TYPE", field.path("reason").asText());
             assertEquals("label", field.path("name").asText());
             assertEquals("Text", field.path("expected").asText());
-            assertEquals("Integer", field.path("actual").asText());
+            assertEquals("Number", field.path("actual").asText());
             assertEquals("resources/reports/types/summary.jgl", field.at("/declaration/file").asText());
             var check = CliIT.command("check", "--json", project.toString()).start();
             assertEquals(CliIT.JSON.readTree(check.getInputStream()), failures);

@@ -197,7 +197,7 @@ class LanguageServerFlowTest {
         frames.reset();
         send(frames, null, "textDocument/didOpen", Map.of("textDocument", Map.of(
                 "uri", summaryUri, "version", 1, "languageId", "jingle", "text",
-                summaryText.replace("has label as Text", "has label as Integer"))));
+                summaryText.replace("has label as Text", "has label as Number"))));
         server.listen(channel(frames), sink);
         var mismatch = parse(sink.toString(StandardCharsets.UTF_8), at);
         assertEquals(2, mismatch.size());

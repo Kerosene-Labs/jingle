@@ -18,7 +18,7 @@ class ConditionsTest {
         var program = Program.parse("""
                 endpoint GET "/check"
                     allow public
-                    accepts n as Integer from query
+                    accepts n as Number from query
                     let le as Boolean be n is less than or equal to 10
                     let ge as Boolean be n is greater than or equal to 10
                     return {"le": le, "ge": ge} with 200
@@ -85,7 +85,7 @@ class ConditionsTest {
     void supportsElseIfChainsInEndpointsAndFunctions(int value, String expected) {
         var program = Program.parse("""
                 function classify returns Text
-                    accepts n as Integer
+                    accepts n as Number
                     if n is less than 0
                         let label as Text be "negative"
                         return label
@@ -99,7 +99,7 @@ class ConditionsTest {
                         return "large"
                 endpoint GET "/grade"
                     allow public
-                    accepts n as Integer from query
+                    accepts n as Number from query
                     if n is less than 0
                         return {"endpoint": "negative", "fn": classify(n)} with 200
                     else if n is 0
@@ -134,7 +134,7 @@ class ConditionsTest {
     void buildsSemanticGuardsForFunctionBranches() {
         var program = Program.parse("""
                 function clampLabel returns Text
-                    accepts n as Integer
+                    accepts n as Number
                     if n is less than 0
                         return "low"
                     else if n is greater than 10
@@ -143,7 +143,7 @@ class ConditionsTest {
                         return "ok"
                 endpoint GET "/c"
                     allow public
-                    accepts n as Integer from query
+                    accepts n as Number from query
                     return {"label": clampLabel(n)} with 200
                 """);
         var model = SemanticModel.of(program);
@@ -191,7 +191,7 @@ class ConditionsTest {
                 """));
         assertThrows(SourceError.class, () -> Program.parse("""
                 function bad returns Text
-                    accepts n as Integer
+                    accepts n as Number
                     if n is 0
                         return "zero"
                     else

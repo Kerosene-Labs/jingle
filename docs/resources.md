@@ -135,6 +135,7 @@ Protocol revision: `2025-11-25` (10 read-only tools):
 | `explain_route` | `{"path":"/api/reports/{name}"}` | Mounted path, access rule, inputs, response type, and source location |
 | `check_project` | `{}` | Pass/warnings or structured [diagnostics](reference.md#diagnostics) |
 | `check_changes` | `{"files":{...}}` | Check proposed file edits together with saved sibling files |
+| `format_source` | `{"files":{...}}` | Return canonically formatted `.jgl` contents without writing files |
 | `list_symbols` | `{"query":"label"}` | Declarations with IDs (optional case-sensitive substring filter) |
 | `analyze_project` | `{}` | Full symbols, references, calls, responses, effects, and warnings |
 | `analyze_impact` | `{"symbol":"resources/reports/lib/labels.jgl:1:10"}` | Signature, captures, effects, callers, and affected declarations |

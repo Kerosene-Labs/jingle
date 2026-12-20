@@ -122,7 +122,7 @@ class JavaLibraryIT {
         Files.writeString(file, source.replace("Fixture.convert", "Fixture.malformed").replace("returns Text", "returns List of Text"));
         assertEquals(sanitized, run(jar, 0, "eval", project.toString(), "/api/names/Ada"));
         assertEquals(sanitized, run(jar, 0, "eval", project.toString(), "/api/names/lazy"));
-        Files.writeString(file, source.replace("returns Text", "returns Integer"));
+        Files.writeString(file, source.replace("returns Text", "returns Number"));
         assertTrue(run(jar, 1, "check", file.toString()).contains("JGL114"));
         for (String method : List.of("hidden", "instance", "missing")) {
             Files.writeString(file, source.replace("Fixture.convert", "Fixture." + method));

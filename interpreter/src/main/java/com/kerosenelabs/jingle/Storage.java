@@ -6,7 +6,7 @@ import java.util.UUID;
 
 /** Checked storage contract. Backends receive normalized input and return committed results. */
 public interface Storage {
-    enum Type { TEXT, INTEGER, BOOLEAN, UUID }
+    enum Type { TEXT, INTEGER, BOOLEAN, UUID, EMAIL, URL, TIMESTAMP, DECIMAL }
 
     record Column(String name, Type type, boolean optional, boolean unique, Object defaultValue, String references) {}
 

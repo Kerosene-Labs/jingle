@@ -23,28 +23,34 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** One Kindling dispatcher for the whole program. */
 final class LocalServer extends RequestHandler {
     static final String REQUEST_ID = "X-Request-Id";
     private final Function<Program.Input, Program.Outcome> service;
     private final Console console;
-    private final WebUi webUi;
+    private final Supplier<WebUi> webUi;
     private final ObjectMapper json;
     private final ServerLog log;
     private final SharedAccess access;
     private final AtomicLong requests = new AtomicLong();
 
     LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
-        this(service, new Console(false), null, json, log, null);
+        this(service, new Console(false), () -> null, json, log, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log) {
-        this(service, new Console(false), webUi, json, log, null);
+        this(service, new Console(false), () -> webUi, json, log, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, WebUi webUi, ObjectMapper json,
                 ServerLog log, SharedAccess access) {
+        this(service, console, () -> webUi, json, log, access);
+    }
+
+    LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
+                ObjectMapper json, ServerLog log, SharedAccess access) {
         this.service = service;
         this.console = console;
         this.webUi = webUi;
@@ -80,7 +86,7 @@ final class LocalServer extends RequestHandler {
             }
             String bound = host + ":" + listener.getLocalPort();
             out.println(console.green("Listening on ") + console.bold(console.cyan("https://" + bound)));
-            if (webUi != null) {
+            if (webUi.get() != null) {
                 out.println(console.purple("Web UI: ") + console.bold(console.gold("https://" + bound + Program.WEB_PREFIX)));
             }
             if (console.isColor()) out.println();
@@ -147,8 +153,9 @@ final class LocalServer extends RequestHandler {
             return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
         }
         String target = request.getResource();
-        if (webUi != null && webUi.handles(target)) {
-            return handleWeb(id, method, target, request, started);
+        WebUi activeUi = webUi.get();
+        if (activeUi != null && activeUi.handles(target)) {
+            return handleWeb(activeUi, id, method, target, request, started);
         }
         if (access != null && !method.equals("GET")) {
             if (!allowsSharedWrite(request)) {
@@ -183,7 +190,7 @@ final class LocalServer extends RequestHandler {
         }
     }
 
-    private HttpResponse handleWeb(String id, String method, String target, HttpRequest request, long started) {
+    private HttpResponse handleWeb(WebUi activeUi, String id, String method, String target, HttpRequest request, long started) {
         String route = webRoute(target);
         boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
         try {
@@ -191,13 +198,13 @@ final class LocalServer extends RequestHandler {
             boolean refused = !method.equals("GET") && (access == null
                     ? crossSite(request.getHeader("Sec-Fetch-Site"))
                     : !allowsSharedWrite(request) || !hasBrowserOrigin(request));
-            var response = webResponse(id, refused ? webUi.failure(403, hxRequest)
-                    : webUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest));
+            var response = webResponse(id, refused ? activeUi.failure(403, hxRequest)
+                    : activeUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest));
             log.webRequest(id, method, route, response.status(), System.nanoTime() - started);
             return response.http();
         } catch (Exception e) {
             log.requestFailed(id, method, route, e, System.nanoTime() - started);
-            return webResponse(id, webUi.failure(500, hxRequest)).http();
+            return webResponse(id, activeUi.failure(500, hxRequest)).http();
         }
     }
 

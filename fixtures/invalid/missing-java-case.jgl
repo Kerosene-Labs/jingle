@@ -1,6 +1,6 @@
 import java "java.lang.Long.parseLong" as parseInteger
     accepts value as Text
-    returns Integer
+    returns Number
     fails with InvalidInteger on "java.lang.NumberFormatException"
 
 endpoint GET "/numbers/{raw}"

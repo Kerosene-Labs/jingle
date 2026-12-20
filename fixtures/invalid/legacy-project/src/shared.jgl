@@ -3,7 +3,7 @@ function greet returns Text
     return prefix + name
 
 function positive returns Boolean
-    accepts count as Integer
+    accepts count as Number
     return count is greater than 0
 
 let prefix as Text be "Hello, "

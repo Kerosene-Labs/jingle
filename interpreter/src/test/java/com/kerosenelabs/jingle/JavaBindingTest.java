@@ -35,7 +35,7 @@ class JavaBindingTest {
         assertEquals("success", model.calls().getLast().guards().getFirst().variant());
         var imported = model.symbols().getFirst();
         assertEquals("maximum", imported.name());
-        assertEquals(new SemanticModel.Position(3, "    returns Integer".length()), imported.extent().end());
+        assertEquals(new SemanticModel.Position(3, "    returns Number".length()), imported.extent().end());
         var payload = model.symbols().stream().filter(s -> s.kind() == SemanticModel.Kind.PAYLOAD).findFirst().orElseThrow();
         assertEquals(new SemanticModel.Position(17, 8), payload.visibility().end());
     }
@@ -49,7 +49,7 @@ class JavaBindingTest {
         rejected(source.replace("on InvalidInteger", "on success duplicate"), "JGL115");
         rejected(source.replace("on InvalidInteger", "on Unexpected"), "JGL115");
         rejected(source.substring(0, source.indexOf("match parseInteger(raw)"))
-                + "let n as Integer be parseInteger(raw)\n    return {} with 200", "JGL115");
+                + "let n as Number be parseInteger(raw)\n    return {} with 200", "JGL115");
         rejected(source.replace("maximum(number, 0)", "maximum(parseInteger(raw), 0)"), "JGL115");
         rejected(source.replace("\"Invalid integer\"", "number"), "JGL108");
         rejected(source.replace("match parseInteger(raw)", "match maximum(1, 2)"), "JGL115");
@@ -66,7 +66,7 @@ class JavaBindingTest {
                         """ + route, "z.jgl", library))
                 .get("/api/numbers/13").body().get("value"));
         var checker = new ResourceChecker();
-        checker.type("types/value.jgl", "type Value\n    has value as Integer");
+        checker.type("types/value.jgl", "type Value\n    has value as Number");
         var scope = checker.newScope();
         scope.helper("lib/number.jgl", library);
         scope.definition("report.jgl", """
@@ -93,15 +93,15 @@ class JavaBindingTest {
     void rejectsWrongSignaturesAndIndirectSharedCalls() throws Exception {
         var source = example();
         rejected(source.replace("java.lang.Math.max", "java.lang.Math.pow"), "JGL114");
-        rejected(source.replace("left as Integer", "left as Text"), "JGL114");
-        rejected(source.replace("returns Integer", "returns Text"), "JGL114");
+        rejected(source.replace("left as Number", "left as Text"), "JGL114");
+        rejected(source.replace("returns Number", "returns Text"), "JGL114");
         rejected(source.replace("    fails with InvalidInteger on \"java.lang.NumberFormatException\"\n", ""), "JGL115");
         rejected(source.replace("maximum(number, 0)", "maximum(raw, 0)"), "JGL109");
-        rejected(source + "let shared as Integer be maximum(1, 2)\n", "JGL114");
+        rejected(source + "let shared as Number be maximum(1, 2)\n", "JGL114");
         rejected(source + """
-                function indirect returns Integer
+                function indirect returns Number
                     return maximum(1, 2)
-                let shared as Integer be indirect()
+                let shared as Number be indirect()
                 """, "JGL114");
         rejected(source + "let maximum as Text be \"collision\"\n", "JGL110");
     }

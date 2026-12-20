@@ -137,10 +137,15 @@ final class Parser {
             Token typeAt = current();
             Storage.Type type = switch (typeAt.text()) {
                 case "Text" -> Storage.Type.TEXT;
-                case "Integer" -> Storage.Type.INTEGER;
+                case "Number" -> Storage.Type.INTEGER;
                 case "Boolean" -> Storage.Type.BOOLEAN;
                 case "UUID" -> Storage.Type.UUID;
-                default -> throw new SourceError(typeAt, "JGL210", "Use Text, Integer, Boolean or UUID for a stored field.");
+                case "Email" -> Storage.Type.EMAIL;
+                case "URL" -> Storage.Type.URL;
+                case "Timestamp" -> Storage.Type.TIMESTAMP;
+                case "Decimal" -> Storage.Type.DECIMAL;
+                default -> throw new SourceError(typeAt, "JGL210",
+                        "Use Text, Number, Boolean, UUID, Email, URL, Timestamp or Decimal for a stored field.");
             };
             position++;
             if (name.text().equals("id")) {
@@ -166,6 +171,13 @@ final class Parser {
                 Token value = current();
                 defaultValue = switch (type) {
                     case TEXT -> string();
+                    case EMAIL, URL, TIMESTAMP, DECIMAL -> {
+                        String raw = string();
+                        String valid = Validation.validate(type, raw);
+                        if (valid == null) throw new SourceError(value, "JGL210",
+                                "Default value is not a valid " + typeAt.text() + ".");
+                        yield valid;
+                    }
                     case INTEGER -> {
                         try {
                             if (!at(Kind.INTEGER)) throw new NumberFormatException();
@@ -364,12 +376,45 @@ final class Parser {
             outcome = functionBranch(scope, depth, arrays, result);
         } else {
             expect("return");
-            Expression value = expression(scope);
+            Expression value = resultValueOrExpression(scope, result);
             requireType(value.first(), value, result, "Function result does not match its declared type.");
             endLine();
             outcome = new FunctionReturn(value);
         }
         return new FunctionBody(statements, outcome);
+    }
+
+    private Expression resultValueOrExpression(Map<String, Property> scope, Type declared) {
+        if (declared instanceof ResultType resultType) {
+            Token head = current();
+            if (take("success") || take("failure")) {
+                boolean ok = head.text().equals("success");
+                expect("(");
+                Expression inner = expression(scope);
+                Type expected = ok ? resultType.success() : resultType.failure();
+                requireType(inner.first(), inner, expected, (ok ? "success" : "failure")
+                        + " value does not match expected type " + expected.spelling() + ".");
+                Token closing = current();
+                expect(")");
+                return new ResultLiteral(head, ok, inner, resultType, closing);
+            }
+        }
+        if (declared instanceof OptionalType optionalType) {
+            Token head = current();
+            if (take("present")) {
+                expect("(");
+                Expression inner = expression(scope);
+                requireType(inner.first(), inner, optionalType.element(),
+                        "present value does not match expected type " + optionalType.element().spelling() + ".");
+                Token closing = current();
+                expect(")");
+                return new OptionalLiteral(head, inner, optionalType, closing);
+            }
+            if (take("absent")) {
+                return new OptionalLiteral(head, null, optionalType, head);
+            }
+        }
+        return expression(scope);
     }
 
     private FunctionBranch functionBranch(Map<String, Property> scope, int depth, Set<String> arrays, Type result) {
@@ -405,7 +450,7 @@ final class Parser {
         if (declared instanceof ListType list && current().text().equals("[")) {
             return array(scope, list);
         }
-        Expression value = expression(scope);
+        Expression value = resultValueOrExpression(scope, declared);
         requireType(value.first(), value, declared, "Value does not match its declared type " + declared.spelling() + ".");
         return value;
     }
@@ -474,6 +519,17 @@ final class Parser {
             expect("of");
             return new ListType(type(depth + 1));
         }
+        if (current().text().equals("Result") && position + 1 < tokens.size() && tokens.get(position + 1).text().equals("of")) {
+            position += 2;
+            Type ok = type(depth + 1);
+            expect("or");
+            Type err = type(depth + 1);
+            return new ResultType(ok, err);
+        }
+        if (current().text().equals("Optional") && position + 1 < tokens.size() && tokens.get(position + 1).text().equals("of")) {
+            position += 2;
+            return new OptionalType(type(depth + 1));
+        }
         if (!take("{")) return scalar();
         var fields = new LinkedHashMap<String, Type>();
         if (!take("}")) {
@@ -492,9 +548,13 @@ final class Parser {
     private Scalar scalar() {
         Scalar type = switch (current().text()) {
             case "Text" -> Scalar.TEXT;
-            case "Integer" -> Scalar.INTEGER;
+            case "Number" -> Scalar.INTEGER;
             case "Boolean" -> Scalar.BOOLEAN;
-            default -> throw syntax("Expected Text, Integer or Boolean.");
+            case "Email" -> Scalar.EMAIL;
+            case "URL" -> Scalar.URL;
+            case "Timestamp" -> Scalar.TIMESTAMP;
+            case "Decimal" -> Scalar.DECIMAL;
+            default -> throw syntax("Expected Text, Number, Boolean, Email, URL, Timestamp or Decimal.");
         };
         position++;
         return type;
@@ -634,15 +694,29 @@ final class Parser {
         Token name = newName(Map.of());
         if (scope.containsKey(name.text())) throw new SourceError(name, "JGL115", "Expected a fallible call.");
         var function = symbols.resolve(name, scope.keySet());
-        if (!function.fallible()) throw new SourceError(name, "JGL115", "Expected a call with declared failures.");
+        boolean isResult = function.type() instanceof ResultType;
+        boolean isOptional = function.type() instanceof OptionalType;
+        if (!function.fallible() && !isResult && !isOptional) {
+            throw new SourceError(name, "JGL115", "Expected a call with declared failures, Result or Optional return type.");
+        }
         var call = call(name, function, scope);
         endLine();
         open();
         var remaining = new LinkedHashSet<String>();
-        remaining.add("success");
-        remaining.addAll(((JavaBinding) function.value()).failures().values());
+        if (isOptional) {
+            remaining.add("present");
+            remaining.add("absent");
+        } else {
+            remaining.add("success");
+            if (isResult) {
+                remaining.add("failure");
+            } else {
+                remaining.addAll(((JavaBinding) function.value()).failures().values());
+            }
+        }
         var arms = new LinkedHashMap<String, Block>();
         Property payload = null;
+        Property failurePayload = null;
         while (take("on")) {
             Token variant = current();
             if (!remaining.remove(variant.text())) {
@@ -650,10 +724,20 @@ final class Parser {
             }
             position++;
             var inner = new HashMap<>(scope);
-            if (variant.text().equals("success")) {
+            if (isOptional && variant.text().equals("present")) {
                 Token binding = newName(scope);
-                payload = new Property(binding, function.type());
+                payload = new Property(binding, ((OptionalType) function.type()).element());
                 inner.put(binding.text(), payload);
+            } else if (!isOptional && variant.text().equals("success")) {
+                Token binding = newName(scope);
+                Type okType = isResult ? ((ResultType) function.type()).success() : function.type();
+                payload = new Property(binding, okType);
+                inner.put(binding.text(), payload);
+            } else if (isResult && variant.text().equals("failure")) {
+                Token binding = newName(scope);
+                Type errType = ((ResultType) function.type()).failure();
+                failurePayload = new Property(binding, errType);
+                inner.put(binding.text(), failurePayload);
             }
             endLine();
             open();
@@ -665,7 +749,7 @@ final class Parser {
                     + String.join(", ", remaining) + ".");
         }
         close();
-        return new Match(call, java.util.Collections.unmodifiableMap(arms), payload);
+        return new Match(call, java.util.Collections.unmodifiableMap(arms), payload, failurePayload);
     }
 
     private Return response(Map<String, Property> scope) {
@@ -750,7 +834,7 @@ final class Parser {
     }
 
     private Expression comparison(Map<String, Property> scope) {
-        Expression left = joined(scope);
+        Expression left = additive(scope);
         Token operator = current();
         if (!take("is")) {
             return left;
@@ -771,13 +855,50 @@ final class Parser {
             } else {
                 op = less ? Operator.LESS : Operator.GREATER;
             }
-            requireType(operator, left, Scalar.INTEGER, "Ordered comparisons require Integer operands.");
+            requireType(operator, left, Scalar.INTEGER, "Ordered comparisons require Number operands.");
         }
-        Expression right = joined(scope);
+        Expression right = additive(scope);
         if (!left.type().equals(right.type())) {
             throw new SourceError(operator, "JGL109", "Compare values of the same type.");
         }
         return new Comparison(left, op, right);
+    }
+
+    private Expression additive(Map<String, Property> scope) {
+        Expression left = multiplicative(scope);
+        while (current().kind() == Kind.KEYWORD && (current().text().equals("plus") || current().text().equals("minus"))) {
+            Token opToken = current();
+            MathOperator op = opToken.text().equals("plus") ? MathOperator.PLUS : MathOperator.MINUS;
+            position++;
+            requireType(left.first(), left, Scalar.INTEGER, "Use " + opToken.text() + " only between Number values.");
+            Token rightStart = current();
+            Expression right = multiplicative(scope);
+            requireType(rightStart, right, Scalar.INTEGER, "Use " + opToken.text() + " only between Number values.");
+            left = new Arithmetic(left, op, right);
+        }
+        return left;
+    }
+
+    private Expression multiplicative(Map<String, Property> scope) {
+        Expression left = joined(scope);
+        while (current().kind() == Kind.KEYWORD && (current().text().equals("times") || current().text().equals("divided"))) {
+            Token opToken = current();
+            MathOperator op;
+            if (opToken.text().equals("times")) {
+                position++;
+                op = MathOperator.TIMES;
+            } else {
+                position++;
+                expect("by");
+                op = MathOperator.DIVIDED_BY;
+            }
+            requireType(left.first(), left, Scalar.INTEGER, "Arithmetic requires Number values.");
+            Token rightStart = current();
+            Expression right = joined(scope);
+            requireType(rightStart, right, Scalar.INTEGER, "Arithmetic requires Number values.");
+            left = new Arithmetic(left, op, right);
+        }
+        return left;
     }
 
     private Expression joined(Map<String, Property> scope) {
@@ -872,7 +993,7 @@ final class Parser {
                 try {
                     yield new Literal(token, Scalar.INTEGER, Long.parseLong(token.text()));
                 } catch (NumberFormatException e) {
-                    throw new SourceError(token, "JGL107", "Integer is outside the signed 64-bit range.");
+                    throw new SourceError(token, "JGL107", "Number is outside the signed 64-bit range.");
                 }
             }
             case NAME -> {

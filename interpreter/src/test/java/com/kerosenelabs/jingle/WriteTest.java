@@ -14,7 +14,7 @@ class WriteTest {
     private static final String CREATE = """
             endpoint POST "/items"
                 allow public
-                accepts quantity as Integer from body
+                accepts quantity as Number from body
                 return {"quantity": quantity} with 201
             """;
 

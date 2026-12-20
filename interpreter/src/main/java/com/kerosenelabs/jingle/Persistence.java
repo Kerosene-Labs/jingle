@@ -44,6 +44,10 @@ final class Persistence {
                         var column = field.column();
                         var type = switch (column.type()) {
                             case TEXT, UUID -> Scalar.TEXT;
+                            case EMAIL -> Scalar.EMAIL;
+                            case URL -> Scalar.URL;
+                            case TIMESTAMP -> Scalar.TIMESTAMP;
+                            case DECIMAL -> Scalar.DECIMAL;
                             case INTEGER -> Scalar.INTEGER;
                             case BOOLEAN -> Scalar.BOOLEAN;
                         };
@@ -78,9 +82,16 @@ final class Persistence {
                 Object value = input.getOrDefault(name, column.defaultValue());
                 if (value == null) continue;
                 if (column.type() == Storage.Type.UUID) value = uuid(value, name).toString();
-                if (value instanceof String text && column.type() == Storage.Type.TEXT
-                        && (text.length() > MAX_TEXT_FIELD || (!column.optional() && text.isBlank()))) {
-                    throw new Request.BadInput("invalid_input", name);
+                if (value instanceof String text && (column.type() == Storage.Type.EMAIL
+                        || column.type() == Storage.Type.URL || column.type() == Storage.Type.TIMESTAMP
+                        || column.type() == Storage.Type.DECIMAL)) {
+                    String valid = Validation.validate(column.type(), text);
+                    if (valid == null) throw new Request.BadInput("invalid_input", name);
+                    value = valid;
+                }
+                if (value instanceof String text && column.type() == Storage.Type.TEXT) {
+                    if (!column.optional() && text.isBlank()) throw new Request.BadInput("missing_input", name);
+                    if (text.length() > MAX_TEXT_FIELD) throw new Request.BadInput("invalid_input", name);
                 }
                 fields.put(name, value);
             }

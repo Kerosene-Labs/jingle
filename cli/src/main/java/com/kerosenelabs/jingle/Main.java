@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kerosenelabs.jingle.analysis.AnalysisReport;
 import com.kerosenelabs.jingle.analysis.StaticAnalysis;
 import com.kerosenelabs.jingle.dependencies.Dependencies;
+import com.kerosenelabs.jingle.formatter.Formatter;
 import com.kerosenelabs.jingle.lsp.LanguageServer;
 import com.kerosenelabs.jingle.mcp.McpServer;
 import com.kerosenelabs.jingle.project.Sources;
@@ -58,6 +59,8 @@ public final class Main {
                 .option("project", "DIR", "Restrict to one project (default per-call project argument)");
         register("check", "Validate a project or one .jgl file", this::check)
                 .argument("PATH").flag("json", "Write structured diagnostics");
+        register("fmt", "Format .jgl files canonically", this::format)
+                .argument("PATH").flag("check", "Fail if any file needs formatting without rewriting");
         register("analyze", "List symbols, references and effects, or trace a change", this::analyze)
                 .argument("PROJECT").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
         register("db-init", "Create the initial SQLite schema", this::initializeDatabase)
@@ -72,7 +75,8 @@ public final class Main {
                 .option("log-format", "FORMAT", "Request log on stderr: text (default) or json")
                 .option("database", "FILE", "SQLite file (default PROJECT/jingle.sqlite)")
                 .option("host", "ADDRESS", "Bind address (default 127.0.0.1)")
-                .option("tls-keystore", "FILE", "PKCS#12 TLS identity using JINGLE_TLS_PASSWORD");
+                .option("tls-keystore", "FILE", "PKCS#12 TLS identity using JINGLE_TLS_PASSWORD")
+                .flag("watch", "Reload .jgl files automatically when saved");
         register("lsp", "Serve diagnostics and semantic tools over stdio",
                 input -> exitCode = new LanguageServer(JSON).listen(System.in, System.out));
         register("--version", "Print the installed version",
@@ -133,11 +137,7 @@ public final class Main {
                 System.out.println(JSON.valueToTree(AnalysisReport.failure(e)).toString());
             } else {
                 for (var failure : e.failures()) {
-                    var problem = failure.diagnostic();
-                    String location = "%s:%d:%d".formatted(failure.file(), problem.line(), problem.column());
-                    String code = "[" + problem.code() + "]";
-                    System.err.println(console.cyan(location) + " " + console.bold(console.red(code))
-                            + " " + StaticAnalysis.message(failure));
+                    printDiagnostic(failure);
                 }
             }
             exitCode = 1;
@@ -148,6 +148,49 @@ public final class Main {
             Thread.currentThread().interrupt();
             exitCode = 130;
         }
+    }
+
+    private void printDiagnostic(SourceError failure) {
+        String sourceLine = null;
+        if (failure.file() != null) {
+            try {
+                Path path = Path.of(failure.file());
+                if (Files.isRegularFile(path)) {
+                    int target = failure.diagnostic().line() - 1;
+                    try (var lines = Files.lines(path)) {
+                        sourceLine = lines.skip(Math.max(0, target)).findFirst().orElse(null);
+                    }
+                }
+            } catch (IOException | InvalidPathException ignored) {
+                // Fall back to header-only diagnostic if the file cannot be read.
+            }
+        }
+        System.err.print(formatDiagnostic(failure, sourceLine, console));
+    }
+
+    static String formatDiagnostic(SourceError failure, String sourceLine, Console console) {
+        var problem = failure.diagnostic();
+        var sb = new StringBuilder();
+        String location = "%s:%d:%d".formatted(failure.file(), problem.line(), problem.column());
+        String code = "[" + problem.code() + "]";
+        sb.append(console.cyan(location)).append(' ')
+                .append(console.bold(console.red(code))).append(' ')
+                .append(StaticAnalysis.message(failure)).append('\n');
+        if (sourceLine != null) {
+            String lineNo = String.valueOf(problem.line());
+            String pad = " ".repeat(lineNo.length());
+            int col = Math.max(0, problem.column() - 1);
+            int width = Math.max(1, problem.length());
+            String carets = " ".repeat(col) + "^".repeat(width);
+            sb.append(console.dim(pad + " |")).append('\n');
+            sb.append(console.cyan(lineNo)).append(console.dim(" | ")).append(sourceLine).append('\n');
+            sb.append(console.dim(pad + " | ")).append(console.bold(console.red(carets))).append('\n');
+            if (failure.importLine() != null) {
+                sb.append(console.dim(pad + " = ")).append(console.gold("hint: "))
+                        .append("add ").append(console.cyan(failure.importLine())).append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     private void installed(int count) {
@@ -209,6 +252,34 @@ public final class Main {
                         + " " + warning.message());
             }
             System.out.println(console.bold(console.green("OK")) + " " + console.cyan(file));
+        }
+    }
+
+    private void format(Arguments input) throws IOException {
+        Path target = Path.of(input.argument("PATH"));
+        boolean checkOnly = input.has("check");
+        var files = LiveProgram.sourceFiles(target);
+        int changed = 0;
+        for (Path file : files) {
+            String original = Files.readString(file);
+            String formatted = Formatter.format(original);
+            if (!original.equals(formatted)) {
+                changed++;
+                if (checkOnly) {
+                    System.err.println(console.yellow("Would format ") + console.cyan(file.toString()));
+                } else {
+                    Files.writeString(file, formatted);
+                    System.out.println(console.green("Formatted ") + console.cyan(file.toString()));
+                }
+            }
+        }
+        if (checkOnly && changed > 0) {
+            exitCode = 1;
+            return;
+        }
+        if (changed == 0) {
+            System.out.println(console.green("OK") + " " + files.size()
+                    + " " + (files.size() == 1 ? "file" : "files") + " formatted.");
         }
     }
 
@@ -314,7 +385,18 @@ public final class Main {
                 .orElseGet(() -> WebUi.nameOf(project.toAbsolutePath().normalize()));
         var webUi = new WebUi(program, name);
         var log = new ServerLog(System.err, format, JSON, console);
-        new LocalServer(program::evaluate, console, webUi, JSON, log, access)
-                .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
+        if (input.has("watch")) {
+            try (var live = new LiveProgram(project, program, webUi,
+                    () -> loadForExecution(input), p -> new WebUi(p, name), log)) {
+                live.start(300);
+                System.err.println(console.purple("Watching ") + console.cyan(project.toString())
+                        + console.dim(" for .jgl changes..."));
+                new LocalServer(live::evaluate, console, live::webUi, JSON, log, access)
+                        .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
+            }
+        } else {
+            new LocalServer(program::evaluate, console, webUi, JSON, log, access)
+                    .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
+        }
     }
 }

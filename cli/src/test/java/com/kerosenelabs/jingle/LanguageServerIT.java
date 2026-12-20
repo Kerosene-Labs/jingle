@@ -149,7 +149,7 @@ class LanguageServerIT {
 
             send(in, null, "textDocument/didOpen", Map.of("textDocument", Map.of(
                     "uri", typeUri, "version", 1, "languageId", "jingle",
-                    "text", Files.readString(summary).replace("Text", "Integer"))));
+                    "text", Files.readString(summary).replace("Text", "Number"))));
             var mismatch = read(out).path("params");
             assertEquals(uri, mismatch.path("uri").asText());
             assertEquals("JGL204", mismatch.at("/diagnostics/0/code").asText());
@@ -162,7 +162,7 @@ class LanguageServerIT {
             send(in, 10, "textDocument/definition", call);
             assertEquals(helperUri, read(out).at("/result/uri").asText());
             send(in, "new-type", "textDocument/hover", Map.of("textDocument", target, "position", field));
-            assertTrue(read(out).at("/result/contents/value").asText().contains("has label as Integer"));
+            assertTrue(read(out).at("/result/contents/value").asText().contains("has label as Number"));
             send(in, "no-prepare", "textDocument/prepareRename", call);
             assertTrue(read(out).path("result").isNull());
             send(in, "no-rename", "textDocument/rename", Map.of("textDocument", target, "position", field,

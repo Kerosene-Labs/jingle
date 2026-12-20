@@ -99,6 +99,11 @@ record Request(List<String> segments, Map<String, String> query) {
         }
         return switch (type) {
             case TEXT -> raw;
+            case EMAIL, URL, TIMESTAMP, DECIMAL -> {
+                String valid = Validation.validate(type, raw);
+                if (valid == null) throw new BadInput("invalid_input", name);
+                yield valid;
+            }
             case BOOLEAN -> switch (raw) {
                 case "true" -> true;
                 case "false" -> false;

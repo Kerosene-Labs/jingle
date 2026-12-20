@@ -57,7 +57,7 @@ class ArrayTest {
     void checksNestedLoopsAndTypedSharedValues() {
         var app = Program.parse("""
                 function compare returns List of List of Boolean
-                    accepts numbers as List of List of Integer
+                    accepts numbers as List of List of Number
                     let matches as List of List of Boolean be []
                     for each row in numbers
                         let flags as List of Boolean be []
@@ -65,8 +65,8 @@ class ArrayTest {
                             add n is 2 to flags
                         add flags to matches
                     return matches
-                let empty as List of Integer be []
-                let data as List of List of Integer be [empty, [2, 1, 2] as List of Integer, empty]
+                let empty as List of Number be []
+                let data as List of List of Number be [empty, [2, 1, 2] as List of Number, empty]
                 let result as List of List of Boolean be compare(data)
                 """ + endpoint("result"));
         assertEquals(List.of(List.of(), List.of(true, false, true), List.of()), app.get("/api").body().get("value"));
@@ -96,7 +96,7 @@ class ArrayTest {
     void checksEmptyBodiesAndKeepsIterationBindingsLocal() {
         String loop = """
                 let flags as List of Boolean be []
-                for each n in [] as List of Integer
+                for each n in [] as List of Number
                     let flag as Boolean be n is 1
                     add flag to flags
                 """;
@@ -116,10 +116,10 @@ class ArrayTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"let x be 1 as Integer", "let x be [1] as List of Integer",
-            "let x as List of Integer be [1] as List of Integer", "let x be 1", "let x as Text be 1", "let x be []", "let x be [1]",
-            "let x as List of Text be [1]", "let x as Text be []", "let x as List of Integer be 1",
-            "let x as List of List of Integer be [[1]]", "let x as List of Integer be [1]\nlet y be x"})
+    @ValueSource(strings = {"let x be 1 as Number", "let x be [1] as List of Number",
+            "let x as List of Number be [1] as List of Number", "let x be 1", "let x as Text be 1", "let x be []", "let x be [1]",
+            "let x as List of Text be [1]", "let x as Text be []", "let x as List of Number be 1",
+            "let x as List of List of Number be [[1]]", "let x as List of Number be [1]\nlet y be x"})
     void requiresMatchingTypesForLocalAndSharedDeclarations(String declaration) {
         assertThrows(SourceError.class, () -> Program.parse(withLoop(declaration, "x")));
         assertThrows(SourceError.class, () -> Program.parse(declaration + "\n" + endpoint("x")));
@@ -129,25 +129,25 @@ class ArrayTest {
     @CsvSource(delimiter = '|', textBlock = """
             for each n in 1\\n    add n to xs | JGL109
             for each n in []\\n    add n to xs | JGL001
-            for each n in [1] as List of Integer\\n    add n to n | JGL108
+            for each n in [1] as List of Number\\n    add n to n | JGL108
             add 1 to xs | JGL001
             for each n in xs\\nadd n to xs | JGL003
             for each n in xs\\n    return n | JGL001
             for each n in xs\\n    add n to other | JGL109
-            for each n in xs\\n    let m as Integer be n | JGL001
+            for each n in xs\\n    let m as Number be n | JGL001
             for each n in xs\\n    for each n in xs\\n        add n to xs\\n    add n to xs | JGL110
             """)
     void rejectsInvalidLoopBlocks(String statements, String code) {
-        String declarations = "let xs as List of Integer be []\nlet other as Integer be 1\n";
+        String declarations = "let xs as List of Number be []\nlet other as Number be 1\n";
         String source = withLoop(declarations + statements.replace("\\n", "\n"), "xs");
         var error = assertThrows(SourceError.class, () -> Program.parse(source));
         assertEquals(code, error.diagnostic().code(), error.getMessage());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"for n in [1] yield n", "[]", "[1]", "[1,] as List of Integer", "[1",
-            "[1] as List of Integer + [2] as List of Integer", "[{\"id\": true}] as List of {\"id\": Integer}",
-            "[[1] as List of Integer] as List of List of Boolean"})
+    @ValueSource(strings = {"for n in [1] yield n", "[]", "[1]", "[1,] as List of Number", "[1",
+            "[1] as List of Number + [2] as List of Number", "[{\"id\": true}] as List of {\"id\": Number}",
+            "[[1] as List of Number] as List of List of Boolean"})
     void rejectsMalformedOrUntypedExpressions(String expression) {
         assertThrows(SourceError.class, () -> Program.parse(endpoint(expression)));
     }
@@ -155,16 +155,16 @@ class ArrayTest {
     @Test
     void enforcesListContractsOnResourceResponsesAndKeepsRequestInputsScalar() {
         var checker = new ResourceChecker();
-        checker.type("types/page.jgl", "type Page\n    has items as List of Integer");
+        checker.type("types/page.jgl", "type Page\n    has items as List of Number");
         String resource = "import Page from \"./types/page\"\nresource Report\n    endpoint GET \"/\" returns Page\n        allow public\n"
-                + "        return {\"items\": [1, 2] as List of Integer} with 200";
+                + "        return {\"items\": [1, 2] as List of Number} with 200";
         checker.newScope().definition("report.jgl", resource);
-        assertEquals("List of Integer", Inspection.of(checker.check()).types().getFirst().fields().get("items"));
+        assertEquals("List of Number", Inspection.of(checker.check()).types().getFirst().fields().get("items"));
         var bad = new ResourceChecker();
         bad.type("types/page.jgl", "type Page\n    has items as List of Text");
         bad.newScope().definition("report.jgl", resource);
         var error = assertThrows(SourceError.class, bad::check);
-        assertEquals("List of Integer", error.field().actual());
+        assertEquals("List of Number", error.field().actual());
         assertEquals("List of Text", error.field().expected());
         assertThrows(SourceError.class, () -> Program.parse(endpoint("q").replace("allow public",
                 "allow public\n    accepts q as List of Text from query")));
@@ -173,15 +173,15 @@ class ArrayTest {
     @Test
     void comparesArraysInOrderAndObjectsByKey() {
         var app = Program.parse(endpoint("""
-                [[1, 2] as List of Integer is not [2, 1] as List of Integer, [] as List of Integer is [1] as List of Integer, {"a": 1, "b": 2} is {"b": 2, "a": 1}] as List of Boolean"""));
+                [[1, 2] as List of Number is not [2, 1] as List of Number, [] as List of Number is [1] as List of Number, {"a": 1, "b": 2} is {"b": 2, "a": 1}] as List of Boolean"""));
         assertEquals(List.of(true, false, true), app.get("/api").body().get("value"));
     }
 
     @Test
     void boundsNestingConstructionAndExpandedOutput() {
-        var depth = assertThrows(SourceError.class, () -> Program.parse(endpoint("[] as " + "List of ".repeat(17) + "Integer")));
+        var depth = assertThrows(SourceError.class, () -> Program.parse(endpoint("[] as " + "List of ".repeat(17) + "Number")));
         assertEquals("JGL112", depth.diagnostic().code());
-        String values = "let xs as List of Integer be [" + "1,".repeat(100) + "1]\n";
+        String values = "let xs as List of Number be [" + "1,".repeat(100) + "1]\n";
         var large = """
                 let rows as List of List of Boolean be []
                 for each x in xs
@@ -192,9 +192,9 @@ class ArrayTest {
                 """;
         var limit = new Program.Response(500, Map.of("code", "collection_limit"));
         assertEquals(limit, Program.parse(values + withLoop(large, "rows")).get("/api"));
-        String repeatedRows = "let rows as List of List of Integer be []\nfor each x in xs\n    add xs to rows";
+        String repeatedRows = "let rows as List of List of Number be []\nfor each x in xs\n    add xs to rows";
         assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "rows")).get("/api"));
-        assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "[] as List of List of Integer is rows")).get("/api"));
+        assertEquals(limit, Program.parse(values + withLoop(repeatedRows, "[] as List of List of Number is rows")).get("/api"));
         String shared = values + "function build returns List of List of Boolean\n" + large.indent(4)
                 + "    return rows\nlet big as List of List of Boolean be build()\n" + endpoint("big");
         assertEquals("JGL112", assertThrows(SourceError.class, () -> Program.parse(shared)).diagnostic().code());

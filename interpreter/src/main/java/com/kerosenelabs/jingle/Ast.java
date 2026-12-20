@@ -20,7 +20,8 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     }
 
     enum Scalar implements Type {
-        TEXT("Text"), INTEGER("Integer"), BOOLEAN("Boolean");
+        TEXT("Text"), INTEGER("Number"), BOOLEAN("Boolean"),
+        EMAIL("Email"), URL("URL"), TIMESTAMP("Timestamp"), DECIMAL("Decimal");
 
         private final String spelling;
         Scalar(String spelling) { this.spelling = spelling; }
@@ -29,6 +30,16 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
 
     record ListType(Type element) implements Type {
         public String spelling() { return "List of " + element.spelling(); }
+        public int depth() { return element.depth() + 1; }
+    }
+
+    record ResultType(Type success, Type failure) implements Type {
+        public String spelling() { return "Result of " + success.spelling() + " or " + failure.spelling(); }
+        public int depth() { return Math.max(success.depth(), failure.depth()) + 1; }
+    }
+
+    record OptionalType(Type element) implements Type {
+        public String spelling() { return "Optional of " + element.spelling(); }
         public int depth() { return element.depth() + 1; }
     }
 
@@ -46,6 +57,7 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     enum Source { PATH, QUERY, BODY }
     enum Operator { EQUAL, NOT_EQUAL, LESS, GREATER, LESS_OR_EQUAL, GREATER_OR_EQUAL }
     enum LogicalOperator { AND, OR }
+    enum MathOperator { PLUS, MINUS, TIMES, DIVIDED_BY }
 
     record Shape(Token name, Map<String, Property> fields, Token end) {}
     record Property(Token name, Type type) {}
@@ -96,7 +108,11 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     record Loop(Property item, Expression source, List<Statement> statements, Expression body,
                 Token target, Property destination, Token last, Token boundary) implements Statement {}
     sealed interface Result permits Branch, Match, Return {}
-    record Match(Call call, Map<String, Block> arms, Property payload) implements Result {}
+    record Match(Call call, Map<String, Block> arms, Property payload, Property failurePayload) implements Result {
+        Match(Call call, Map<String, Block> arms, Property payload) {
+            this(call, arms, payload, null);
+        }
+    }
     record Branch(Expression condition, Block yes, Block no) implements Result {}
     record Return(List<Field> fields, Token closingBrace, Token status) implements Result {
         boolean typedSuccess() { return status.text().equals("200") || status.text().equals("201"); }
@@ -104,7 +120,7 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     record Field(Token key, String name, Expression expression) {}
 
     sealed interface Expression permits JavaBinding, ArrayLiteral, ObjectLiteral, Literal, Variable, Shared, Call,
-            Join, Comparison, Not, Logical, Grouped {
+            Join, Arithmetic, Comparison, Not, Logical, Grouped, ResultLiteral, OptionalLiteral {
         Type type();
         Token first();
         default Token last() { return first(); }
@@ -128,6 +144,11 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
         public Token first() { return parts.getFirst().first(); }
         public Token last() { return parts.getLast().last(); }
     }
+    record Arithmetic(Expression left, MathOperator operator, Expression right) implements Expression {
+        public Type type() { return Scalar.INTEGER; }
+        public Token first() { return left.first(); }
+        public Token last() { return right.last(); }
+    }
     record Comparison(Expression left, Operator operator, Expression right) implements Expression {
         public Type type() { return Scalar.BOOLEAN; }
         public Token first() { return left.first(); }
@@ -145,4 +166,6 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     record Grouped(Token first, Expression inner, Token last) implements Expression {
         public Type type() { return inner.type(); }
     }
+    record ResultLiteral(Token first, boolean success, Expression value, ResultType type, Token last) implements Expression {}
+    record OptionalLiteral(Token first, Expression value, OptionalType type, Token last) implements Expression {}
 }

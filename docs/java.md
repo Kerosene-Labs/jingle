@@ -18,7 +18,7 @@ Run the [numbers example](examples/numbers/resources/numbers/number.jgl) from th
 ```jingle
 import java "java.lang.Long.parseLong" as parseInteger
     accepts value as Text
-    returns Integer
+    returns Number
     fails with InvalidInteger on "java.lang.NumberFormatException"
 ```
 

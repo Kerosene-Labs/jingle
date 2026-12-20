@@ -2,7 +2,7 @@ persistent web resource Deal
     has companyId as UUID references Company
     has name as Text
     has stage as Text default "qualified"
-    has amountCents as Integer
+    has amountCents as Number
     has expectedCloseOn as Text optional
     has nextStep as Text optional
 

@@ -7,6 +7,7 @@ import com.kerosenelabs.jingle.Inspection;
 import com.kerosenelabs.jingle.SourceError;
 import com.kerosenelabs.jingle.analysis.AnalysisReport;
 import com.kerosenelabs.jingle.analysis.StaticAnalysis;
+import com.kerosenelabs.jingle.formatter.Formatter;
 import com.kerosenelabs.jingle.jsonrpc.JsonRpc;
 import com.kerosenelabs.jingle.project.Sources;
 
@@ -45,6 +46,7 @@ public final class McpServer {
     private static final List<Tool> TOOLS = List.of(
             new Tool("check_project", "Check saved files and report warnings or source diagnostics."),
             new Tool("check_changes", "Check proposed additions or replacements in memory. No files are written.", FILES),
+            new Tool("format_source", "Return canonically formatted contents for proposed .jgl files without writing files.", FILES),
             new Tool("list_resources", "List resources, exposed types and checked routes."),
             new Tool("inspect_resource", "Show a resource by name, including routes and owned types.", NAME),
             new Tool("explain_route", "Look up a method and mounted route template, including source and inputs.", PATH, METHOD),
@@ -187,6 +189,18 @@ public final class McpServer {
         try {
             if (!java.nio.file.Files.isDirectory(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                 return toolResult(id, Map.of("error", "Project directory unavailable."), true);
+            }
+            if (name.equals("format_source")) {
+                var formatted = new LinkedHashMap<String, Object>();
+                int changedCount = 0;
+                for (var file : args.get("files").properties()) {
+                    String original = file.getValue().textValue();
+                    String result = Formatter.format(original);
+                    boolean changed = !original.equals(result);
+                    if (changed) changedCount++;
+                    formatted.put(file.getKey(), Map.of("formatted", result, "changed", changed));
+                }
+                return toolResult(id, Map.of("files", formatted, "changedCount", changedCount), false);
             }
             var buffers = new LinkedHashMap<String, String>();
             if (name.equals("check_changes")) {

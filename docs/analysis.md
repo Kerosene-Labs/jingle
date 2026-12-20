@@ -110,7 +110,7 @@ The [invalid response-fields fixture](../fixtures/invalid/response-fields/resour
 ```
 
 Jingle exits `1` and reports all four `JGL204` findings at once:
-1. Wrong type for `label` (`Integer` instead of `Text`) in the first branch
+1. Wrong type for `label` (`Number` instead of `Text`) in the first branch
 2. Unexpected `extra` key in the first branch
 3. Missing `active` in the first branch
 4. Missing `active` in the second branch

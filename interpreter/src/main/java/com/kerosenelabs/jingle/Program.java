@@ -26,6 +26,18 @@ public final class Program {
     private static final class TextLimit extends RuntimeException {}
     private static final class CallLimit extends RuntimeException {}
 
+    /** Runtime representation of a Jingle {@code Result of T or E} value. */
+    sealed interface ResultValue {
+        record Ok(Object value) implements ResultValue {}
+        record Err(Object value) implements ResultValue {}
+    }
+
+    /** Runtime representation of a Jingle {@code Optional of T} value. */
+    sealed interface OptionalValue {
+        record Present(Object value) implements OptionalValue {}
+        enum Absent implements OptionalValue { INSTANCE }
+    }
+
     public record Response(int status, Map<String, Object> body) {
         public Response {
             body = Collections.unmodifiableMap(new LinkedHashMap<>(body));
@@ -307,6 +319,21 @@ public final class Program {
                     if (failure.variant == null) throw failure;
                     return execute(match.arms().get(failure.variant), locals);
                 }
+                if (result instanceof ResultValue.Ok ok) {
+                    locals.put(match.payload().name().text(), ok.value());
+                    return execute(match.arms().get("success"), locals);
+                }
+                if (result instanceof ResultValue.Err err) {
+                    locals.put(match.failurePayload().name().text(), err.value());
+                    return execute(match.arms().get("failure"), locals);
+                }
+                if (result instanceof OptionalValue.Present present) {
+                    locals.put(match.payload().name().text(), present.value());
+                    return execute(match.arms().get("present"), locals);
+                }
+                if (result == OptionalValue.Absent.INSTANCE) {
+                    return execute(match.arms().get("absent"), locals);
+                }
                 locals.put(match.payload().name().text(), result);
                 return execute(match.arms().get("success"), locals);
             }
@@ -353,6 +380,13 @@ public final class Program {
                 if ((generatedText -= text.length()) < 0) throw new TextLimit();
                 if (text.codePoints().anyMatch(c -> c >= 0xd800 && c <= 0xdfff)) throw new JavaBinding.Failure(null);
                 return text;
+            }
+            if ((type == Scalar.EMAIL || type == Scalar.URL || type == Scalar.TIMESTAMP || type == Scalar.DECIMAL)
+                    && result instanceof String text) {
+                if ((generatedText -= text.length()) < 0) throw new TextLimit();
+                String valid = Validation.validate((Scalar) type, text);
+                if (valid == null) throw new JavaBinding.Failure(null);
+                return valid;
             }
             if (type == Scalar.INTEGER && result instanceof Long) return result;
             if (type == Scalar.BOOLEAN && result instanceof Boolean) return result;
@@ -427,6 +461,27 @@ public final class Program {
                     if (collectionDepth > 0 && (generatedText -= size) < 0) throw new TextLimit();
                     yield lengthsOnly ? new TextLength(size) : result.toString();
                 }
+                case Arithmetic arithmetic -> {
+                    Object leftVal = value(arithmetic.left(), locals, depth);
+                    Object rightVal = value(arithmetic.right(), locals, depth);
+                    if (lengthsOnly) yield 0L;
+                    long a = (long) leftVal;
+                    long b = (long) rightVal;
+                    try {
+                        yield switch (arithmetic.operator()) {
+                            case PLUS -> Math.addExact(a, b);
+                            case MINUS -> Math.subtractExact(a, b);
+                            case TIMES -> Math.multiplyExact(a, b);
+                            case DIVIDED_BY -> {
+                                if (b == 0L) throw new Request.BadInput("division_by_zero");
+                                if (a == Long.MIN_VALUE && b == -1L) throw new Request.BadInput("number_overflow");
+                                yield a / b;
+                            }
+                        };
+                    } catch (ArithmeticException overflow) {
+                        throw new Request.BadInput("number_overflow");
+                    }
+                }
                 case Comparison comparison -> {
                     Object a = value(comparison.left(), locals, depth);
                     Object b = value(comparison.right(), locals, depth);
@@ -462,6 +517,13 @@ public final class Program {
                     };
                 }
                 case Grouped grouped -> value(grouped.inner(), locals, depth);
+                case ResultLiteral literal -> {
+                    Object inner = value(literal.value(), locals, depth);
+                    yield literal.success() ? new ResultValue.Ok(inner) : new ResultValue.Err(inner);
+                }
+                case OptionalLiteral literal -> literal.value() == null
+                        ? OptionalValue.Absent.INSTANCE
+                        : new OptionalValue.Present(value(literal.value(), locals, depth));
             };
             if (collection) collectionDepth--;
             return evaluated;

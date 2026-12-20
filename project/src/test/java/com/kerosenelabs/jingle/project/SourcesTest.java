@@ -201,7 +201,7 @@ class SourcesTest {
 
     @Test
     void rejectsMisplacedCodeAndNeverSilentlyAcceptsPolicies() throws Exception {
-        var file = write("resources/reports/other.jgl", "let a as Integer be 1");
+        var file = write("resources/reports/other.jgl", "let a as Number be 1");
         assertTrue(fails("JGL202").getMessage().contains("lib/"));
         Files.delete(file);
         fails("JGL202");

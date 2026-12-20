@@ -253,27 +253,27 @@ class WebUiTest {
                     endpoint GET "/"
                         allow public
                         let names as List of Text be ["Desk", "Lamp"]
-                        let items as List of {"unit_price": Integer, "in_stock": Boolean} be []
+                        let items as List of {"unit_price": Number, "in_stock": Boolean} be []
                         for each name in names
                             add {"unit_price": 5, "in_stock": name is "Desk"} to items
                         return {"items": items} with 200
                     endpoint GET "/{id}"
                         allow public
-                        accepts id as Integer from path
+                        accepts id as Number from path
                         return {"id": id} with 200
                     endpoint POST "/"
                         allow public
-                        accepts unit_price as Integer from body
+                        accepts unit_price as Number from body
                         accepts in_stock as Boolean from body
                         accepts tags as List of Text from body
                         return {"unit_price": unit_price, "in_stock": in_stock, "tags": tags} with 201
                     endpoint DELETE "/{id}"
                         allow public
-                        accepts id as Integer from path
+                        accepts id as Number from path
                         return {"id": id} with 200
                     endpoint POST "/{id}/cancel"
                         allow public
-                        accepts id as Integer from path
+                        accepts id as Number from path
                         return {"id": id} with 200
                 """);
         project.newScope().definition("resources/reports/report.jgl", """

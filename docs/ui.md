@@ -56,7 +56,7 @@ Duplicate action names within a section are numbered automatically. Action URLs 
 
 ## Forms and results
 
-- `Text` and `Integer` inputs render as text fields; `Boolean` renders as yes/no.
+- `Text`, `Number`, `Email`, `URL`, `Timestamp`, and `Decimal` inputs render as text fields; `Boolean` renders as yes/no.
 - Lists of scalars take one entry per line; nested lists and objects accept JSON.
 - Validation errors appear next to the field and preserve typed input.
 - Empty `Text` values are allowed except in path parameters. To reject blank input, check it in your endpoint and return `400` with an `error` or `message` field—the console displays that message directly.
