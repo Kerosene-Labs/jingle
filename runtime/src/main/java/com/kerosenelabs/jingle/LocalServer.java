@@ -532,21 +532,22 @@ final class LocalServer extends RequestHandler {
         if (rest.startsWith("_assets/") || rest.equals("_empty") || rest.equals("login") || rest.equals("logout")) {
             return null;
         }
-        String[] parts = rest.split("/", -1);
-        if (parts.length == 1) {
-            return requiredAccess("GET", Program.API_PREFIX + "/" + parts[0]);
+        int createIdx = rest.indexOf("/_create");
+        if (createIdx > 0 && createIdx + "/_create".length() == rest.length()) {
+            return requiredAccess("POST", Program.API_PREFIX + "/" + rest.substring(0, createIdx));
         }
-        if (parts.length == 2 && parts[1].equals("_create")) {
-            return requiredAccess("POST", Program.API_PREFIX + "/" + parts[0]);
-        }
-        if (parts.length == 3 && parts[1].equals("_record")) {
+        int recIdx = rest.indexOf("/_record/");
+        if (recIdx > 0) {
+            String slug = rest.substring(0, recIdx);
+            String after = rest.substring(recIdx + "/_record/".length());
+            if (after.endsWith("/delete")) {
+                String recId = after.substring(0, after.length() - "/delete".length());
+                return requiredAccess("DELETE", Program.API_PREFIX + "/" + slug + "/" + recId);
+            }
             String apiMethod = method.equals("POST") ? "PUT" : "GET";
-            return requiredAccess(apiMethod, Program.API_PREFIX + "/" + parts[0] + "/" + parts[2]);
+            return requiredAccess(apiMethod, Program.API_PREFIX + "/" + slug + "/" + after);
         }
-        if (parts.length == 4 && parts[1].equals("_record") && parts[3].equals("delete")) {
-            return requiredAccess("DELETE", Program.API_PREFIX + "/" + parts[0] + "/" + parts[2]);
-        }
-        return null;
+        return requiredAccess("GET", Program.API_PREFIX + "/" + rest);
     }
 
     private HttpResponse enforceWebAccess(WebUi activeUi, String id, String method, String target,

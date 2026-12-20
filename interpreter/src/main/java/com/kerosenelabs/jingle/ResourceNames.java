@@ -13,7 +13,7 @@ public final class ResourceNames {
             "equipment", "equipment", "health", "health", "authentication", "authentication",
             "analysis", "analyses", "data", "data", "news", "news");
 
-    static String stem(String name) {
+    public static String stem(String name) {
         return name.replaceAll("([A-Z]+)([A-Z][a-z])", "$1_$2")
                 .replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }

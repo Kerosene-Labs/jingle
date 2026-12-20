@@ -9,8 +9,8 @@ Fieldwork is a small sales CRM built with Jingle's persistent resources. Use it 
 | [Deal](resources/deals/deal.jgl) | Stage, value in US cents, close date, next step, plus `/tools/quote` and `/tools/stage-note` endpoints | Belongs to a company. Uses `Result`, `Optional`, and `Number` arithmetic. |
 | [Activity](resources/activities/activity.jgl) | A call, meeting, email, note, or task with an optional follow-up date | Belongs to a deal. Incomplete activities can appear in the follow-up list. |
 | [Note](resources/notes/note.jgl) | Account note with validated `Email` author, `Timestamp` creation time, and pin flag | Belongs to a company. |
-| [Lead](resources/leads/lead.jgl) | Stateless lead qualification & scoring engine (`POST /api/leads/qualify`) | Validates `Email`, `URL`, `Timestamp`, `Decimal`, and returns typed `Qualification`. |
-| [Forecast](resources/forecasts/forecast.jgl) | Revenue & commission planner (`/api/forecasts/commission`, `/api/forecasts/quarter`) | Uses `Result`, `Number` arithmetic, logical ops, and `else if` chains. |
+| [Lead](resources/leads/lead.jgl) | Stateless lead qualification & scoring engine (`POST /api/sales/leads/qualify`) | Validates `Email`, `URL`, `Timestamp`, `Decimal`, and returns typed `Qualification`. |
+| [Forecast](resources/forecasts/forecast.jgl) | Revenue & commission planner (`/api/sales/forecasts/commission`, `/api/sales/forecasts/quarter`) | Uses `Result`, `Number` arithmetic, logical ops, and `else if` chains. |
 
 ## Start with sample data
 
@@ -53,7 +53,7 @@ Use the [shared deployment guide](../../deployment.md) to deploy this same proje
 These commands use `docs/examples/crm/jingle.sqlite`. For a different file, use the same `--database FILE` argument in both commands. To list deals from the terminal against the seeded database, run:
 
 ```sh
-./jingle eval docs/examples/crm '/api/deals?limit=4' --database "$db"
+./jingle eval docs/examples/crm '/api/sales/deals?limit=4' --database "$db"
 ```
 
 The collection returns up to four rows and a `next` cursor when there are more. Use that cursor as the `after` query parameter on the next request.

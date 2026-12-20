@@ -63,13 +63,38 @@ final class ResourceProject {
         validateRoot();
         checker = new ResourceChecker(new Dependencies(root).classLoader());
         types(root.resolve("types"));
-        for (Path folder : children(resources)) resource(folder);
+        for (Path folder : children(resources)) resource(folder, null);
         return checker.check();
     }
 
-    private void resource(Path folder) throws IOException {
+    private void resource(Path folder, String section) throws IOException {
         String directory = folder.getFileName().toString();
-        var scope = checker.newScope();
+        // Check if this folder is a section container (has subdirectories and no singular <dir>.jgl).
+        boolean hasDefinition = false;
+        boolean hasSubfolders = false;
+        for (Path child : children(folder)) {
+            String name = child.getFileName().toString();
+            if (name.endsWith(".jgl") && regularFile(child)
+                    && ResourceNames.directory(name.substring(0, name.length() - 4)).equals(directory)) {
+                hasDefinition = true;
+            } else if (directory(child) && !name.equals("types") && !name.equals("lib")) {
+                hasSubfolders = true;
+            }
+        }
+        if (!hasDefinition && hasSubfolders) {
+            String nestedSection = section == null ? directory : section + "/" + directory;
+            for (Path child : children(folder)) {
+                if (directory(child)) {
+                    String name = child.getFileName().toString();
+                    if (name.equals("types")) types(child);
+                    else resource(child, nestedSection);
+                } else {
+                    throw layout(child, "Expected a resource subdirectory or types/ inside section " + directory + "/.");
+                }
+            }
+            return;
+        }
+        var scope = checker.newScope().section(section);
         Path definition = null;
         for (Path file : children(folder)) {
             String name = file.getFileName().toString();

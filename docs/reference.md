@@ -177,6 +177,8 @@ Bind values with `let name as Type be expression`. Missing annotations produce `
 
 See the [people example](examples/people/resources/people/person.jgl). Reserved keywords: `List`, `of`, `for`, `each`, `in`, `add`, `to`.
 
+- **Nested sections:** Placing resources inside a parent folder under `resources/` (for example, `resources/sales/companies/company.jgl`) automatically prefixes both API routes (`/api/sales/companies`) and `/web` routes (`/web/sales/companies`), and groups them under section headings (**Sales**) on `/web`. SQL table names remain flat (`companies`).
+
 ## Project settings
 
 Optional `jingle.toml` beside `resources/` configures the display name used by the [web console](ui.md), an optional JDBC database server, and Maven dependencies:

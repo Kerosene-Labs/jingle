@@ -57,7 +57,25 @@ final class HtmlRenderer {
     }
 
     String home() {
-        return render("home.peb", baseModel(console.name(), null));
+        var model = baseModel(console.name(), null);
+        boolean hasGroups = console.sections().stream().anyMatch(s -> s.group() != null);
+        model.put("hasGroups", hasGroups);
+        if (hasGroups) {
+            var grouped = new LinkedHashMap<String, List<Map<String, Object>>>();
+            for (var s : console.sections()) {
+                String label = s.groupLabel() == null ? "General" : s.groupLabel();
+                grouped.computeIfAbsent(label, ignored -> new ArrayList<>()).add(Map.of(
+                        "href", s.href(),
+                        "label", s.label(),
+                        "actions", s.actions().stream()
+                                .map(a -> Map.<String, Object>of("href", a.href(s), "label", a.label()))
+                                .toList()));
+            }
+            var groupList = new ArrayList<Map<String, Object>>();
+            grouped.forEach((label, items) -> groupList.add(Map.of("label", label, "sections", items)));
+            model.put("groups", groupList);
+        }
+        return render("home.peb", model);
     }
 
     /** The whole page for one action. The panel is what a submitted form replaces. */
@@ -419,9 +437,13 @@ final class HtmlRenderer {
         if (column == null) return null;
         var target = models.get(column.references());
         if (target == null) return null;
+        String listPath = com.kerosenelabs.jingle.Inspection.of(program).routes().stream()
+                .filter(r -> r.method().equals("GET") && target.name().equals(r.resource()) && !r.path().contains("{"))
+                .map(com.kerosenelabs.jingle.Inspection.Operation::path)
+                .findFirst().orElse(Program.API_PREFIX + "/" + target.table());
         try {
             var outcome = program.evaluate(new Program.Input(
-                    Program.Method.GET, Program.API_PREFIX + "/" + target.table() + "?limit=100", null, "application/json"));
+                    Program.Method.GET, listPath + "?limit=100", null, "application/json"));
             if (outcome.response().status() != 200) return null;
             Object rawItems = outcome.response().body().get("items");
             if (!(rawItems instanceof List<?> items)) return null;

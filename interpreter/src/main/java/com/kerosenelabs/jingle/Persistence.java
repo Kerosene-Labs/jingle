@@ -19,9 +19,13 @@ final class Persistence {
 
     record Field(Token name, Token type, Token reference, Storage.Column column) {}
     record Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations,
-                       Map<Storage.Operation, String> accessRules) {
+                       Map<Storage.Operation, String> accessRules, String section) {
         Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations) {
-            this(name, web, fields, operations, Map.of());
+            this(name, web, fields, operations, Map.of(), null);
+        }
+        Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations,
+                    Map<Storage.Operation, String> accessRules) {
+            this(name, web, fields, operations, accessRules, null);
         }
         Storage.Model model() {
             return new Storage.Model(name.text(), ResourceNames.directory(ResourceNames.stem(name.text())), web,
@@ -40,7 +44,13 @@ final class Persistence {
                 };
                 boolean single = operation == Storage.Operation.FIND || operation == Storage.Operation.REPLACE
                         || operation == Storage.Operation.DELETE;
-                var route = new Route(method, single ? List.of(model().table(), "{id}") : List.of(model().table()),
+                var segments = new ArrayList<String>();
+                if (section != null && !section.isEmpty()) {
+                    for (String part : section.split("/")) segments.add(part);
+                }
+                segments.add(model().table());
+                if (single) segments.add("{id}");
+                var route = new Route(method, List.copyOf(segments),
                         single ? Map.of("id", at) : Map.of());
                 if (single) inputs.add(new Binding(synthetic("id", at), Scalar.TEXT, Source.PATH));
                 if (operation == Storage.Operation.CREATE || operation == Storage.Operation.REPLACE) {

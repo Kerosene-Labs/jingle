@@ -24,6 +24,7 @@ final class Parser {
     private final ClassLoader libraries;
     private int position;
     private String resource;
+    private String section;
     private boolean web;
     private Persistence.Declaration persistence;
     private boolean usesJava;
@@ -45,6 +46,11 @@ final class Parser {
         symbols = source.symbols;
         libraries = source.libraries;
         resource = source.resource;
+        section = source.section;
+    }
+
+    void section(String section) {
+        this.section = (section == null || section.isBlank()) ? null : section;
     }
 
     Shape shape() {
@@ -231,7 +237,8 @@ final class Parser {
         }
         return new Persistence.Declaration(resourceName, web, List.copyOf(columns.values()),
                 java.util.Collections.unmodifiableMap(operations),
-                java.util.Collections.unmodifiableMap(accessRules));
+                java.util.Collections.unmodifiableMap(accessRules),
+                section);
     }
 
     private String accessRule() {
@@ -582,7 +589,9 @@ final class Parser {
         position++;
         Token path = current();
         String relative = string();
-        String prefix = resource == null ? "" : "/" + ResourceNames.directory(ResourceNames.stem(resource));
+        String prefix = resource == null ? ""
+                : "/" + (section == null || section.isEmpty() ? "" : section + "/")
+                + ResourceNames.directory(ResourceNames.stem(resource));
         Route route = Route.parse(method, path, relative, prefix);
         Token returns = null;
         Shape responseType = null;

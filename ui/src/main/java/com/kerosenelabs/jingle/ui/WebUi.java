@@ -81,14 +81,28 @@ public final class WebUi {
             return get ? html(200, renderer.drawerEmpty(null)) : methodNotAllowed("GET");
         }
 
-        String[] parts = rest.substring(1).split("/", -1);
-        var section = parts.length > 4 ? null : console.section(parts[0]);
+        String trimmed = rest.substring(1);
+        Console.Section section = null;
+        String remainder = "";
+        for (var candidate : console.sections()) {
+            if (trimmed.equals(candidate.slug())) {
+                section = candidate;
+                remainder = "";
+                break;
+            }
+            if (trimmed.startsWith(candidate.slug() + "/") && (section == null || candidate.slug().length() > section.slug().length())) {
+                if (trimmed.length() == candidate.slug().length() + 1) return notFound();
+                section = candidate;
+                remainder = trimmed.substring(candidate.slug().length() + 1);
+            }
+        }
         if (section == null) return notFound();
-        if (parts.length == 1) {
+        if (remainder.isEmpty()) {
             if (!get) return methodNotAllowed("GET");
             return isCollection(section) ? openCollection(section) : open(section, section.first());
         }
-        if (parts[1].equals("_create") && parts.length == 2) {
+        String[] tail = remainder.split("/", -1);
+        if (tail[0].equals("_create") && tail.length == 1) {
             var createAction = findAction(section, "POST", false);
             if (createAction == null) return notFound();
             if (get) return html(200, renderer.drawer(createAction.label(),
@@ -96,10 +110,10 @@ public final class WebUi {
                             Map.of(), Map.of(), null), null, createAction.noun(), null));
             return method.equals("POST") ? submitCreateDrawer(section, createAction, body, contentType) : methodNotAllowed("GET, POST");
         }
-        if (parts[1].equals("_record") && (parts.length == 3 || (parts.length == 4 && parts[3].equals("delete")))) {
-            String recordId = parts[2];
+        if (tail[0].equals("_record") && (tail.length == 2 || (tail.length == 3 && tail[2].equals("delete")))) {
+            String recordId = tail[1];
             if (recordId.isBlank()) return notFound();
-            if (parts.length == 4) {
+            if (tail.length == 3) {
                 var deleteAction = findAction(section, "DELETE", true);
                 if (deleteAction == null) return notFound();
                 return method.equals("POST") ? submitDeleteDrawer(section, deleteAction, recordId) : methodNotAllowed("POST");
@@ -109,8 +123,8 @@ public final class WebUi {
             if (replaceAction == null) return methodNotAllowed("GET");
             return method.equals("POST") ? submitReplaceDrawer(section, replaceAction, recordId, body, contentType) : methodNotAllowed("GET, POST");
         }
-        if (parts.length > 2) return notFound();
-        var action = section.action(parts[1]);
+        if (tail.length > 1) return notFound();
+        var action = section.action(tail[0]);
         if (action == null) return notFound();
         if (get) return open(section, action);
         if (action.view()) return methodNotAllowed("GET");

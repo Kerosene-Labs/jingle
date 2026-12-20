@@ -37,19 +37,19 @@ def seed(database: Path) -> None:
     run_jingle("db-init", str(PROJECT), "--database", str(database))
     companies = {}
     for code, company in sample["companies"].items():
-        row = request(database, "POST", "/api/companies", {"code": code, **company})
+        row = request(database, "POST", "/api/sales/companies", {"code": code, **company})
         companies[code] = row["id"]
     for contact in sample["contacts"]:
         company_id = companies[contact.pop("company")]
-        request(database, "POST", "/api/contacts", {"companyId": company_id, **contact})
+        request(database, "POST", "/api/sales/contacts", {"companyId": company_id, **contact})
     deals = {}
     for key, deal in sample["deals"].items():
         company_id = companies[deal.pop("company")]
-        row = request(database, "POST", "/api/deals", {"companyId": company_id, **deal})
+        row = request(database, "POST", "/api/sales/deals", {"companyId": company_id, **deal})
         deals[key] = row["id"]
     for activity in sample["activities"]:
         deal_id = deals[activity.pop("deal")]
-        request(database, "POST", "/api/activities", {"dealId": deal_id, **activity})
+        request(database, "POST", "/api/ops/activities", {"dealId": deal_id, **activity})
     print(f"Loaded sample CRM data into {database}.")
 
 

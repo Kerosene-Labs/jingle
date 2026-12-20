@@ -51,8 +51,15 @@ public final class ResourceChecker {
         private boolean web;
         private Token end;
         private Persistence.Declaration persistence;
+        private String section;
 
         private Scope() {}
+
+        /** Optional nested directory prefix relative to {@code resources/} (e.g. {@code "sales"}). */
+        public Scope section(String section) {
+            this.section = (section == null || section.isBlank()) ? null : section;
+            return this;
+        }
 
         public void helper(String file, String source) {
             files.add(file);
@@ -66,6 +73,7 @@ public final class ResourceChecker {
 
         private void definition(String file, String source, boolean named) {
             var parser = new Parser(file, source, symbols, libraries);
+            parser.section(section);
             resource = parser.resource(pending);
             web = parser.web();
             persistence = parser.persistence();

@@ -16,9 +16,9 @@ class OpenApiTest {
         Map<String, Object> spec = OpenApi.spec(program, "Fieldwork CRM");
         assertEquals("3.1.0", spec.get("openapi"));
         var paths = (Map<String, Object>) spec.get("paths");
-        assertTrue(paths.containsKey("/api/leads/qualify"));
-        assertTrue(paths.containsKey("/api/forecasts/commission"));
-        assertTrue(paths.containsKey("/api/notes"));
+        assertTrue(paths.containsKey("/api/sales/leads/qualify"));
+        assertTrue(paths.containsKey("/api/sales/forecasts/commission"));
+        assertTrue(paths.containsKey("/api/ops/notes"));
         assertTrue(spec.containsKey("components"));
     }
 }

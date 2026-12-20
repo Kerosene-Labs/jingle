@@ -104,16 +104,16 @@ class CliIT {
         String database = directory.resolve("crm.sqlite").toString();
         invoke(0, "db-init", project, "--database", database);
 
-        var company = crmRequest(database, 201, "POST", "/api/companies", """
+        var company = crmRequest(database, 201, "POST", "/api/sales/companies", """
                 {"code":"northline","name":"Northline Parts","accountOwner":"Maya"}
                 """);
         String companyId = company.path("id").asText();
-        var contact = crmRequest(database, 201, "POST", "/api/contacts", """
+        var contact = crmRequest(database, 201, "POST", "/api/sales/contacts", """
                 {"companyId":"%s","name":"Nadia Ellis","email":"nadia@northline.example"}
                 """.formatted(companyId));
         assertFalse(contact.path("emailOptIn").asBoolean(true));
 
-        var deal = crmRequest(database, 201, "POST", "/api/deals", """
+        var deal = crmRequest(database, 201, "POST", "/api/sales/deals", """
                 {"companyId":"%s","name":"Warehouse rollout","amountCents":1250000}
                 """.formatted(companyId));
         String dealId = deal.path("id").asText();
@@ -122,17 +122,17 @@ class CliIT {
         String exampleFollowUp = """
                 {"dealId":"%s","kind":"task","summary":"Send the rollout plan","recordedOn":"2026-12-18","followUpOn":"2027-01-04"}
                 """.formatted(dealId);
-        var activity = crmRequest(database, 201, "POST", "/api/activities", exampleFollowUp);
+        var activity = crmRequest(database, 201, "POST", "/api/ops/activities", exampleFollowUp);
         assertFalse(activity.path("complete").asBoolean(true));
-        assertEquals(activity, crmRequest(database, 200, "GET", "/api/activities/" + activity.path("id").asText(), null));
+        assertEquals(activity, crmRequest(database, 200, "GET", "/api/ops/activities/" + activity.path("id").asText(), null));
 
-        var proposal = crmRequest(database, 200, "PUT", "/api/deals/" + dealId, """
+        var proposal = crmRequest(database, 200, "PUT", "/api/sales/deals/" + dealId, """
                 {"companyId":"%s","name":"Warehouse rollout","amountCents":1250000,"stage":"proposal"}
                 """.formatted(companyId));
         assertEquals("proposal", proposal.path("stage").asText());
-        assertEquals("storage_conflict", crmRequest(database, 409, "DELETE", "/api/companies/" + companyId, null)
+        assertEquals("storage_conflict", crmRequest(database, 409, "DELETE", "/api/sales/companies/" + companyId, null)
                 .path("code").asText());
-        assertEquals("storage_conflict", crmRequest(database, 409, "DELETE", "/api/deals/" + dealId, null)
+        assertEquals("storage_conflict", crmRequest(database, 409, "DELETE", "/api/sales/deals/" + dealId, null)
                 .path("code").asText());
     }
 

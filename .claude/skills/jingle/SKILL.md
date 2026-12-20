@@ -32,6 +32,7 @@ my-app/
 ```
 
 - **Naming:** Resource folder is plural `snake_case`, file is singular `snake_case.jgl`, declaration is `PascalCase`.
+- **Nested sections:** Placing resources inside a parent folder (e.g. `resources/sales/companies/company.jgl`, `resources/ops/notes/note.jgl`) automatically prefixes both API routes (`/api/sales/companies`) and `/web` routes (`/web/sales/companies`), and groups them under **Sales** / **Ops** headings on the `/web` home screen. SQL table names stay simple (`companies`, `notes`).
 - **Imports:** Put imports first, omit `.jgl`, use `./` for descendants of the current file's directory, or project-root-relative paths otherwise.
 - **`jingle.toml`** (optional):
   ```toml

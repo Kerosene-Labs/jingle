@@ -10,7 +10,11 @@ import java.util.List;
 
 /** What the console offers: the endpoints of web resources, with a section for each resource. */
 record Console(String name, List<Section> sections) {
-    record Section(String slug, String label, List<Action> actions) {
+    record Section(String slug, String label, String group, String groupLabel, List<Action> actions) {
+        Section(String slug, String label, List<Action> actions) {
+            this(slug, label, null, null, actions);
+        }
+
         String href() {
             return Program.WEB_PREFIX + "/" + slug;
         }
@@ -56,8 +60,7 @@ record Console(String name, List<Section> sections) {
         var groups = new LinkedHashMap<String, List<Inspection.Operation>>();
         for (var operation : inspection.routes()) {
             if (!operation.web()) continue;
-            // A resource's directory always supplies the first segment.
-            groups.computeIfAbsent(segments(operation).getFirst(), ignored -> new ArrayList<>()).add(operation);
+            groups.computeIfAbsent(resourceSlug(operation), ignored -> new ArrayList<>()).add(operation);
         }
         var sections = new ArrayList<Section>();
         groups.forEach((slug, operations) -> {
@@ -69,9 +72,24 @@ record Console(String name, List<Section> sections) {
                 for (int copy = 2; !used.add(unique.slug()); copy++) unique = action.renamed(copy);
                 actions.add(unique);
             }
-            sections.add(new Section(slug, Wording.label(slug), List.copyOf(actions)));
+            int slash = slug.lastIndexOf('/');
+            String group = slash < 0 ? null : slug.substring(0, slash);
+            String leaf = slash < 0 ? slug : slug.substring(slash + 1);
+            String groupLabel = group == null ? null : Wording.label(group.replace('/', ' '));
+            sections.add(new Section(slug, Wording.label(leaf), group, groupLabel, List.copyOf(actions)));
         });
         return new Console(name, List.copyOf(sections));
+    }
+
+    private static String resourceSlug(Inspection.Operation operation) {
+        var segs = segments(operation);
+        if (operation.resource() != null) {
+            String dir = com.kerosenelabs.jingle.ResourceNames.directory(
+                    com.kerosenelabs.jingle.ResourceNames.stem(operation.resource()));
+            int idx = segs.indexOf(dir);
+            if (idx >= 0) return String.join("/", segs.subList(0, idx + 1));
+        }
+        return segs.getFirst();
     }
 
     Section section(String slug) {
@@ -79,11 +97,15 @@ record Console(String name, List<Section> sections) {
     }
 
     private static Action action(String slug, Inspection.Operation operation, List<Inspection.Operation> siblings) {
-        var segments = segments(operation);
+        var segs = segments(operation);
+        // Strip leading section prefix so the noun/label uses the resource directory itself.
+        int slash = slug.lastIndexOf('/');
+        var segments = slash >= 0 && segs.size() > 1 ? segs.subList(slug.split("/").length - 1, segs.size()) : segs;
+        String leaf = slash < 0 ? slug : slug.substring(slash + 1);
         // The last literal names what the endpoint works on: comments in /items/{id}/comments/{comment}.
         int last = segments.size() - 1;
         while (last >= 0 && parameter(segments.get(last))) last--;
-        String subject = last < 0 ? slug : segments.get(last);
+        String subject = last < 0 ? leaf : segments.get(last);
         String noun = last <= 0 && operation.resource() != null
                 ? Wording.words(operation.resource()) : Wording.singular(subject);
         String plain = Wording.words(subject);

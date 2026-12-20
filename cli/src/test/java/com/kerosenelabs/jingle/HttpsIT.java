@@ -71,7 +71,7 @@ class HttpsIT {
             int port = URI.create(startup.substring("Listening on ".length())).getPort();
             String origin = "https://127.0.0.1:" + port;
             try (var client = clientTrusting(certificate)) {
-                for (String path : List.of("/", "/web", "/web/_assets/styles.css", "/api/companies")) {
+                for (String path : List.of("/", "/web", "/web/_assets/styles.css", "/api/sales/companies")) {
                     var denied = client.send(HttpRequest.newBuilder(URI.create(origin + path)).GET().build(),
                             HttpResponse.BodyHandlers.ofString());
                     assertEquals(401, denied.statusCode(), path);
@@ -80,7 +80,7 @@ class HttpsIT {
                     assertEquals("authentication_required", CliIT.JSON.readTree(denied.body()).path("code").asText());
                 }
 
-                var api = URI.create(origin + "/api/companies");
+                var api = URI.create(origin + "/api/sales/companies");
                 String body = """
                         {"code":"test","name":"Test Company","accountOwner":"Maya"}
                         """;
