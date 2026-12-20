@@ -1,0 +1,16 @@
+{% extends "layout.peb" %}
+{% block content %}
+<div class="jingle-collection-header">
+<h1 class="text-4xl font-bold">{{ sectionLabel }}</h1>
+{% if createHref is not null %}
+<button type="button" hx-get="{{ createHref }}" hx-target="#drawer" hx-swap="innerHTML" class="jingle-create-btn">{{ createLabel }}</button>
+{% endif %}
+</div>
+{% if extraLinks is not empty %}
+<div class="jingle-sub-links">
+{% for link in extraLinks %}<a href="{{ link.href }}">{{ link.label }}</a>{% endfor %}
+</div>
+{% endif %}
+{{ tableHtml | raw }}
+<div id="drawer"></div>
+{% endblock %}

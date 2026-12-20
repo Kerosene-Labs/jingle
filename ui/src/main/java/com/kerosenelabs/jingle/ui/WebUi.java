@@ -50,7 +50,7 @@ public final class WebUi {
     public WebUi(Program program, String name) {
         this.program = Objects.requireNonNull(program, "program");
         this.console = Console.of(Inspection.of(program), name);
-        this.renderer = new HtmlRenderer(console);
+        this.renderer = new HtmlRenderer(console, program);
     }
 
     /** Returns true for {@code /}, {@code /web}, and {@code /web/...} (ignoring query strings). */
@@ -77,11 +77,39 @@ public final class WebUi {
         if (rest.equals("/_assets/styles.css")) {
             return get ? new WebResponse(200, WebResponse.Content.CSS, ASSET_HEADERS, STYLES_CSS) : methodNotAllowed("GET");
         }
+        if (rest.equals("/_empty")) {
+            return get ? html(200, renderer.drawerEmpty(null)) : methodNotAllowed("GET");
+        }
 
         String[] parts = rest.substring(1).split("/", -1);
-        var section = parts.length > 2 ? null : console.section(parts[0]);
+        var section = parts.length > 4 ? null : console.section(parts[0]);
         if (section == null) return notFound();
-        if (parts.length == 1) return get ? open(section, section.first()) : methodNotAllowed("GET");
+        if (parts.length == 1) {
+            if (!get) return methodNotAllowed("GET");
+            return isCollection(section) ? openCollection(section) : open(section, section.first());
+        }
+        if (parts[1].equals("_create") && parts.length == 2) {
+            var createAction = findAction(section, "POST", false);
+            if (createAction == null) return notFound();
+            if (get) return html(200, renderer.drawer(createAction.label(),
+                    renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
+                            Map.of(), Map.of(), null), null, createAction.noun(), null));
+            return method.equals("POST") ? submitCreateDrawer(section, createAction, body, contentType) : methodNotAllowed("GET, POST");
+        }
+        if (parts[1].equals("_record") && (parts.length == 3 || (parts.length == 4 && parts[3].equals("delete")))) {
+            String recordId = parts[2];
+            if (recordId.isBlank()) return notFound();
+            if (parts.length == 4) {
+                var deleteAction = findAction(section, "DELETE", true);
+                if (deleteAction == null) return notFound();
+                return method.equals("POST") ? submitDeleteDrawer(section, deleteAction, recordId) : methodNotAllowed("POST");
+            }
+            if (get) return openRecordDrawer(section, recordId);
+            var replaceAction = findAction(section, "PUT", true);
+            if (replaceAction == null) return methodNotAllowed("GET");
+            return method.equals("POST") ? submitReplaceDrawer(section, replaceAction, recordId, body, contentType) : methodNotAllowed("GET, POST");
+        }
+        if (parts.length > 2) return notFound();
         var action = section.action(parts[1]);
         if (action == null) return notFound();
         if (get) return open(section, action);
@@ -164,6 +192,175 @@ public final class WebUi {
 
     private static WebResponse html(int status, String body) {
         return new WebResponse(status, WebResponse.Content.HTML, HTML_HEADERS, body);
+    }
+
+    /** Render the built-in sign-in page using the same CSP-safe layout and styling. */
+    public WebResponse loginPage(int status, String error) {
+        return html(status, renderer.login(error));
+    }
+
+    private boolean isCollection(Console.Section section) {
+        if (findAction(section, "GET", false) == null) return false;
+        String resource = section.actions().getFirst().operation().resource();
+        if (resource == null) return false;
+        return program.models().stream().anyMatch(m -> m.name().equals(resource));
+    }
+
+    private static Console.Action findAction(Console.Section section, String method, boolean withId) {
+        String resource = section.actions().isEmpty() ? null : section.actions().getFirst().operation().resource();
+        for (var action : section.actions()) {
+            var op = action.operation();
+            if (!op.method().equals(method)) continue;
+            if (resource != null && !resource.equals(op.resource())) continue;
+            String expected = withId ? Program.API_PREFIX + "/" + section.slug() + "/{id}"
+                    : Program.API_PREFIX + "/" + section.slug();
+            if (op.path().equals(expected)) return action;
+        }
+        return null;
+    }
+
+    private WebResponse openCollection(Console.Section section) {
+        var listAction = findAction(section, "GET", false);
+        var createAction = findAction(section, "POST", false);
+        var extraLinks = new java.util.ArrayList<Map<String, Object>>();
+        var crudPaths = java.util.Set.of(
+                Program.API_PREFIX + "/" + section.slug(),
+                Program.API_PREFIX + "/" + section.slug() + "/{id}");
+        for (var action : section.actions()) {
+            if (!crudPaths.contains(action.operation().path())) {
+                extraLinks.add(Map.of("href", action.href(section), "label", action.label()));
+            }
+        }
+        var outcome = program.evaluate(new Program.Input(Program.Method.GET, listAction.operation().path() + "?limit=100", null, "application/json"));
+        String tableHtml = renderer.collectionTable(section, outcome, false);
+        return html(pageStatus(outcome), renderer.collection(section, tableHtml, createAction, extraLinks));
+    }
+
+    private String refreshedTable(Console.Section section) {
+        var listAction = findAction(section, "GET", false);
+        if (listAction == null) return null;
+        var outcome = program.evaluate(new Program.Input(Program.Method.GET, listAction.operation().path() + "?limit=100", null, "application/json"));
+        return renderer.collectionTable(section, outcome, true);
+    }
+
+    private WebResponse openRecordDrawer(Console.Section section, String recordId) {
+        var findAction = findAction(section, "GET", true);
+        var replaceAction = findAction(section, "PUT", true);
+        var deleteAction = findAction(section, "DELETE", true);
+        if (findAction == null) return notFound();
+        var outcome = program.evaluate(new Program.Input(
+                Program.Method.GET, Program.API_PREFIX + "/" + section.slug() + "/" + recordId, null, "application/json"));
+        if (outcome.response().status() >= 400) {
+            return html(pageStatus(outcome), renderer.drawer("Record not found",
+                    HtmlRenderer.problem("We couldn't find that record", "It may have been deleted.", ""), null, null, null));
+        }
+        var record = outcome.response().body();
+        String title = (findAction.noun() == null ? "Record" : Wording.sentence(findAction.noun()))
+                + " · " + (recordId.length() > 8 ? recordId.substring(0, 8) : recordId);
+        String bodyHtml;
+        if (replaceAction != null) {
+            var values = new LinkedHashMap<String, String>();
+            record.forEach((k, v) -> {
+                if (v != null && !"id".equals(k)) values.put(k, String.valueOf(v));
+            });
+            bodyHtml = renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId,
+                    "Save changes", values, Map.of(), null);
+        } else {
+            bodyHtml = renderer.details(record);
+        }
+        String deleteHref = deleteAction == null ? null : section.href() + "/_record/" + recordId + "/delete";
+        return html(200, renderer.drawer(title, bodyHtml, deleteHref, findAction.noun(), null));
+    }
+
+    private WebResponse submitCreateDrawer(Console.Section section, Console.Action createAction, String body, String contentType) {
+        var values = new LinkedHashMap<String, String>();
+        try {
+            var form = FormDecoder.decode(body, contentType);
+            for (var input : createAction.operation().inputs()) {
+                var sent = form.get(RequestBuilder.PREFIX + input.name());
+                if (sent != null) values.put(input.name(), sent.getFirst());
+            }
+        } catch (FormDecoder.FormException e) {
+            return html(e.status(), renderer.drawer(createAction.label(),
+                    renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
+                            Map.of(), Map.of(), HtmlRenderer.problem("We couldn't read that form", "Try again.", "")),
+                    null, createAction.noun(), null));
+        }
+        var built = RequestBuilder.build(createAction.operation(), values);
+        if (!built.errors().isEmpty()) {
+            return html(400, renderer.drawer(createAction.label(),
+                    renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
+                            values, built.errors(), null), null, createAction.noun(), null));
+        }
+        var outcome = program.evaluate(built.input());
+        var failure = outcome.failure();
+        var refused = failure == null || failure.field() == null ? null : createAction.operation().inputs().stream()
+                .filter(input -> input.name().equals(failure.field())).findFirst().orElse(null);
+        if (refused != null) {
+            var errors = Map.of(refused.name(), failure.code().equals("missing_input")
+                    ? RequestBuilder.required(refused) : RequestBuilder.invalid(refused));
+            return html(400, renderer.drawer(createAction.label(),
+                    renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
+                            values, errors, null), null, createAction.noun(), null));
+        }
+        if (outcome.response().status() >= 400) {
+            return html(pageStatus(outcome), renderer.drawer(createAction.label(),
+                    renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
+                            values, Map.of(), HtmlRenderer.outcome(outcome, createAction)), null, createAction.noun(), null));
+        }
+        return html(200, renderer.drawerEmpty(refreshedTable(section)));
+    }
+
+    private WebResponse submitReplaceDrawer(Console.Section section, Console.Action replaceAction, String recordId,
+                                            String body, String contentType) {
+        var values = new LinkedHashMap<String, String>();
+        values.put("id", recordId);
+        try {
+            var form = FormDecoder.decode(body, contentType);
+            for (var input : replaceAction.operation().inputs()) {
+                if (input.name().equals("id")) continue;
+                var sent = form.get(RequestBuilder.PREFIX + input.name());
+                if (sent != null) values.put(input.name(), sent.getFirst());
+            }
+        } catch (FormDecoder.FormException e) {
+            return html(e.status(), renderer.drawer("Edit",
+                    renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId, "Save changes",
+                            values, Map.of(), HtmlRenderer.problem("We couldn't read that form", "Try again.", "")),
+                    null, replaceAction.noun(), null));
+        }
+        var built = RequestBuilder.build(replaceAction.operation(), values);
+        if (!built.errors().isEmpty()) {
+            return html(400, renderer.drawer("Edit",
+                    renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId, "Save changes",
+                            values, built.errors(), null), null, replaceAction.noun(), null));
+        }
+        var outcome = program.evaluate(built.input());
+        var failure = outcome.failure();
+        var refused = failure == null || failure.field() == null ? null : replaceAction.operation().inputs().stream()
+                .filter(input -> input.name().equals(failure.field())).findFirst().orElse(null);
+        if (refused != null) {
+            var errors = Map.of(refused.name(), failure.code().equals("missing_input")
+                    ? RequestBuilder.required(refused) : RequestBuilder.invalid(refused));
+            return html(400, renderer.drawer("Edit",
+                    renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId, "Save changes",
+                            values, errors, null), null, replaceAction.noun(), null));
+        }
+        if (outcome.response().status() >= 400) {
+            return html(pageStatus(outcome), renderer.drawer("Edit",
+                    renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId, "Save changes",
+                            values, Map.of(), HtmlRenderer.outcome(outcome, replaceAction)), null, replaceAction.noun(), null));
+        }
+        return html(200, renderer.drawerEmpty(refreshedTable(section)));
+    }
+
+    private WebResponse submitDeleteDrawer(Console.Section section, Console.Action deleteAction, String recordId) {
+        var outcome = program.evaluate(new Program.Input(
+                Program.Method.DELETE, Program.API_PREFIX + "/" + section.slug() + "/" + recordId, null, "application/json"));
+        if (outcome.response().status() >= 400) {
+            return html(pageStatus(outcome), renderer.drawer("Could not delete",
+                    HtmlRenderer.outcome(outcome, deleteAction), null, deleteAction.noun(), null));
+        }
+        return html(200, renderer.drawerEmpty(refreshedTable(section)));
     }
 
     private WebResponse methodNotAllowed(String allow) {

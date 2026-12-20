@@ -248,7 +248,7 @@ Place `has` declarations at the top of the resource. Every record has a generate
 
 ### Expose operations
 
-Opt in to each HTTP operation with `allow public to OPERATION` (no routes are exposed by default):
+Opt in to each HTTP operation with `allow <ACCESS> to OPERATION` (no routes are exposed by default), where `<ACCESS>` is `public`, `authenticated`, or `role "NAME"`:
 
 | Operation | Route (relative to `/api/<plural>`) | Success |
 | --- | --- | --- |
@@ -338,6 +338,9 @@ Invoke with `./jingle`, `jingle` on `PATH`, or `java -jar cli/target/jingle.jar`
 | `jingle check PATH [--json]` | Validate a project or single `.jgl` file |
 | `jingle fmt PATH [--check]` | Format `.jgl` files canonically (4-space indent, LF, spacing); `--check` exits `1` without rewriting |
 | `jingle db-init PROJECT [--database TARGET]` | Create initial database schema (SQLite by default, or JDBC URL) |
+| `jingle user-add PROJECT EMAIL --password PASS [--role ROLE] [--database TARGET]` | Add a user account (or set `JINGLE_USER_PASSWORD`; default role `user`) |
+| `jingle user-list PROJECT [--database TARGET]` | List user accounts (emails, roles, IDs) |
+| `jingle user-remove PROJECT EMAIL [--database TARGET]` | Remove a user account and revoke its sessions |
 | `jingle eval PROJECT TARGET [--method M] [--body JSON] [--database TARGET]` | Evaluate one `/api` request and print `{status, body}` JSON |
 | `jingle run PROJECT [--port N] [--log-format F] [--database TARGET] [--host ADDR] [--tls-keystore FILE] [--watch]` | Serve HTTPS + `/web` console (default `127.0.0.1:8443`; `--port 0` picks free port; `--watch` live-reloads `.jgl` edits) |
 | `jingle lsp` | Start LSP stdio server |
@@ -348,6 +351,12 @@ Invoke with `./jingle`, `jingle` on `PATH`, or `java -jar cli/target/jingle.jar`
 - **Exit codes:** `0` success (including `eval` returning HTTP 4xx/5xx), `1` source error (or `lsp` EOF before shutdown), `2` usage/file/encoding/startup error.
 
 ## Shared HTTPS
+
+When running with a project database, Jingle also provides built-in user & session auth:
+
+- **API:** `POST /api/auth/login` (`{email, password}` → `{token, user}` + `jingle_session` cookie), `POST /api/auth/logout`, `GET /api/auth/me` (accepts `Authorization: Bearer <token>` or session cookie).
+- **Web:** `GET/POST /web/login` (Pebble sign-in page) and `POST /web/logout`.
+- **Access rules:** Use `allow public`, `allow authenticated`, or `allow role "admin"` on both custom endpoints and persistent resources (`401` when unauthenticated, `403` on role mismatch).
 
 - `--host ADDRESS` binds a specific interface (default: IPv4 loopback). Non-loopback addresses **require** both `--tls-keystore FILE` (PKCS#12 unlocked by `JINGLE_TLS_PASSWORD`) and `JINGLE_SHARED_PASSWORD`.
 - Setting `JINGLE_SHARED_PASSWORD` enables HTTP Basic auth (username `jingle`) on the entire instance (including loopback). Responses set `Cache-Control: no-store`.

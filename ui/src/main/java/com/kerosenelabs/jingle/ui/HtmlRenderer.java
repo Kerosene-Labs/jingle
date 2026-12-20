@@ -2,6 +2,7 @@ package com.kerosenelabs.jingle.ui;
 
 import com.kerosenelabs.jingle.Program;
 import com.kerosenelabs.jingle.ScalarType;
+import com.kerosenelabs.jingle.Storage;
 import io.pebbletemplates.pebble.PebbleEngine;
 import io.pebbletemplates.pebble.loader.ClasspathLoader;
 
@@ -28,9 +29,21 @@ final class HtmlRenderer {
     private static final PebbleEngine PEBBLE = buildEngine();
 
     private final Console console;
+    private final Program program;
+    private final Map<String, Storage.Model> models;
 
     HtmlRenderer(Console console) {
+        this(console, null);
+    }
+
+    HtmlRenderer(Console console, Program program) {
         this.console = console;
+        this.program = program;
+        var map = new LinkedHashMap<String, Storage.Model>();
+        if (program != null) {
+            for (var model : program.models()) map.put(model.name(), model);
+        }
+        this.models = map;
     }
 
     private static PebbleEngine buildEngine() {
@@ -109,6 +122,10 @@ final class HtmlRenderer {
             field.put("error", error);
             field.put("describedBy", described);
             field.put("isBoolean", type.equals(RequestBuilder.BOOLEAN));
+            var selectOptions = referenceOptions(action, input.name(), values.getOrDefault(input.name(), ""));
+            field.put("isSelect", selectOptions != null);
+            field.put("options", selectOptions);
+            field.put("selectPrompt", selectOptions == null ? null : "Choose " + Wording.label(input.name().replaceFirst("Id$", "")));
             field.put("multiline", RequestBuilder.lineType(type) != null || structured(type));
             field.put("inputType", inputType);
             field.put("inputMode", inputMode);
@@ -132,6 +149,133 @@ final class HtmlRenderer {
         model.put("heading", heading);
         model.put("detail", detail);
         return render("message.peb", model);
+    }
+
+    String login(String error) {
+        var model = baseModel("Sign in | " + console.name(), null);
+        model.put("error", error);
+        return render("login.peb", model);
+    }
+
+    String collection(Console.Section section, String tableHtml, Console.Action createAction, List<Map<String, Object>> extraLinks) {
+        var model = baseModel(section.label() + " | " + console.name(), section);
+        model.put("sectionLabel", section.label());
+        model.put("tableHtml", tableHtml);
+        model.put("createHref", createAction == null ? null : section.href() + "/_create");
+        model.put("createLabel", createAction == null ? null : createAction.label());
+        model.put("extraLinks", extraLinks);
+        return render("collection.peb", model);
+    }
+
+    String collectionTable(Console.Section section, Program.Outcome listOutcome, boolean oob) {
+        var model = new HashMap<String, Object>();
+        model.put("oob", oob);
+        Object rawItems = listOutcome.response().status() == 200 ? listOutcome.response().body().get("items") : null;
+        if (!(rawItems instanceof Collection<?> items) || items.isEmpty()) {
+            model.put("columns", List.of());
+            model.put("rows", List.of());
+            return render("collection_table.peb", model);
+        }
+        var columns = new LinkedHashSet<Object>();
+        for (Object item : items) {
+            if (item instanceof Map<?, ?> map) columns.addAll(map.keySet());
+        }
+        // Put ID first so the clickable drilldown pill is always easy to find.
+        var orderedCols = new ArrayList<Object>();
+        if (columns.contains("id")) orderedCols.add("id");
+        for (Object col : columns) if (!"id".equals(col)) orderedCols.add(col);
+        var headers = orderedCols.stream().map(c -> Wording.label(String.valueOf(c))).toList();
+        var matrix = new ArrayList<List<Map<String, Object>>>(items.size());
+        for (Object item : items) {
+            if (!(item instanceof Map<?, ?> map)) continue;
+            var cells = new ArrayList<Map<String, Object>>(orderedCols.size());
+            for (Object col : orderedCols) {
+                Object val = map.get(col);
+                if ("id".equals(col) && val != null) {
+                    String idStr = String.valueOf(val);
+                    String shortId = idStr.length() > 8 ? idStr.substring(0, 8) : idStr;
+                    cells.add(Map.of("isId", true, "href", section.href() + "/_record/" + idStr, "shortText", shortId));
+                } else {
+                    cells.add(Map.of("isId", false, "node", valueNode(val)));
+                }
+            }
+            matrix.add(cells);
+        }
+        model.put("columns", headers);
+        model.put("rows", matrix);
+        return render("collection_table.peb", model);
+    }
+
+    String drawer(String title, String body, String deleteHref, String noun, String oobTable) {
+        var model = new HashMap<String, Object>();
+        model.put("webPrefix", Program.WEB_PREFIX);
+        model.put("title", title);
+        model.put("body", body);
+        model.put("deleteHref", deleteHref);
+        model.put("noun", noun == null ? "item" : noun);
+        model.put("oobTable", oobTable);
+        return render("drawer.peb", model);
+    }
+
+    String drawerEmpty(String oobTable) {
+        var model = new HashMap<String, Object>();
+        model.put("oobTable", oobTable);
+        return render("drawer_empty.peb", model);
+    }
+
+    String drawerForm(Console.Action action, String postHref, String submitLabel,
+                      Map<String, String> values, Map<String, String> errors, String errorBanner) {
+        var fields = new ArrayList<Map<String, Object>>();
+        for (var input : action.operation().inputs()) {
+            if (input.source().equals("PATH")) continue;
+            String type = input.type();
+            var scalar = ScalarType.parse(type);
+            String inputType = scalar.map(s -> switch (s) {
+                case EMAIL -> "email";
+                case URL -> "url";
+                case TEXT, INTEGER, BOOLEAN, TIMESTAMP, DECIMAL -> "text";
+            }).orElse("text");
+            String inputMode = scalar.map(s -> switch (s) {
+                case INTEGER -> "numeric";
+                case DECIMAL -> "decimal";
+                case TEXT, BOOLEAN, EMAIL, URL, TIMESTAMP -> null;
+            }).orElse(null);
+            String placeholder = scalar.map(s -> switch (s) {
+                case EMAIL -> "name@example.com";
+                case URL -> "https://example.com";
+                case TIMESTAMP -> "2026-12-20T12:00:00Z";
+                case DECIMAL -> "0.00";
+                case TEXT, INTEGER, BOOLEAN -> null;
+            }).orElse(null);
+            var field = new HashMap<String, Object>();
+            field.put("id", "drawer-" + input.name());
+            field.put("name", RequestBuilder.PREFIX + input.name());
+            field.put("label", Wording.label(input.name()));
+            field.put("value", values.getOrDefault(input.name(), ""));
+            field.put("error", errors.get(input.name()));
+            field.put("isBoolean", type.equals(RequestBuilder.BOOLEAN));
+            var selectOptions = referenceOptions(action, input.name(), values.getOrDefault(input.name(), ""));
+            field.put("isSelect", selectOptions != null);
+            field.put("options", selectOptions);
+            field.put("selectPrompt", selectOptions == null ? null : "Choose " + Wording.label(input.name().replaceFirst("Id$", "")));
+            field.put("multiline", RequestBuilder.lineType(type) != null || structured(type));
+            field.put("inputType", inputType);
+            field.put("inputMode", inputMode);
+            field.put("placeholder", placeholder);
+            fields.add(field);
+        }
+        var model = new HashMap<String, Object>();
+        model.put("postHref", postHref);
+        model.put("submitLabel", submitLabel);
+        model.put("fields", fields);
+        model.put("errorBanner", errorBanner);
+        return render("drawer_form.peb", model);
+    }
+
+    String details(Map<String, Object> record) {
+        var model = new HashMap<String, Object>();
+        model.put("node", detailsNode(record));
+        return render("value.peb", model);
     }
 
     /** A problem with no form to return to, as the replacement for the panel of an open page. */
@@ -263,5 +407,50 @@ final class HtmlRenderer {
 
     private static boolean structured(String type) {
         return RequestBuilder.lineType(type) == null && ScalarType.parse(type).isEmpty();
+    }
+
+    private List<Map<String, Object>> referenceOptions(Console.Action action, String inputName, String currentValue) {
+        if (program == null || action.operation().resource() == null) return null;
+        var model = models.get(action.operation().resource());
+        if (model == null) return null;
+        var column = model.columns().stream()
+                .filter(c -> c.name().equals(inputName) && c.references() != null)
+                .findFirst().orElse(null);
+        if (column == null) return null;
+        var target = models.get(column.references());
+        if (target == null) return null;
+        try {
+            var outcome = program.evaluate(new Program.Input(
+                    Program.Method.GET, Program.API_PREFIX + "/" + target.table() + "?limit=100", null, "application/json"));
+            if (outcome.response().status() != 200) return null;
+            Object rawItems = outcome.response().body().get("items");
+            if (!(rawItems instanceof List<?> items)) return null;
+            var options = new ArrayList<Map<String, Object>>(items.size());
+            for (Object item : items) {
+                if (!(item instanceof Map<?, ?> row)) continue;
+                Object id = row.get("id");
+                if (id == null) continue;
+                String value = String.valueOf(id);
+                options.add(Map.of(
+                        "value", value,
+                        "label", displayLabel(row, value),
+                        "selected", value.equals(currentValue)));
+            }
+            return options;
+        } catch (Exception unavailable) {
+            return null;
+        }
+    }
+
+    private static String displayLabel(Map<?, ?> row, String fallbackId) {
+        for (String preferred : List.of("name", "title", "fullName", "email", "label", "summary")) {
+            Object v = row.get(preferred);
+            if (v instanceof String s && !s.isBlank()) return s;
+        }
+        for (var entry : row.entrySet()) {
+            if ("id".equals(entry.getKey())) continue;
+            if (entry.getValue() instanceof String s && !s.isBlank()) return s;
+        }
+        return fallbackId;
     }
 }

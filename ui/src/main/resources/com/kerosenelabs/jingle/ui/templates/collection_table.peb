@@ -1,0 +1,24 @@
+<div id="collection-table"{% if oob %} hx-swap-oob="outerHTML"{% endif %} class="jingle-glass-table">
+{% if rows is empty %}
+<p class="jingle-glass-table-empty">Nothing here yet.</p>
+{% else %}
+<div class="jingle-glass-table-scroll">
+<table class="w-full text-left">
+<thead>
+<tr>
+{% for col in columns %}<th scope="col">{{ col }}</th>{% endfor %}
+</tr>
+</thead>
+<tbody>
+{% for row in rows %}
+<tr>
+{% for cell in row %}
+<td>{% if cell.isId %}<a href="{{ cell.href }}" hx-get="{{ cell.href }}" hx-target="#drawer" hx-swap="innerHTML" class="jingle-id-link">{{ cell.shortText }}</a>{% else %}{% include "value.peb" with {"node": cell.node} %}{% endif %}</td>
+{% endfor %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endif %}
+</div>

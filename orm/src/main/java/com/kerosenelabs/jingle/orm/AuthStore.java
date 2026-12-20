@@ -1,0 +1,270 @@
+package com.kerosenelabs.jingle.orm;
+
+import org.jooq.DSLContext;
+import org.jooq.Field;
+import org.jooq.Table;
+import org.jooq.impl.SQLDataType;
+
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.jooq.impl.DSL.*;
+
+/**
+ * Built-in user and session store backed by the project's {@link JdbcStorage} database.
+ * Uses PBKDF2-HMAC-SHA256 with random per-user salts for passwords and SHA-256 hashes for
+ * opaque session tokens—no external dependencies required.
+ */
+public final class AuthStore {
+    private static final int ITERATIONS = 120_000;
+    private static final int KEY_BITS = 256;
+    private static final int SALT_BYTES = 16;
+    private static final int TOKEN_BYTES = 32;
+    private static final String HASH_PREFIX = "pbkdf2";
+
+    private static final Table<?> USERS = table(name("_jingle_users"));
+    private static final Field<String> USER_ID = field(name("id"), String.class);
+    private static final Field<String> USER_EMAIL = field(name("email"), String.class);
+    private static final Field<String> USER_PASSWORD_HASH = field(name("password_hash"), String.class);
+    private static final Field<String> USER_ROLE = field(name("role"), String.class);
+    private static final Field<String> USER_CREATED_AT = field(name("created_at"), String.class);
+
+    private static final Table<?> SESSIONS = table(name("_jingle_sessions"));
+    private static final Field<String> SESSION_TOKEN_HASH = field(name("token_hash"), String.class);
+    private static final Field<String> SESSION_USER_ID = field(name("user_id"), String.class);
+    private static final Field<String> SESSION_EXPIRES_AT = field(name("expires_at"), String.class);
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private final JdbcStorage storage;
+
+    /** Public user projection—never contains a password hash. */
+    public record User(String id, String email, String role) {}
+
+    AuthStore(JdbcStorage storage) {
+        this.storage = storage;
+    }
+
+    /** Create {@code _jingle_users} and {@code _jingle_sessions} if they do not already exist. */
+    public void initialize() throws IOException {
+        try (var db = storage.openConnection(true)) {
+            var sql = storage.dsl(db);
+            sql.createTableIfNotExists(USERS)
+                    .column(USER_ID.getName(), SQLDataType.VARCHAR.nullable(false))
+                    .column(USER_EMAIL.getName(), SQLDataType.VARCHAR.nullable(false))
+                    .column(USER_PASSWORD_HASH.getName(), SQLDataType.VARCHAR.nullable(false))
+                    .column(USER_ROLE.getName(), SQLDataType.VARCHAR.nullable(false))
+                    .column(USER_CREATED_AT.getName(), SQLDataType.VARCHAR.nullable(false))
+                    .primaryKey(USER_ID)
+                    .unique(USER_EMAIL)
+                    .execute();
+            sql.createTableIfNotExists(SESSIONS)
+                    .column(SESSION_TOKEN_HASH.getName(), SQLDataType.VARCHAR.nullable(false))
+                    .column(SESSION_USER_ID.getName(), SQLDataType.VARCHAR.nullable(false))
+                    .column(SESSION_EXPIRES_AT.getName(), SQLDataType.VARCHAR.nullable(false))
+                    .primaryKey(SESSION_TOKEN_HASH)
+                    .constraint(foreignKey(SESSION_USER_ID).references(USERS, USER_ID).onDeleteCascade())
+                    .execute();
+        } catch (SQLException failure) {
+            throw new IOException("Could not initialize auth tables.", failure);
+        }
+    }
+
+    public boolean hasUsers() throws IOException {
+        try (var db = storage.openConnection(false)) {
+            var sql = storage.dsl(db);
+            return sql.fetchCount(USERS) > 0;
+        } catch (Exception missingOrClosed) {
+            return false;
+        }
+    }
+
+    public User addUser(String email, String password, String role) throws IOException {
+        String normalizedEmail = normalizeEmail(email);
+        if (password == null || password.isEmpty()) {
+            throw new IllegalArgumentException("Password must not be empty.");
+        }
+        String normalizedRole = (role == null || role.isBlank()) ? "user" : role.strip().toLowerCase(Locale.ROOT);
+        String id = UUID.randomUUID().toString();
+        String hash = hashPassword(password);
+        String createdAt = Instant.now().toString();
+        try (var db = storage.openConnection(true)) {
+            var sql = storage.dsl(db);
+            sql.insertInto(USERS)
+                    .set(USER_ID, id)
+                    .set(USER_EMAIL, normalizedEmail)
+                    .set(USER_PASSWORD_HASH, hash)
+                    .set(USER_ROLE, normalizedRole)
+                    .set(USER_CREATED_AT, createdAt)
+                    .execute();
+            return new User(id, normalizedEmail, normalizedRole);
+        } catch (Exception failure) {
+            throw new IOException("Could not add user " + normalizedEmail + " (already exists or database unavailable).", failure);
+        }
+    }
+
+    public List<User> listUsers() throws IOException {
+        try (var db = storage.openConnection(false)) {
+            var sql = storage.dsl(db);
+            return sql.select(USER_ID, USER_EMAIL, USER_ROLE)
+                    .from(USERS)
+                    .orderBy(USER_EMAIL)
+                    .fetch(row -> new User(row.get(USER_ID), row.get(USER_EMAIL), row.get(USER_ROLE)));
+        } catch (SQLException failure) {
+            throw new IOException("Could not list users.", failure);
+        }
+    }
+
+    public boolean removeUser(String email) throws IOException {
+        String normalizedEmail = normalizeEmail(email);
+        try (var db = storage.openConnection(false)) {
+            var sql = storage.dsl(db);
+            return sql.transactionResult(tx -> {
+                var inner = storage.dsl(db);
+                String id = inner.select(USER_ID).from(USERS).where(USER_EMAIL.eq(normalizedEmail)).fetchOne(USER_ID);
+                if (id == null) return false;
+                inner.deleteFrom(SESSIONS).where(SESSION_USER_ID.eq(id)).execute();
+                return inner.deleteFrom(USERS).where(USER_ID.eq(id)).execute() > 0;
+            });
+        } catch (SQLException failure) {
+            throw new IOException("Could not remove user " + normalizedEmail + ".", failure);
+        }
+    }
+
+    public Optional<User> authenticate(String email, String password) throws IOException {
+        if (email == null || password == null) return Optional.empty();
+        String normalizedEmail = normalizeEmail(email);
+        try (var db = storage.openConnection(false)) {
+            var sql = storage.dsl(db);
+            var row = sql.select(USER_ID, USER_EMAIL, USER_PASSWORD_HASH, USER_ROLE)
+                    .from(USERS)
+                    .where(USER_EMAIL.eq(normalizedEmail))
+                    .fetchOptional();
+            if (row.isEmpty()) return Optional.empty();
+            var record = row.get();
+            if (!verifyPassword(password, record.get(USER_PASSWORD_HASH))) return Optional.empty();
+            return Optional.of(new User(record.get(USER_ID), record.get(USER_EMAIL), record.get(USER_ROLE)));
+        } catch (SQLException failure) {
+            throw new IOException("Could not authenticate user.", failure);
+        }
+    }
+
+    public String createSession(User user, Duration ttl) throws IOException {
+        byte[] bytes = new byte[TOKEN_BYTES];
+        RANDOM.nextBytes(bytes);
+        String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String tokenHash = sha256(rawToken);
+        String expiresAt = Instant.now().plus(ttl).toString();
+        try (var db = storage.openConnection(false)) {
+            var sql = storage.dsl(db);
+            sql.insertInto(SESSIONS)
+                    .set(SESSION_TOKEN_HASH, tokenHash)
+                    .set(SESSION_USER_ID, user.id())
+                    .set(SESSION_EXPIRES_AT, expiresAt)
+                    .execute();
+            return rawToken;
+        } catch (SQLException failure) {
+            throw new IOException("Could not create session.", failure);
+        }
+    }
+
+    public Optional<User> findSession(String rawToken) throws IOException {
+        if (rawToken == null || rawToken.isBlank()) return Optional.empty();
+        String tokenHash = sha256(rawToken);
+        try (var db = storage.openConnection(false)) {
+            var sql = storage.dsl(db);
+            var row = sql.select(USER_ID, USER_EMAIL, USER_ROLE, SESSION_EXPIRES_AT)
+                    .from(SESSIONS)
+                    .join(USERS).on(SESSION_USER_ID.eq(USER_ID))
+                    .where(SESSION_TOKEN_HASH.eq(tokenHash))
+                    .fetchOptional();
+            if (row.isEmpty()) return Optional.empty();
+            var record = row.get();
+            if (Instant.parse(record.get(SESSION_EXPIRES_AT)).isBefore(Instant.now())) {
+                deleteSessionRow(sql, tokenHash);
+                return Optional.empty();
+            }
+            return Optional.of(new User(record.get(USER_ID), record.get(USER_EMAIL), record.get(USER_ROLE)));
+        } catch (SQLException failure) {
+            throw new IOException("Could not verify session.", failure);
+        }
+    }
+
+    public void deleteSession(String rawToken) throws IOException {
+        if (rawToken == null || rawToken.isBlank()) return;
+        String tokenHash = sha256(rawToken);
+        try (var db = storage.openConnection(false)) {
+            deleteSessionRow(storage.dsl(db), tokenHash);
+        } catch (SQLException failure) {
+            throw new IOException("Could not delete session.", failure);
+        }
+    }
+
+    private static void deleteSessionRow(DSLContext sql, String tokenHash) {
+        sql.deleteFrom(SESSIONS).where(SESSION_TOKEN_HASH.eq(tokenHash)).execute();
+    }
+
+    private static String normalizeEmail(String email) {
+        if (email == null || email.isBlank() || !email.contains("@")) {
+            throw new IllegalArgumentException("Enter a valid email address.");
+        }
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    static String hashPassword(String password) {
+        byte[] salt = new byte[SALT_BYTES];
+        RANDOM.nextBytes(salt);
+        byte[] derived = pbkdf2(password, salt, ITERATIONS, KEY_BITS);
+        var enc = Base64.getEncoder();
+        return HASH_PREFIX + "$" + ITERATIONS + "$" + enc.encodeToString(salt) + "$" + enc.encodeToString(derived);
+    }
+
+    static boolean verifyPassword(String password, String stored) {
+        if (stored == null) return false;
+        String[] parts = stored.split("\\$");
+        if (parts.length != 4 || !parts[0].equals(HASH_PREFIX)) return false;
+        try {
+            int iterations = Integer.parseInt(parts[1]);
+            var dec = Base64.getDecoder();
+            byte[] salt = dec.decode(parts[2]);
+            byte[] expected = dec.decode(parts[3]);
+            byte[] actual = pbkdf2(password, salt, iterations, expected.length * 8);
+            return MessageDigest.isEqual(expected, actual);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    private static byte[] pbkdf2(String password, byte[] salt, int iterations, int keyBits) {
+        try {
+            var spec = new PBEKeySpec(password.toCharArray(), salt, iterations, keyBits);
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+        } catch (GeneralSecurityException impossible) {
+            throw new IllegalStateException("PBKDF2WithHmacSHA256 unavailable.", impossible);
+        }
+    }
+
+    private static String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable.", impossible);
+        }
+    }
+}

@@ -18,7 +18,11 @@ final class Persistence {
     static final int MAX_TEXT_FIELD = 4096;
 
     record Field(Token name, Token type, Token reference, Storage.Column column) {}
-    record Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations) {
+    record Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations,
+                       Map<Storage.Operation, String> accessRules) {
+        Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations) {
+            this(name, web, fields, operations, Map.of());
+        }
         Storage.Model model() {
             return new Storage.Model(name.text(), ResourceNames.directory(ResourceNames.stem(name.text())), web,
                     fields.stream().map(Field::column).toList());
@@ -64,7 +68,8 @@ final class Persistence {
                             "This storage route overlaps the endpoint at " + earlier.getValue().location() + ".");
                 }
                 routes.put(route, at);
-                endpoints.add(new Endpoint(route, List.copyOf(inputs), null, at, null, null, at, at, operation));
+                String access = accessRules.getOrDefault(operation, "public");
+                endpoints.add(new Endpoint(route, List.copyOf(inputs), null, at, null, null, at, at, operation, access));
             });
             return List.copyOf(endpoints);
         }

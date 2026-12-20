@@ -1,54 +1,163 @@
 ---
 name: jingle
-description: Build, change, debug, or review Jingle applications. Use for .jgl files, Jingle API contracts, SQLite resources, the web console, Java imports, or the Jingle CLI and MCP tools.
+description: Build, change, debug, format, or review Jingle applications. Use for .jgl files, Jingle API contracts, persistent JDBC/SQLite resources, built-in user auth, /openapi.json, the Pebble /web console, Java imports, or the Jingle CLI, LSP, and MCP tools.
 ---
 
-# Work with Jingle applications
+# Work with Jingle Applications
 
-## Choose the project and runtime
+Jingle is a readable, statically checked, indentation-based JVM language for typed JSON APIs, persistent databases, and auto-generated `/web` consoles.
 
-- Find the application directory containing `resources/`, with an optional `jingle.toml` or `jingle.lock`. Pass that directory to `check`, `eval`, `run`, `inspect`, and `analyze`. A lone `.jgl` file is suitable for `check`. To run an endpoint, put it in a resource project.
-- Use the installed `jingle` command or `java -jar /path/to/jingle.jar`. In the Jingle language checkout, use the absolute path to its `jingle` launcher when working from another directory. Use JDK 21 with `keytool` for local HTTPS. Check `jingle --version` and `jingle --help` when working with a runtime from a different revision. See [build setup](../../../docs/getting-started.md#build-once) if a runtime is missing.
-- For a new application, run `jingle new PROJECT` with an unused destination. It scaffolds a catalog with report and health routes. For an existing application, run `jingle add resource NAME` from the application root to apply the naming convention. Match the request to the generated project path and inspect its routes before replacing starter code.
-- Use the checked-in [language reference](../../../docs/reference.md) and [runnable examples](../../../docs/examples/) for features supported by this checkout. For changes to the interpreter or tooling itself, follow the repository's [engineering instructions](../../../AGENTS.md).
+## 1. Project layout & `jingle.toml`
 
-## Understand the contract before editing
+Every runnable application is a directory containing `resources/`:
 
-1. Check the project with `jingle check PROJECT --json`. The diagnostic's file, code, and span identify the first source error. Rerun after each root-cause fix.
-2. Run `jingle inspect PROJECT` to see mounted routes, input and response shapes, console visibility, and persistent models. For a helper, type field, or import that may affect other routes, use `jingle analyze PROJECT --at FILE:LINE:COLUMN`. Supply a project-relative source path and a one-based position on the symbol.
-3. Decide which method, mounted path, inputs, status, and response fields the user expects. When modifying a contract, trace the other consumers and update the affected declarations and responses together.
-
-### Use MCP if connected
-
-- Use `list_resources` or `inspect_resource` for inventory, and `explain_route` with the exact mounted template such as `/api/reports/{name}`.
-- Use `list_symbols` to obtain current symbol IDs. Pass the exact ID to `analyze_impact`, `call_hierarchy`, or `preview_rename`. Refresh IDs after source edits.
-- Use `check_changes` to preview related additions or replacements in one call. Supply `files` as a map of project-relative `.jgl` paths to full proposed source. Previews are discarded after the call. Check again after applying an edit.
-- With an unpinned `jingle mcp` server, include the absolute application path as `project` on every call. With `jingle mcp --project DIR`, omit `project`. MCP reads saved source and checks overlays. Use the editor to write files and `eval` to run endpoints. See [tool schemas and registration](../../../docs/resources.md#connect-an-agent-over-mcp).
-
-## Write source that matches the project
-
-- Resource definitions live at paths such as `resources/order_items/order_item.jgl`. Put private helpers under that resource's `lib/` and named response types under its `types/` or the project's `types/`. Use one type declaration per type file. Imports go first, omit `.jgl`, and use `./` for descendants of the current file's directory or a project-root-relative path otherwise. Import helpers within their owning resource. Resource definitions can import response types from elsewhere in the project.
-- Indent blocks four spaces and close them by dedenting. Use explicit local types such as `let names as List of Text be []`. Iterate with bounded `for each` blocks. For syntax, start with the [catalog](../../../docs/examples/catalog/) or [list and loop example](../../../docs/examples/people/).
-- An endpoint in `resources/greetings/greeting.jgl` declared as `endpoint GET "/{name}"` mounts at `/api/greetings/{name}`. Put `allow public` first, then declare path, query, or JSON body bindings before statements. A path placeholder needs its own binding. Overlapping path templates conflict for the same method, even if their input types differ.
-- Body fields in handwritten endpoints match the declared `from body` fields exactly. A JSON string containing digits is still a string. `returns TypeName` checks the exact shape of every `200` response branch. Each branch must end in a response. An explicit `204` uses `return {} with 204`.
-- Mark a resource `web resource` or `persistent web resource` to expose its operations through browser forms at `/web`. The `web` modifier controls console visibility. Access comes from the endpoint or resource declaration and any instance-wide credential.
-
-## Verify behavior at the right boundary
-
-Run a whole-project check after editing. Use `eval` for a successful request and a rejected input or conflict appropriate to the change. For example, against the [greeting project](../../../docs/examples/greeting/) from the Jingle checkout:
-
-```sh
-./jingle check docs/examples/greeting --json
-./jingle eval docs/examples/greeting '/api/greetings/Ada?visits=2'
-./jingle eval docs/examples/greeting '/api/greetings/Ada?visits=two'
+```text
+my-app/
+├── jingle.toml                    # Optional app name, [database], [dependencies]
+├── jingle.lock                    # Locked Maven JARs + SHA-256 hashes (if using deps)
+├── AGENTS.md                      # Agent instructions for this project
+├── CLAUDE.md                      # Imports AGENTS.md for Claude Code
+├── .agents/skills/jingle/SKILL.md # This skill
+├── types/
+│   └── status.jgl                 # Project-wide response type (1 type per file)
+└── resources/
+    ├── health/
+    │   └── health.jgl             # API-only resource -> /api/health
+    └── items/
+        ├── item.jgl               # Web resource -> /api/items & /web/items
+        ├── lib/
+        │   └── helpers.jgl        # Private helpers (importable only inside items/)
+        └── types/
+            └── summary.jgl        # Resource-owned type (importable anywhere)
 ```
 
-Expect `200` with `{"message":"Hello, Ada","visits":2}` and `400` with `{"code":"invalid_input","field":"visits"}`. Assert the response's `status` and `body`. `eval` can exit successfully after returning a 4xx or 5xx response. For a JSON write use `--method METHOD --body JSON` and quote the request target and body.
+- **Naming:** Resource folder is plural `snake_case`, file is singular `snake_case.jgl`, declaration is `PascalCase`.
+- **Imports:** Put imports first, omit `.jgl`, use `./` for descendants of the current file's directory, or project-root-relative paths otherwise.
+- **`jingle.toml`** (optional):
+  ```toml
+  name = "My App"
 
-Use `jingle run PROJECT --port 0` for behavior specific to HTTPS or the console. Use the printed URL and certificate with `curl --cacert`. An HTTP JSON write uses `Content-Type: application/json`. For failures, match `X-Request-Id` to the server log. Restart `run` after source edits. See [request handling](../../../docs/reference.md#request-handling), [local HTTPS](../../../docs/getting-started.md#serve-the-program-locally), or [shared deployment](../../../docs/deployment.md) as needed.
+  [database]
+  url = "jdbc:postgresql://localhost:5432/myapp"
+  username = "app"
+  password = "secret"
 
-## Follow the relevant feature guide
+  [dependencies]
+  "org.apache.commons:commons-lang3" = "3.17.0"
+  ```
+  - Without `[database]`, persistent resources default to local SQLite at `PROJECT/jingle.sqlite`.
+  - With `[database]`, Jingle connects via JDBC + **HikariCP** connection pooling (add the matching JDBC driver JAR under `[dependencies]`).
 
-- **SQLite resources.** Use `persistent resource` for a checked table and declare each exposed operation with `allow public to create`, `find`, `list`, `replace`, or `delete` on its own line. Use a fresh scratch path for verification, initialize with `jingle db-init PROJECT --database FILE`, and pass that same override to `eval` or `run`. `eval` executes writes for real. Omit generated IDs from write bodies, use `next` as `after` for pagination, and treat replace as a whole-record write. For schema drift, preserve the existing database and plan the schema change separately. See the [persistence contract](../../../docs/reference.md#persistent-resources), [customer directory](../../../docs/getting-started.md#store-resources-in-sqlite), and [CRM](../../../docs/examples/crm/README.md).
-- **Java interop.** Bind an exact public static method signature using `import java` and use an exhaustive `match` for declared failures. A Java call runs with the host process's permissions. Review newly added libraries prior to running the application. For an existing locked project, run `jingle install` from that project to restore its dependencies. See [Java libraries](../../../docs/java.md) and [dependency lockfiles](../../../docs/reference.md#project-dependencies).
-- **Console and shared use.** See [web forms and results](../../../docs/ui.md) for field labels and behavior. Use [shared HTTPS](../../../docs/deployment.md) for a private team instance with a trusted certificate and one credential for the whole application. Use local mode and sample data for development.
+## 2. Language syntax & types
+
+- **Indentation:** 4 spaces per block, closed by dedenting. Always run `jingle fmt` to keep canonical style.
+- **Primitive & validated scalar types:**
+  - `Text` (UTF-16 string)
+  - `Number` (64-bit whole integer; supports `plus`, `minus`, `times`, `divided by`)
+  - `Boolean` (`true` / `false`)
+  - `UUID` (canonical lowercase hyphenated UUID on output)
+  - `Email` (validated email format)
+  - `URL` (validated `http://` / `https://` URL)
+  - `Timestamp` (validated ISO-8601 UTC timestamp, e.g. `2026-12-20T12:00:00Z`)
+  - `Decimal` (exact monetary/decimal string, up to 15 whole digits and 4 decimal places)
+- **Container & wrapper types:**
+  - `List of T` (immutable list; iterate with bounded `for each` blocks)
+  - `Optional of T` (`present <value>` / `absent`)
+  - `Result of T or E` (`success <value>` / `failure <error>`)
+- **Conditions & expressions:**
+  - Comparisons: `is`, `is not`, `is less than`, `is less than or equal to`, `is greater than`, `is greater than or equal to`
+  - Boolean logic: `and`, `or`, unary `not`, grouping parentheses `(...)`
+  - Branching: `if` / `else if` / `else` in both endpoints and pure functions
+  - Local bindings: `let total as Number be price times quantity`
+- **Endpoints:**
+  - Mount under `/api/<plural>` (for example, `endpoint GET "/{id}"` in `resources/items/item.jgl` mounts at `GET /api/items/{id}`).
+  - Declare access first: `allow public`, `allow authenticated`, or `allow role "NAME"`.
+  - Declare inputs (`accepts <name> as <Type> from path|query|body`) before statements.
+  - Every branch must end in a response: `return { "key": value } with 200` (or `return {} with 204`). Quoted keys are required in response objects.
+  - `returns TypeName` checks the exact shape of every `200` response branch.
+- **Web console visibility:** Use `web resource` or `persistent web resource` to expose routes automatically at `/web` (rendered via Pebble templates + htmx with strict CSP and smart `email`/`url`/`numeric`/`decimal` inputs).
+
+## 3. Persistent resources (SQLite & JDBC)
+
+Declare a `persistent resource` or `persistent web resource` with `has` fields at the top and explicit access rules:
+
+```jingle
+persistent web resource Note
+    has title as Text
+    has authorEmail as Email
+    has amount as Decimal optional
+    has pinned as Boolean default false
+    has companyId as UUID references Company
+    allow public to list
+    allow public to find
+    allow authenticated to create
+    allow authenticated to replace
+    allow role "admin" to delete
+```
+
+- Every record automatically gets a generated UUID `id` (omit `id` from write bodies).
+- Modifiers (in order): `optional`, `unique`, `default <literal>` or `references <Resource>`.
+- Pagination on `list`: `?limit=1..100` (default `25`), pass returned `next` as `?after=CURSOR`.
+- `replace` (`PUT /{id}`) is a whole-record write; omitted optional fields with defaults reapply their default.
+- Errors: `400` invalid input, `401` unauthenticated, `403` forbidden, `404` missing ID, `409` `storage_conflict`, `503` `storage_unavailable`, `500` `storage_failure`.
+
+## 4. Built-in auth & users
+
+When running with a project database, Jingle provides PBKDF2-HMAC-SHA256 user accounts and SHA-256-hashed opaque session tokens in `_jingle_users` and `_jingle_sessions` (ignored by schema drift checks):
+
+- **CLI user management:**
+  ```sh
+  jingle user-add PROJECT admin@example.com --password SECRET --role admin
+  jingle user-list PROJECT
+  jingle user-remove PROJECT admin@example.com
+  ```
+  (Set `JINGLE_USER_PASSWORD` instead of `--password` to avoid putting secrets in shell history.)
+- **Auth API:**
+  - `POST /api/auth/login` (`{"email":"...","password":"..."}` → `200 {"token":"...","user":{"id","email","role"}}` + `HttpOnly; SameSite=Strict; Secure` `jingle_session` cookie)
+  - `POST /api/auth/logout` (`204`, deletes session & clears cookie)
+  - `GET /api/auth/me` (`Authorization: Bearer <token>` or cookie → `200` or `401`)
+- **Web auth:** `GET/POST /web/login` (CSP-safe Pebble sign-in page) and `POST /web/logout`.
+- **Enforcement:** `allow authenticated` requires a valid session (`401`); `allow role "admin"` requires matching role (`403`).
+
+## 5. CLI workflow & verification
+
+```sh
+# Scaffold & grow
+jingle new my-app
+jingle add resource order_item
+
+# Check, format, and inspect
+jingle check PROJECT --json          # Structured diagnostics (Rust-style in text mode)
+jingle fmt PROJECT                   # Canonical 4-space formatting
+jingle fmt PROJECT --check           # Exit 1 if unformatted without rewriting
+jingle inspect PROJECT               # Routes, access rules, types, and models JSON
+jingle analyze PROJECT --at FILE:L:C # Impact graph (1-based line & column)
+
+# Database & users
+jingle db-init PROJECT [--database FILE_OR_JDBC_URL]
+
+# Test one endpoint without starting the server
+jingle eval PROJECT '/api/items?limit=10'
+jingle eval PROJECT /api/items --method POST --body '{"title":"Hi"}'
+
+# Run HTTPS + /web + /openapi.json with live reload
+jingle run PROJECT --port 0 --watch
+```
+
+- `eval` exits `0` even on HTTP `4xx`/`5xx` — always assert both `status` and `body`.
+- `GET /openapi.json` serves an auto-generated OpenAPI 3.1.0 spec (updates live with `--watch`).
+- `jingle lsp` provides diagnostics and `textDocument/formatting` over stdio.
+- For shared team deployments, non-loopback `--host` requires `--tls-keystore` (`JINGLE_TLS_PASSWORD`) and `JINGLE_SHARED_PASSWORD`.
+
+## 6. MCP tools (if connected)
+
+- **Inventory & contracts:** `list_resources`, `inspect_resource`, `explain_route`
+- **Impact & refactoring:** `list_symbols`, `analyze_impact`, `call_hierarchy`, `preview_rename`
+- **Safe editing & formatting:** `check_changes` (validates proposed `.jgl` overlays without writing), `format_source` (returns canonically formatted `.jgl`)
+- With an unpinned `jingle mcp`, pass `project` (absolute path) on every call. With `jingle mcp --project DIR`, omit it.
+
+## 7. Java interop & dependencies
+
+- Bind exact `public static` methods with `import java "pkg.Class.method" as alias`, declaring `accepts`, `returns`, and any `fails with Variant on "ExceptionClass"`.
+- Fallible imports require an exhaustive `match alias(...)` with `on success name` and every declared failure variant.
+- Manage Maven Central JARs with `jingle install [GROUP:ARTIFACT:VERSION]` and `jingle remove GROUP:ARTIFACT`. Review any added JAR before running, because Java calls execute with full JVM permissions.

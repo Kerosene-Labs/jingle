@@ -35,6 +35,11 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-orm</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>io.kerosenelabs</groupId>
             <artifactId>kindling</artifactId>
             <version>0.8.0</version>

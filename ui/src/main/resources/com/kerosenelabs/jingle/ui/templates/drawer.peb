@@ -1,0 +1,17 @@
+<div class="jingle-drawer-backdrop" hx-get="{{ webPrefix }}/_empty" hx-target="#drawer" hx-swap="innerHTML"></div>
+<aside role="dialog" aria-modal="true" aria-label="{{ title }}" class="jingle-drawer">
+<div class="jingle-drawer-header">
+<h2 class="jingle-drawer-title">{{ title }}</h2>
+<button type="button" aria-label="Close" hx-get="{{ webPrefix }}/_empty" hx-target="#drawer" hx-swap="innerHTML" class="jingle-drawer-close">×</button>
+</div>
+<div class="jingle-drawer-body">
+{{ body | raw }}
+</div>
+{% if deleteHref is not null %}
+<div class="jingle-drawer-footer">
+<span class="text-soft">Danger zone</span>
+<button type="button" hx-post="{{ deleteHref }}" hx-target="#drawer" hx-swap="innerHTML" hx-confirm="Delete this {{ noun }}?" class="jingle-delete-btn">Delete</button>
+</div>
+{% endif %}
+</aside>
+{% if oobTable is not null %}{{ oobTable | raw }}{% endif %}

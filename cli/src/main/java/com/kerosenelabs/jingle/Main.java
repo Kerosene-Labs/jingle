@@ -66,6 +66,17 @@ public final class Main {
                 .argument("PROJECT").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
         register("db-init", "Create the initial database schema", this::initializeDatabase)
                 .argument("PROJECT").option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)");
+        register("user-add", "Add a user account to the project database", this::addUser)
+                .argument("PROJECT").argument("EMAIL")
+                .option("password", "PASSWORD", "User password (or set JINGLE_USER_PASSWORD)")
+                .option("role", "ROLE", "Role name (default user)")
+                .option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)");
+        register("user-list", "List user accounts in the project database", this::listUsers)
+                .argument("PROJECT")
+                .option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)");
+        register("user-remove", "Remove a user account from the project database", this::removeUser)
+                .argument("PROJECT").argument("EMAIL")
+                .option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)");
         register("eval", "Evaluate one request (default GET)", this::evaluate)
                 .argument("PROJECT").argument("TARGET")
                 .option("method", "METHOD", "GET, POST, PUT, PATCH or DELETE")
@@ -220,6 +231,11 @@ public final class Main {
             Files.createDirectories(file.getParent());
             copyExample("/catalog/" + path, file);
         }
+        copyExample("/scaffold/AGENTS.md", target.resolve("AGENTS.md"));
+        copyExample("/scaffold/CLAUDE.md", target.resolve("CLAUDE.md"));
+        Path skill = target.resolve(".agents/skills/jingle/SKILL.md");
+        Files.createDirectories(skill.getParent());
+        copyExample("/scaffold/SKILL.md", skill);
         System.out.println(console.green("Created") + " " + console.cyan(target.toString()));
     }
 
@@ -319,16 +335,67 @@ public final class Main {
     }
 
     private void initializeDatabase(Arguments input) throws IOException {
-        storage(input, load(input)).initialize();
+        try (var db = storage(input, load(input))) {
+            db.initialize();
+        }
         System.out.println(console.green("Database schema ready."));
     }
 
-    private Program loadForExecution(Arguments input) throws IOException {
+    private void addUser(Arguments input) throws IOException {
+        String password = input.value("password").orElseGet(() -> System.getenv("JINGLE_USER_PASSWORD"));
+        if (password == null || password.isEmpty()) {
+            throw new UsageException("Provide --password or set JINGLE_USER_PASSWORD.");
+        }
+        String role = input.value("role").orElse("user");
+        try (var db = storage(input, load(input))) {
+            var auth = db.auth();
+            auth.initialize();
+            var user = auth.addUser(input.argument("EMAIL"), password, role);
+            System.out.println(console.green("Added user ") + user.email() + " (" + user.role() + ")");
+        }
+    }
+
+    private void listUsers(Arguments input) throws IOException {
+        try (var db = storage(input, load(input))) {
+            var auth = db.auth();
+            auth.initialize();
+            var users = auth.listUsers();
+            if (users.isEmpty()) {
+                System.out.println("No users.");
+                return;
+            }
+            for (var user : users) {
+                System.out.println(user.email() + "\t" + user.role() + "\t" + user.id());
+            }
+        }
+    }
+
+    private void removeUser(Arguments input) throws IOException {
+        try (var db = storage(input, load(input))) {
+            var auth = db.auth();
+            auth.initialize();
+            boolean removed = auth.removeUser(input.argument("EMAIL"));
+            System.out.println(removed ? console.green("Removed user.") : "User not found.");
+        }
+    }
+
+    private record Loaded(Program program, JdbcStorage storage) implements AutoCloseable {
+        @Override public void close() {
+            if (storage != null) storage.close();
+        }
+    }
+
+    private Loaded loadForExecution(Arguments input) throws IOException {
         var program = load(input);
-        if (program.models().isEmpty()) return program;
-        var storage = storage(input, program);
-        storage.validateSchema();
-        return program.withStorage(storage);
+        if (program.models().isEmpty()) return new Loaded(program, null);
+        var db = storage(input, program);
+        try {
+            db.validateSchema();
+            return new Loaded(program.withStorage(db), db);
+        } catch (IOException | RuntimeException failure) {
+            db.close();
+            throw failure;
+        }
     }
 
     private void evaluate(Arguments input) throws IOException {
@@ -339,8 +406,10 @@ public final class Main {
             throw new UsageException("Expected GET, POST, PUT, PATCH or DELETE.");
         }
         var request = new Program.Input(method, input.argument("TARGET"), input.value("body").orElse(null), "application/json");
-        var response = loadForExecution(input).evaluate(request).response();
-        System.out.println(JSON.writeValueAsString(response));
+        try (var loaded = loadForExecution(input)) {
+            var response = loaded.program().evaluate(request).response();
+            System.out.println(JSON.writeValueAsString(response));
+        }
     }
 
     private void serve(Arguments input) throws IOException, GeneralSecurityException, InterruptedException {
@@ -377,25 +446,37 @@ public final class Main {
             }
             tls = LocalTls.fromPkcs12(Path.of(keystore.get()), tlsPassword);
         }
-        var program = loadForExecution(input);
-        Path project = Path.of(input.argument("PROJECT"));
-        // Without a name in jingle.toml, use the directory name, also when the argument is a dot.
-        String name = ProjectConfig.load(project).name()
-                .orElseGet(() -> WebUi.nameOf(project.toAbsolutePath().normalize()));
-        var webUi = new WebUi(program, name);
-        var log = new ServerLog(System.err, format, JSON, console);
-        if (input.has("watch")) {
-            try (var live = new LiveProgram(project, program, webUi,
-                    () -> loadForExecution(input), p -> new WebUi(p, name), log)) {
-                live.start(300);
-                System.err.println(console.purple("Watching ") + console.cyan(project.toString())
-                        + console.dim(" for .jgl changes..."));
-                new LocalServer(live::evaluate, console, live::webUi, () -> OpenApi.spec(live.program(), name), JSON, log, access)
+        try (var initial = loadForExecution(input)) {
+            var program = initial.program();
+            Path project = Path.of(input.argument("PROJECT"));
+            // Without a name in jingle.toml, use the directory name, also when the argument is a dot.
+            String name = ProjectConfig.load(project).name()
+                    .orElseGet(() -> WebUi.nameOf(project.toAbsolutePath().normalize()));
+            var webUi = new WebUi(program, name);
+            var log = new ServerLog(System.err, format, JSON, console);
+            if (input.has("watch")) {
+                var activeStorage = new java.util.concurrent.atomic.AtomicReference<>(initial.storage());
+                try (var live = new LiveProgram(project, program, webUi, () -> {
+                    var next = loadForExecution(input);
+                    var previous = activeStorage.getAndSet(next.storage());
+                    if (previous != null && previous != initial.storage()) previous.close();
+                    return next.program();
+                }, p -> new WebUi(p, name), log)) {
+                    live.start(300);
+                    System.err.println(console.purple("Watching ") + console.cyan(project.toString())
+                            + console.dim(" for .jgl changes..."));
+                    new LocalServer(live::evaluate, console, live::webUi, () -> OpenApi.spec(live.program(), name), JSON, log, access,
+                            activeStorage.get() == null ? null : activeStorage.get().auth(), live::program)
+                            .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
+                } finally {
+                    var current = activeStorage.getAndSet(null);
+                    if (current != null && current != initial.storage()) current.close();
+                }
+            } else {
+                new LocalServer(program::evaluate, console, () -> webUi, () -> OpenApi.spec(program, name), JSON, log, access,
+                        initial.storage() == null ? null : initial.storage().auth(), () -> program)
                         .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
             }
-        } else {
-            new LocalServer(program::evaluate, console, () -> webUi, () -> OpenApi.spec(program, name), JSON, log, access)
-                    .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
         }
     }
 }

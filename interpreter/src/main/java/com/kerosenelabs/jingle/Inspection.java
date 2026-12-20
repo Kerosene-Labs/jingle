@@ -25,7 +25,7 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
             String path = Program.API_PREFIX + (template.equals("/") ? "" : template);
             return new Operation(
                     scope.resource() == null ? null : scope.resource().text(), endpoint.path().method().name(),
-                    path, "public", scope.web(), endpoint.inputs().stream()
+                    path, endpoint.access(), scope.web(), endpoint.inputs().stream()
                             .map(b -> new Input(b.name().text(), b.type() instanceof Ast.Scalar scalar ? scalar.name() : b.type().spelling(), b.source().name(), b.optional())).toList(),
                     endpoint.returns() == null ? null : endpoint.returns().text(), new Location(endpoint.origin()));
         })).toList();

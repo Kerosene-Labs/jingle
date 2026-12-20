@@ -2,6 +2,8 @@ package com.kerosenelabs.jingle.orm;
 
 import com.kerosenelabs.jingle.Storage;
 import com.kerosenelabs.jingle.project.ProjectConfig;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import org.jooq.Constraint;
 import org.jooq.CreateTableElementListStep;
 import org.jooq.DSLContext;
@@ -32,7 +34,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 
@@ -43,13 +44,14 @@ import static org.jooq.impl.DSL.*;
  * type checks and foreign keys; also accepts any JDBC server URL with a matching driver
  * on the classpath (for example PostgreSQL, MySQL, MariaDB, or H2).
  */
-public final class JdbcStorage implements Storage {
+public final class JdbcStorage implements Storage, AutoCloseable {
     private static final Field<String> ID = field(name("id"), String.class);
     private final String url;
     private final String username;
     private final String password;
     private final SQLDialect dialect;
     private final Map<String, Mapping> mappings;
+    private volatile HikariDataSource pool;
 
     private record Mapping(Model model, Table<Record> table, List<Field<?>> fields) {}
 
@@ -96,6 +98,19 @@ public final class JdbcStorage implements Storage {
             all.put(model.name(), new Mapping(model, table(name(model.table())), List.copyOf(fields)));
         }
         mappings = Collections.unmodifiableMap(all);
+    }
+
+    /** Returns the user & session store backed by this same database connection/pool. */
+    public AuthStore auth() {
+        return new AuthStore(this);
+    }
+
+    Connection openConnection(boolean create) throws SQLException {
+        return open(create);
+    }
+
+    DSLContext dsl(Connection db) {
+        return context(db);
     }
 
     public SQLDialect dialect() {
@@ -185,7 +200,10 @@ public final class JdbcStorage implements Storage {
         var definition = field(name("sql"), String.class);
         var schema = new LinkedHashMap<String, String>();
         for (var entry : sql.select(name, definition).from(table(name("sqlite_schema"))).fetch()) {
-            if (!entry.value1().startsWith("sqlite_")) schema.put(entry.value1(), entry.value2());
+            String tableName = entry.value1();
+            if (!tableName.startsWith("sqlite_") && !tableName.startsWith("_jingle_")) {
+                schema.put(tableName, entry.value2());
+            }
         }
         return schema;
     }
@@ -196,6 +214,7 @@ public final class JdbcStorage implements Storage {
         try (var tables = meta.getTables(catalog, schemaPattern, "%", new String[]{"TABLE"})) {
             while (tables.next()) {
                 String tableName = tables.getString("TABLE_NAME");
+                if (tableName.toLowerCase(Locale.ROOT).startsWith("_jingle_")) continue;
                 var columns = new LinkedHashSet<String>();
                 try (var cols = meta.getColumns(catalog, schemaPattern, tableName, "%")) {
                     while (cols.next()) {
@@ -350,10 +369,35 @@ public final class JdbcStorage implements Storage {
             if (!create) config.resetOpenMode(SQLiteOpenMode.CREATE);
             return DriverManager.getConnection(url, config.toProperties());
         }
-        var properties = new Properties();
-        if (username != null) properties.setProperty("user", username);
-        if (password != null) properties.setProperty("password", password);
-        return DriverManager.getConnection(url, properties);
+        return dataSource().getConnection();
+    }
+
+    private HikariDataSource dataSource() {
+        var existing = pool;
+        if (existing != null) return existing;
+        synchronized (this) {
+            if (pool == null) {
+                var config = new HikariConfig();
+                config.setJdbcUrl(url);
+                if (username != null) config.setUsername(username);
+                if (password != null) config.setPassword(password);
+                config.setMaximumPoolSize(10);
+                config.setConnectionTimeout(5_000L);
+                config.setPoolName("jingle-" + dialect.name().toLowerCase(Locale.ROOT));
+                pool = new HikariDataSource(config);
+            }
+            return pool;
+        }
+    }
+
+    @Override
+    public void close() {
+        HikariDataSource current;
+        synchronized (this) {
+            current = pool;
+            pool = null;
+        }
+        if (current != null) current.close();
     }
 
     private DSLContext context(Connection db) {

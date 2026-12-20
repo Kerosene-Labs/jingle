@@ -208,8 +208,9 @@ final class Parser {
         }
 
         var operations = new LinkedHashMap<Storage.Operation, Token>();
+        var accessRules = new LinkedHashMap<Storage.Operation, String>();
         while (take("allow")) {
-            expect("public");
+            String access = accessRule();
             expect("to");
             Token action = current();
             Storage.Operation operation;
@@ -225,10 +226,34 @@ final class Parser {
             if (operations.putIfAbsent(operation, action) != null) {
                 throw new SourceError(action, "JGL210", "This operation already has an access rule.");
             }
+            accessRules.put(operation, access);
             endLine();
         }
         return new Persistence.Declaration(resourceName, web, List.copyOf(columns.values()),
-                java.util.Collections.unmodifiableMap(operations));
+                java.util.Collections.unmodifiableMap(operations),
+                java.util.Collections.unmodifiableMap(accessRules));
+    }
+
+    private String accessRule() {
+        if (take("public")) return "public";
+        if (current().kind() == Kind.NAME && current().text().equals("authenticated")) {
+            position++;
+            return "authenticated";
+        }
+        if (current().kind() == Kind.NAME && current().text().equals("role")) {
+            position++;
+            Token roleToken = current();
+            if (roleToken.kind() != Kind.STRING || roleToken.text().length() <= 2) {
+                throw new SourceError(roleToken, "JGL104", "Expected a quoted role name after 'allow role'.");
+            }
+            String role = roleToken.text().substring(1, roleToken.text().length() - 1).strip().toLowerCase(java.util.Locale.ROOT);
+            if (role.isEmpty()) {
+                throw new SourceError(roleToken, "JGL104", "Role name must not be empty.");
+            }
+            position++;
+            return "role:" + role;
+        }
+        throw new SourceError(current(), "JGL104", "Expected 'public', 'authenticated', or 'role \"NAME\"' after 'allow'.");
     }
 
     boolean web() {
@@ -561,9 +586,10 @@ final class Parser {
     }
 
     private Endpoint endpointBody(Route route, Token path, Token returns, Shape responseType) {
-        if (!take("allow") || !take("public")) {
-            throw new SourceError(current(), "JGL104", "Declare 'allow public' before the endpoint body.");
+        if (!take("allow")) {
+            throw new SourceError(current(), "JGL104", "Declare 'allow public', 'allow authenticated', or 'allow role \"NAME\"' before the endpoint body.");
         }
+        String access = accessRule();
         endLine();
         var inputs = new ArrayList<Binding>();
         var scope = new HashMap<String, Property>();
@@ -599,7 +625,7 @@ final class Parser {
         Block block = block(scope, 0, new HashSet<>());
         Token end = previousLineEnd();
         Token boundary = close();
-        return new Endpoint(route, List.copyOf(inputs), block, path, returns, responseType, end, boundary);
+        return new Endpoint(route, List.copyOf(inputs), block, path, returns, responseType, end, boundary, null, access);
     }
 
     private List<Statement> statements(Map<String, Property> scope, int depth, Set<String> arrays) {

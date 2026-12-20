@@ -91,10 +91,14 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     record FunctionReturn(Expression value) implements FunctionResult {}
     record FunctionBranch(Expression condition, FunctionBody yes, FunctionBody no) implements FunctionResult {}
     record Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType, Token end,
-                    Token boundary, Storage.Operation storage) {
+                    Token boundary, Storage.Operation storage, String access) {
         Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType,
                  Token end, Token boundary) {
-            this(path, inputs, block, origin, returns, responseType, end, boundary, null);
+            this(path, inputs, block, origin, returns, responseType, end, boundary, null, "public");
+        }
+        Endpoint(Route path, List<Binding> inputs, Block block, Token origin, Token returns, Shape responseType,
+                 Token end, Token boundary, Storage.Operation storage) {
+            this(path, inputs, block, origin, returns, responseType, end, boundary, storage, "public");
         }
         String name() { return path.method() + " " + path.template(); }
     }
