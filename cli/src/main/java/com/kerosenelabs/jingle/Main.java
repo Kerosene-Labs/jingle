@@ -30,6 +30,7 @@ public final class Main {
     private static final String VERSION = Objects.toString(
             Main.class.getPackage().getImplementationVersion(), "dev");
     private final ArgumentParser parser = new ArgumentParser("jingle", "Write less. Get some REST.");
+    private final Console console = Console.detect();
     private int exitCode;
 
     @FunctionalInterface
@@ -75,7 +76,9 @@ public final class Main {
         register("lsp", "Serve diagnostics and semantic tools over stdio",
                 input -> exitCode = new LanguageServer(JSON).listen(System.in, System.out));
         register("--version", "Print the installed version",
-                input -> System.out.println("jingle " + VERSION));
+                input -> System.out.println(console.isColor()
+                        ? console.bold(console.gold("jingle")) + " " + console.purple(VERSION)
+                        : "jingle " + VERSION));
         register("--help", "Show this help", input -> help(System.out));
     }
 
@@ -84,7 +87,7 @@ public final class Main {
         try {
             cli.parser.parseOrThrow(args.length == 0 ? new String[]{"--help"} : args);
         } catch (UsageException e) {
-            System.err.println("jingle: " + e.getMessage());
+            System.err.println(cli.console.bold(cli.console.red("jingle:")) + " " + e.getMessage());
             cli.help(System.err);
             cli.exitCode = 2;
         }
@@ -98,12 +101,24 @@ public final class Main {
     }
 
     private void help(PrintStream out) {
-        out.println("Jingle — " + parser.getApplicationDescription());
-        out.println();
-        out.println("PROJECT is a directory containing resources/. check also accepts one file.");
-        out.println();
-        for (Command command : parser.getCommands()) {
-            out.printf("  jingle %-25s %s%n", command.getUsage(), command.getHelpText());
+        if (console.isColor()) {
+            console.printBanner(out, VERSION, parser.getApplicationDescription());
+            out.println(console.dim("PROJECT is a directory containing ") + console.cyan("resources/")
+                    + console.dim(". ") + console.gold("check") + console.dim(" also accepts one file."));
+            out.println();
+            out.println(console.bold(console.purple("Commands:")));
+            for (Command command : parser.getCommands()) {
+                String usage = String.format("%-25s", command.getUsage());
+                out.println("  " + console.dim("jingle ") + console.gold(usage) + " " + command.getHelpText());
+            }
+        } else {
+            out.println("Jingle — " + parser.getApplicationDescription());
+            out.println();
+            out.println("PROJECT is a directory containing resources/. check also accepts one file.");
+            out.println();
+            for (Command command : parser.getCommands()) {
+                out.printf("  jingle %-25s %s%n", command.getUsage(), command.getHelpText());
+            }
         }
     }
 
@@ -111,7 +126,7 @@ public final class Main {
         try {
             action.run(input);
         } catch (FileAlreadyExistsException e) {
-            System.err.println("File already exists: " + e.getFile());
+            System.err.println(console.red("File already exists: ") + console.cyan(String.valueOf(e.getFile())));
             exitCode = 2;
         } catch (SourceError e) {
             if (input.has("json")) {
@@ -119,13 +134,15 @@ public final class Main {
             } else {
                 for (var failure : e.failures()) {
                     var problem = failure.diagnostic();
-                    System.err.printf("%s:%d:%d [%s] %s%n", failure.file(), problem.line(), problem.column(),
-                            problem.code(), StaticAnalysis.message(failure));
+                    String location = "%s:%d:%d".formatted(failure.file(), problem.line(), problem.column());
+                    String code = "[" + problem.code() + "]";
+                    System.err.println(console.cyan(location) + " " + console.bold(console.red(code))
+                            + " " + StaticAnalysis.message(failure));
                 }
             }
             exitCode = 1;
         } catch (IOException | GeneralSecurityException | InvalidPathException e) {
-            System.err.println("jingle: " + e.getMessage());
+            System.err.println(console.bold(console.red("jingle:")) + " " + e.getMessage());
             exitCode = 2;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -134,13 +151,15 @@ public final class Main {
     }
 
     private void installed(int count) {
-        System.out.println("Installed " + count + " Java " + (count == 1 ? "dependency" : "dependencies") + ".");
+        String noun = count == 1 ? "dependency" : "dependencies";
+        System.out.println(console.green("Installed") + " " + console.bold(String.valueOf(count))
+                + " Java " + noun + ".");
     }
 
     private void add(Arguments input) throws IOException {
         if (!"resource".equals(input.argument("KIND"))) throw new UsageException("Expected add resource NAME.");
         Path file = Sources.addResource(Path.of(""), input.argument("NAME"));
-        System.out.println("Created " + file);
+        System.out.println(console.green("Created") + " " + console.cyan(file.toString()));
     }
 
     private void create(Arguments input) throws IOException {
@@ -157,7 +176,7 @@ public final class Main {
             Files.createDirectories(file.getParent());
             copyExample("/catalog/" + path, file);
         }
-        System.out.println("Created " + target);
+        System.out.println(console.green("Created") + " " + console.cyan(target.toString()));
     }
 
     private void copyExample(String resource, Path file) throws IOException {
@@ -183,10 +202,13 @@ public final class Main {
         } else {
             for (var warning : analysis.warnings()) {
                 var span = warning.at();
-                System.out.printf("%s:%d:%d [%s] %s%n", span.file(), span.start().line() + 1,
-                        span.start().character() + 1, warning.code(), warning.message());
+                String location = "%s:%d:%d".formatted(span.file(), span.start().line() + 1,
+                        span.start().character() + 1);
+                String code = "[" + warning.code() + "]";
+                System.out.println(console.cyan(location) + " " + console.bold(console.yellow(code))
+                        + " " + warning.message());
             }
-            System.out.println("OK " + file);
+            System.out.println(console.bold(console.green("OK")) + " " + console.cyan(file));
         }
     }
 
@@ -228,7 +250,7 @@ public final class Main {
 
     private void initializeDatabase(Arguments input) throws IOException {
         sqlite(input, load(input)).initialize();
-        System.out.println("SQLite schema ready.");
+        System.out.println(console.green("SQLite schema ready."));
     }
 
     private Program loadForExecution(Arguments input) throws IOException {
@@ -290,8 +312,9 @@ public final class Main {
         // Without a name in jingle.toml, use the directory name, also when the argument is a dot.
         String name = new Dependencies(project).projectName()
                 .orElseGet(() -> WebUi.nameOf(project.toAbsolutePath().normalize()));
-        var console = new WebUi(program, name);
-        new LocalServer(program::evaluate, console, JSON, new ServerLog(System.err, format, JSON), access)
-                .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out);
+        var webUi = new WebUi(program, name);
+        var log = new ServerLog(System.err, format, JSON, console);
+        new LocalServer(program::evaluate, console, webUi, JSON, log, access)
+                .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
     }
 }

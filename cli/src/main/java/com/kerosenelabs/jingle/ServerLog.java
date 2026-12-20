@@ -23,11 +23,17 @@ final class ServerLog {
     private final PrintStream out;
     private final Format format;
     private final ObjectMapper json;
+    private final Console console;
 
     ServerLog(PrintStream out, Format format, ObjectMapper json) {
+        this(out, format, json, new Console(false));
+    }
+
+    ServerLog(PrintStream out, Format format, ObjectMapper json, Console console) {
         this.out = out;
         this.format = format;
         this.json = json;
+        this.console = console;
     }
 
     void started(String address) {
@@ -125,7 +131,9 @@ final class ServerLog {
         String time = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
         String line = switch (format) {
             // No value needs quoting. Templates, codes, names and class names cannot contain spaces.
-            case TEXT -> "%s %-5s %s %s".formatted(time, level, event, fields.entrySet().stream()
+            case TEXT -> console.isColor()
+                    ? formatColoredText(time, level, event, fields)
+                    : "%s %-5s %s %s".formatted(time, level, event, fields.entrySet().stream()
                     .map(field -> field.getKey() + "=" + field.getValue()).collect(Collectors.joining(" ")));
             case JSON -> {
                 var entry = new LinkedHashMap<String, Object>();
@@ -142,5 +150,51 @@ final class ServerLog {
         };
         out.println(line);
         out.flush();
+    }
+
+    private String formatColoredText(String time, Level level, String event, Map<String, Object> fields) {
+        String paddedLevel = String.format("%-5s", level);
+        String coloredLevel = switch (level) {
+            case INFO -> console.blue(paddedLevel);
+            case WARN -> console.bold(console.yellow(paddedLevel));
+            case ERROR -> console.bold(console.red(paddedLevel));
+        };
+        String coloredEvent = switch (event) {
+            case "server_started" -> console.bold(console.green(event));
+            case "server_stopped" -> console.bold(console.purple(event));
+            case "worker_failed" -> console.bold(console.red(event));
+            case "malformed_request" -> console.bold(console.yellow(event));
+            default -> console.bold(event);
+        };
+        String formattedFields = fields.entrySet().stream()
+                .map(field -> console.dim(field.getKey() + "=") + colorField(field.getKey(), field.getValue()))
+                .collect(Collectors.joining(" "));
+        return "%s %s %s %s".formatted(console.dim(time), coloredLevel, coloredEvent, formattedFields);
+    }
+
+    private String colorField(String key, Object raw) {
+        String value = String.valueOf(raw);
+        return switch (key) {
+            case "status" -> colorStatus(value);
+            case "method" -> console.bold(console.gold(value));
+            case "route", "address" -> console.cyan(value);
+            case "code", "error" -> console.red(value);
+            case "id" -> console.dim(value);
+            case "duration_ms", "uptime_ms" -> console.purple(value);
+            default -> value;
+        };
+    }
+
+    private String colorStatus(String value) {
+        try {
+            int code = Integer.parseInt(value);
+            if (code >= 500) return console.bold(console.red(value));
+            if (code >= 400) return console.bold(console.yellow(value));
+            if (code >= 300) return console.cyan(value);
+            if (code >= 200) return console.green(value);
+        } catch (NumberFormatException ignored) {
+            // Leave non-numeric values uncolored.
+        }
+        return value;
     }
 }

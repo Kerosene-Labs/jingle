@@ -3,42 +3,330 @@
 @source "../java/com/kerosenelabs/jingle/ui/HtmlRenderer.java";
 
 @theme {
-  --font-sans: Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif;
-  --color-page: #ffffff;
-  --color-panel: #eef4f1;
-  --color-ink: #12241e;
-  --color-soft: #50645c;
-  --color-line: #c3d1cb;
-  --color-edge: #768c82;
-  --color-band: #0b4a3a;
-  --color-on-band: #f2faf6;
-  --color-mark: #e0a52e;
-  --color-brand: #0b5d48;
+  --font-sans: Inter, "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  --color-page: #f6f3fd;
+  --color-panel: #ffffff;
+  --color-ink: #1a0d38;
+  --color-soft: #5f4f85;
+  --color-line: #e2daf5;
+  --color-edge: #c4b5e6;
+  --color-band: #28067e;
+  --color-on-band: #fff8e7;
+  --color-mark: #ffaa00;
+  --color-brand: #4b18c4;
   --color-on-brand: #ffffff;
-  --color-bad: #a62b3d;
+  --color-bad: #b4233c;
   --color-on-bad: #ffffff;
-  --color-bad-panel: #fbecee;
+  --color-bad-panel: #fff1f3;
+  --color-tint: #efe9fc;
+  --color-glow: rgba(75, 24, 196, 0.10);
+  --color-shadow: rgba(31, 10, 82, 0.08);
 }
 
 @layer base {
   :root { color-scheme: light dark; }
   @media (prefers-color-scheme: dark) {
     :root {
-      --color-page: #0f1c18;
-      --color-panel: #182b25;
-      --color-ink: #eaf3ef;
-      --color-soft: #a3b8af;
-      --color-line: #2f463e;
-      --color-edge: #78928a;
-      --color-band: #0a3a2d;
-      --color-brand: #7fd1b3;
-      --color-on-brand: #0b1f18;
-      --color-bad: #ff9ba6;
+      --color-page: #0c061b;
+      --color-panel: #180d33;
+      --color-ink: #f3eeff;
+      --color-soft: #b2a1db;
+      --color-line: #2d1b57;
+      --color-edge: #4d3585;
+      --color-band: #28067e;
+      --color-brand: #ffaa00;
+      --color-on-brand: #18073f;
+      --color-bad: #ff8ea0;
       --color-on-bad: #35060d;
-      --color-bad-panel: #3a1c22;
+      --color-bad-panel: #2f1224;
+      --color-tint: #221247;
+      --color-glow: rgba(255, 170, 0, 0.10);
+      --color-shadow: rgba(0, 0, 0, 0.40);
     }
   }
   :focus-visible { outline: 3px solid var(--color-mark); outline-offset: 2px; }
+}
+
+/* Jingle brand polish — layered cleanly on top of Tailwind utilities. */
+body {
+  display: flex;
+  flex-direction: column;
+  background-image: radial-gradient(ellipse 80% 420px at 50% 0%, var(--color-glow), transparent 72%);
+  background-repeat: no-repeat;
+  -webkit-font-smoothing: antialiased;
+}
+
+header {
+  background: linear-gradient(135deg, #1b0454 0%, #28067e 52%, #3c0fb0 100%);
+  border-bottom: 1px solid rgba(255, 170, 0, 0.40);
+  box-shadow: 0 4px 24px rgba(18, 4, 56, 0.28);
+}
+
+header > div {
+  justify-content: space-between;
+}
+
+.jingle-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  letter-spacing: -0.02em;
+  transition: opacity 0.15s ease;
+}
+
+.jingle-brand:hover {
+  opacity: 0.92;
+}
+
+.jingle-brand svg {
+  flex-shrink: 0;
+  border-radius: 9px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.30);
+}
+
+header nav a {
+  font-size: 0.975rem;
+  letter-spacing: -0.01em;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+main {
+  flex: 1 0 auto;
+  width: 100%;
+}
+
+main h1 {
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+main h2 {
+  letter-spacing: -0.02em;
+}
+
+/* Home page resource cards */
+main > ul {
+  display: grid;
+  gap: 1rem;
+  border-width: 0;
+}
+
+main > ul > li {
+  background-color: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  padding: 1.35rem 1.6rem;
+  align-items: start;
+  box-shadow: 0 2px 10px var(--color-shadow);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+main > ul > li:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-mark);
+  box-shadow: 0 10px 26px var(--color-shadow);
+}
+
+main > ul > li > a {
+  letter-spacing: -0.015em;
+  text-decoration: none;
+}
+
+main > ul > li > ul {
+  gap: 0.55rem;
+}
+
+main > ul > li > ul a {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.8rem;
+  border-radius: 9999px;
+  background-color: var(--color-tint);
+  border: 1px solid var(--color-line);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+main > ul > li > ul a:hover {
+  background-color: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+/* Sub-action tabs */
+main > nav {
+  gap: 0.35rem 1.5rem;
+}
+
+main > nav a {
+  font-size: 0.975rem;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+/* Forms & inputs */
+form {
+  background-color: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  padding: 1.75rem;
+  box-shadow: 0 4px 16px var(--color-shadow);
+}
+
+form label {
+  font-size: 0.925rem;
+}
+
+form input[type="text"],
+form textarea {
+  border-radius: 10px;
+  font-size: 0.975rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+form input[type="text"]:focus,
+form textarea:focus {
+  outline: none;
+  border-color: var(--color-mark);
+  box-shadow: 0 0 0 3px rgba(255, 170, 0, 0.32);
+}
+
+form input[aria-invalid="true"]:focus,
+form textarea[aria-invalid="true"]:focus {
+  border-color: var(--color-bad);
+  box-shadow: 0 0 0 3px rgba(180, 35, 60, 0.25);
+}
+
+form button[type="submit"] {
+  border-radius: 10px;
+  padding: 0.65rem 1.4rem;
+  font-size: 0.975rem;
+  box-shadow: 0 2px 10px var(--color-shadow);
+  transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+form button[type="submit"]:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 6px 18px var(--color-shadow);
+}
+
+form button[type="submit"]:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Result panels, cards & alerts */
+#action .bg-panel {
+  border: 1px solid var(--color-line);
+  border-top: 3px solid var(--color-mark);
+  border-radius: 14px;
+  box-shadow: 0 4px 18px var(--color-shadow);
+}
+
+#action > .grid > * {
+  min-width: 0;
+}
+
+#action [role="status"]:has(table) {
+  grid-column: 1 / -1;
+}
+
+[role="alert"] {
+  border: 1px solid var(--color-bad);
+  border-top: 3px solid var(--color-bad);
+  border-radius: 14px;
+  box-shadow: 0 4px 16px var(--color-shadow);
+}
+
+/* Tables & detail lists */
+table {
+  font-size: 0.925rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: max-content;
+}
+
+thead tr {
+  background-color: var(--color-tint);
+}
+
+th {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-soft);
+  padding: 0.7rem 1rem;
+  white-space: nowrap;
+  border-bottom: 2px solid var(--color-line);
+}
+
+th:first-child { border-top-left-radius: 8px; }
+th:last-child { border-top-right-radius: 8px; }
+
+td {
+  padding: 0.75rem 1rem;
+  font-size: 0.925rem;
+  border-bottom: 1px solid var(--color-line);
+  white-space: nowrap;
+}
+
+td .wrap-anywhere {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+tbody tr {
+  transition: background-color 0.12s ease;
+}
+
+tbody tr:hover {
+  background-color: var(--color-tint);
+}
+
+dl > div {
+  padding-block: 0.45rem;
+  border-bottom: 1px solid var(--color-line);
+}
+
+dl > div:last-child {
+  border-bottom: none;
+}
+
+dt {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+dd {
+  font-size: 0.95rem;
+}
+
+/* Footer */
+.jingle-footer {
+  margin-top: 2rem;
+  padding: 1.5rem 0 2rem;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-soft);
+  font-size: 0.875rem;
+}
+
+.jingle-footer strong {
+  color: var(--color-brand);
+}
+
+.jingle-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background-color: var(--color-mark);
+  margin-right: 0.45rem;
+  vertical-align: middle;
 }
 
 /* htmx injects these rules itself by default, which the Content-Security-Policy forbids. */

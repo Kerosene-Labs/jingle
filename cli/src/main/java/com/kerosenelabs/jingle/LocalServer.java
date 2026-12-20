@@ -28,6 +28,7 @@ import java.util.function.Function;
 final class LocalServer extends RequestHandler {
     static final String REQUEST_ID = "X-Request-Id";
     private final Function<Program.Input, Program.Outcome> service;
+    private final Console console;
     private final WebUi webUi;
     private final ObjectMapper json;
     private final ServerLog log;
@@ -35,16 +36,17 @@ final class LocalServer extends RequestHandler {
     private final AtomicLong requests = new AtomicLong();
 
     LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
-        this(service, null, json, log);
+        this(service, new Console(false), null, json, log, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log) {
-        this(service, webUi, json, log, null);
+        this(service, new Console(false), webUi, json, log, null);
     }
 
-    LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log,
-                SharedAccess access) {
+    LocalServer(Function<Program.Input, Program.Outcome> service, Console console, WebUi webUi, ObjectMapper json,
+                ServerLog log, SharedAccess access) {
         this.service = service;
+        this.console = console;
         this.webUi = webUi;
         this.json = json;
         this.log = log;
@@ -52,6 +54,10 @@ final class LocalServer extends RequestHandler {
     }
 
     void serve(InetAddress address, int port, LocalTls tls, PrintStream out) throws IOException {
+        serve(address, port, tls, out, "dev");
+    }
+
+    void serve(InetAddress address, int port, LocalTls tls, PrintStream out, String version) throws IOException {
         if (!address.isLoopbackAddress() && (tls.certificate() != null || access == null)) {
             throw new IOException("A non-loopback listener requires a configured TLS identity and shared access.");
         }
@@ -66,12 +72,18 @@ final class LocalServer extends RequestHandler {
         try (var listener = (SSLServerSocket) tls.context().getServerSocketFactory()
                 .createServerSocket(port, 32, address)) {
             listener.setEnabledProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
-            if (tls.certificate() != null) out.println("Certificate: " + tls.certificate());
-            String bound = host + ":" + listener.getLocalPort();
-            out.println("Listening on https://" + bound);
-            if (webUi != null) {
-                out.println("Web UI: https://" + bound + Program.WEB_PREFIX);
+            if (console.isColor()) {
+                console.printBanner(out, version, "Write less. Get some REST.");
             }
+            if (tls.certificate() != null) {
+                out.println(console.dim("Certificate: ") + console.cyan(tls.certificate().toString()));
+            }
+            String bound = host + ":" + listener.getLocalPort();
+            out.println(console.green("Listening on ") + console.bold(console.cyan("https://" + bound)));
+            if (webUi != null) {
+                out.println(console.purple("Web UI: ") + console.bold(console.gold("https://" + bound + Program.WEB_PREFIX)));
+            }
+            if (console.isColor()) out.println();
             out.flush();
             serveLogged(server, listener, bound);
         } catch (BindException e) {

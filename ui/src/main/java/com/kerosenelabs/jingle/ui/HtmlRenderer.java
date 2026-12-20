@@ -263,6 +263,16 @@ final class HtmlRenderer {
                 + (current ? on : off) + "\">" + escape(label) + "</a>\n";
     }
 
+    private static final String LOGO_SVG = "<svg width=\"30\" height=\"30\" viewBox=\"0 0 64 64\" aria-hidden=\"true\" focusable=\"false\">"
+            + "<rect width=\"64\" height=\"64\" rx=\"16\" fill=\"#28067e\" stroke=\"#ffaa00\" stroke-opacity=\"0.35\" stroke-width=\"2\"/>"
+            + "<path d=\"M33 17h14v24c0 9-6.5 14-15.5 14S16 50 16 42h8.5c0 3.5 2.7 6 7 6 4.2 0 7-2.5 7-7V25H33z\" fill=\"#ffaa00\"/>"
+            + "<path d=\"M24 23c-4 0-6.5 3-6.5 6.8v3.4L15 36.2c-.6.7-.1 1.8.8 1.8h16.4c.9 0 1.4-1.1.8-1.8l-2.5-3v-3.4c0-3.8-2.5-6.8-6.5-6.8z\" fill=\"#ffaa00\"/>"
+            + "<circle cx=\"24\" cy=\"21.5\" r=\"2\" fill=\"#ffaa00\"/>"
+            + "<circle cx=\"24\" cy=\"40.5\" r=\"2.6\" fill=\"#ffaa00\"/>"
+            + "<path d=\"M13 24c0-4 3-7.5 7-8.5\" fill=\"none\" stroke=\"#ffaa00\" stroke-width=\"2.6\" stroke-linecap=\"round\"/>"
+            + "<path d=\"M9 24c0-6.2 4.6-11.2 10.6-12.5\" fill=\"none\" stroke=\"#ffaa00\" stroke-width=\"2.4\" stroke-linecap=\"round\" opacity=\"0.8\"/>"
+            + "</svg>";
+
     private String page(String title, Console.Section current, String content) {
         var sections = new StringBuilder();
         for (var section : console.sections()) {
@@ -277,8 +287,12 @@ final class HtmlRenderer {
                 + "<script src=\"" + Program.WEB_PREFIX + "/_assets/htmx.min.js?v=" + WebUi.ASSET_VERSION + "\" defer></script>\n</head>\n"
                 + "<body class=\"min-h-screen bg-page font-sans text-lg text-ink\">\n"
                 + "<header class=\"bg-band text-on-band\"><div class=\"mx-auto flex max-w-5xl flex-wrap items-center gap-x-10 gap-y-1 px-5 pt-3\">\n"
-                + link(Program.WEB_PREFIX, console.name(), "border-b-4 border-transparent py-2 text-2xl font-bold")
+                + "<a href=\"" + escape(Program.WEB_PREFIX) + "\" class=\"jingle-brand border-b-4 border-transparent py-2 text-2xl font-bold\">"
+                + LOGO_SVG + "<span>" + escape(console.name()) + "</span></a>"
                 + "\n<nav aria-label=\"Main\" class=\"flex flex-wrap gap-x-6\">\n" + sections + "</nav>\n</div></header>\n"
-                + "<main class=\"mx-auto max-w-5xl px-5 py-10\">\n" + content + "</main>\n</body>\n</html>\n";
+                + "<main class=\"mx-auto max-w-5xl px-5 py-10\">\n" + content + "</main>\n"
+                + "<footer class=\"jingle-footer\"><div class=\"mx-auto max-w-5xl px-5\">"
+                + "<span class=\"jingle-dot\" aria-hidden=\"true\"></span> Powered by <strong>Jingle</strong>"
+                + "</div></footer>\n</body>\n</html>\n";
     }
 }
