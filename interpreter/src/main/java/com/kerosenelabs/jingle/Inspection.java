@@ -12,7 +12,11 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
             this(token.file(), token.line() + 1, token.column() + 1);
         }
     }
-    public record Shape(String name, Map<String, String> fields, Location source) {}
+    public record Shape(String name, Map<String, String> fields, List<String> choices, Location source) {
+        public Shape(String name, Map<String, String> fields, Location source) {
+            this(name, fields, List.of(), source);
+        }
+    }
     public record Input(String name, String type, String source, boolean optional) {
         public Input(String name, String type, String source) { this(name, type, source, false); }
     }
@@ -33,7 +37,8 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
             var fields = new LinkedHashMap<String, String>();
             shape.fields().forEach((name, type) -> fields.put(name, type.type() instanceof Ast.Scalar scalar
                     ? scalar.name() : type.type().spelling()));
-            return new Shape(shape.name().text(), Collections.unmodifiableMap(fields), new Location(shape.name()));
+            return new Shape(shape.name().text(), Collections.unmodifiableMap(fields), shape.choices(),
+                    new Location(shape.name()));
         }).toList();
         return new Inspection(program.tree.scopes().stream().map(Ast.Scope::resource)
                 .filter(java.util.Objects::nonNull).map(Lexer.Token::text).distinct().toList(),

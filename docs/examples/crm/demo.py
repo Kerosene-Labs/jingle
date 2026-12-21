@@ -68,10 +68,10 @@ def money(cents: int) -> str:
 
 
 def pipeline(database: Path) -> None:
-    companies = {row["id"]: row["name"] for row in records(database, "companies")}
-    deals = {row["id"]: row for row in records(database, "deals")}
+    companies = {row["id"]: row["name"] for row in records(database, "sales/companies")}
+    deals = {row["id"]: row for row in records(database, "sales/deals")}
     activities = [
-        row for row in records(database, "activities")
+        row for row in records(database, "ops/activities")
         if "followUpOn" in row and not row["complete"]
         and deals[row["dealId"]]["stage"] not in ("won", "lost")
     ]

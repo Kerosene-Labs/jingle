@@ -72,7 +72,7 @@ public final class ResourceChecker {
         }
 
         private void definition(String file, String source, boolean named) {
-            var parser = new Parser(file, source, symbols, libraries);
+            var parser = new Parser(file, source, symbols, libraries, shapes);
             parser.section(section);
             resource = parser.resource(pending);
             web = parser.web();

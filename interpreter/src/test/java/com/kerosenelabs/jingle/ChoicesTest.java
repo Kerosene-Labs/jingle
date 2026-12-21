@@ -75,4 +75,48 @@ class ChoicesTest {
                 """));
         assertEquals("JGL210", badDefault.diagnostic().code());
     }
+
+    @Test
+    void supportsReusableChoiceTypeDeclarationsAndPatchUpdate() {
+        var checker = new ResourceChecker();
+        checker.type("types/priority.jgl", """
+                choice Priority
+                    "low"
+                    "medium"
+                    "high"
+                """);
+        checker.newScope().definition("resources/tickets/ticket.jgl", """
+                persistent web resource Ticket
+                    has id as UUID automatically generated
+                    has title as Text required
+                    has priority as Priority default "medium"
+                    allow public to create
+                    allow public to update
+                    allow public to find
+                """);
+        var program = checker.check();
+        var model = program.models().getFirst();
+        var priority = model.columns().stream().filter(c -> c.name().equals("priority")).findFirst().orElseThrow();
+        assertEquals(List.of("low", "medium", "high"), priority.choices());
+        assertEquals("medium", priority.defaultValue());
+
+        // PATCH / update leaves omitted fields out of call.fields() and does not apply defaults.
+        var patch = Persistence.bind(model, Storage.Operation.UPDATE, Map.of("priority", "high"));
+        assertEquals(Map.of("priority", "high"), patch.fields());
+        assertFalse(patch.fields().containsKey("title"));
+
+        // Invalid choice on PATCH is still rejected.
+        var badPatch = assertThrows(Request.BadInput.class, () -> Persistence.bind(model, Storage.Operation.UPDATE,
+                Map.of("priority", "urgent")));
+        assertEquals("invalid_input", badPatch.failure().code());
+        assertEquals("priority", badPatch.failure().field());
+
+        // Duplicate choice in declaration fails with JGL203.
+        var dupChoice = assertThrows(SourceError.class, () -> new ResourceChecker().type("types/bad.jgl", """
+                choice Bad
+                    "a"
+                    "a"
+                """));
+        assertEquals("JGL203", dupChoice.diagnostic().code());
+    }
 }

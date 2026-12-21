@@ -22,6 +22,7 @@ final class Parser {
     private final List<Token> tokens;
     private final Symbols symbols;
     private final ClassLoader libraries;
+    private final Map<String, Shape> shapes;
     private int position;
     private String resource;
     private String section;
@@ -35,7 +36,12 @@ final class Parser {
     }
 
     Parser(String file, String source, Symbols symbols, ClassLoader libraries) {
+        this(file, source, symbols, libraries, Map.of());
+    }
+
+    Parser(String file, String source, Symbols symbols, ClassLoader libraries, Map<String, Shape> shapes) {
         this.libraries = libraries;
+        this.shapes = shapes == null ? Map.of() : shapes;
         tokens = Layout.of(source, file);
         this.symbols = symbols;
     }
@@ -45,6 +51,7 @@ final class Parser {
         position = source.position;
         symbols = source.symbols;
         libraries = source.libraries;
+        shapes = source.shapes;
         resource = source.resource;
         section = source.section;
     }
@@ -56,6 +63,28 @@ final class Parser {
     Shape shape() {
         blankLines();
         rejectImport("Type files cannot import names.");
+        if (take("choice")) {
+            Token name = newName(Map.of());
+            if (!name.text().matches("[A-Z][A-Za-z0-9]*")) throw new SourceError(name, "JGL203", "Use a PascalCase choice name.");
+            endLine();
+            open();
+            var values = new ArrayList<String>();
+            var seen = new LinkedHashSet<String>();
+            while (at(Kind.STRING)) {
+                Token optionToken = current();
+                String option = string();
+                if (option.isBlank()) throw new SourceError(optionToken, "JGL203", "Choice values cannot be blank.");
+                if (option.length() > Persistence.MAX_TEXT_FIELD) throw new SourceError(optionToken, "JGL203", "Choice values are too long.");
+                if (!seen.add(option)) throw new SourceError(optionToken, "JGL203", "Duplicate choice value '" + option + "'.");
+                values.add(option);
+                endLine();
+            }
+            if (values.isEmpty()) throw syntax("Declare at least one choice value as a quoted string.");
+            close();
+            rejectImport("Type files cannot import names.");
+            if (!at(Kind.EOF)) throw new SourceError(current(), "JGL203", "Declare exactly one choice per file.");
+            return new Shape(name, Map.of(), List.copyOf(values), previousLineEnd());
+        }
         expect("type");
         Token name = newName(Map.of());
         if (!name.text().matches("[A-Z][A-Za-z0-9]*")) throw new SourceError(name, "JGL203", "Use a PascalCase type name.");
@@ -168,18 +197,24 @@ final class Parser {
                 type = Storage.Type.TEXT;
                 choices = List.copyOf(values);
             } else {
-                type = switch (typeAt.text()) {
-                    case "Text" -> Storage.Type.TEXT;
-                    case "Number" -> Storage.Type.INTEGER;
-                    case "Boolean" -> Storage.Type.BOOLEAN;
-                    case "UUID" -> Storage.Type.UUID;
-                    case "Email" -> Storage.Type.EMAIL;
-                    case "URL" -> Storage.Type.URL;
-                    case "Timestamp" -> Storage.Type.TIMESTAMP;
-                    case "Decimal" -> Storage.Type.DECIMAL;
-                    default -> throw new SourceError(typeAt, "JGL210",
-                            "Use Text, Number, Boolean, UUID, Email, URL, Timestamp, Decimal or one of \"...\" for a stored field.");
-                };
+                Shape namedChoice = shapes.get(typeAt.text());
+                if (namedChoice != null && namedChoice.isChoice()) {
+                    type = Storage.Type.TEXT;
+                    choices = namedChoice.choices();
+                } else {
+                    type = switch (typeAt.text()) {
+                        case "Text" -> Storage.Type.TEXT;
+                        case "Number" -> Storage.Type.INTEGER;
+                        case "Boolean" -> Storage.Type.BOOLEAN;
+                        case "UUID" -> Storage.Type.UUID;
+                        case "Email" -> Storage.Type.EMAIL;
+                        case "URL" -> Storage.Type.URL;
+                        case "Timestamp" -> Storage.Type.TIMESTAMP;
+                        case "Decimal" -> Storage.Type.DECIMAL;
+                        default -> throw new SourceError(typeAt, "JGL210",
+                                "Use Text, Number, Boolean, UUID, Email, URL, Timestamp, Decimal, a choice type, or one of \"...\" for a stored field.");
+                    };
+                }
                 position++;
             }
             if (name.text().equals("id")) {
@@ -257,7 +292,7 @@ final class Parser {
                     throw new IllegalArgumentException();
                 }
             } catch (IllegalArgumentException invalid) {
-                throw new SourceError(action, "JGL210", "Expected create, find, list, replace or delete.");
+                throw new SourceError(action, "JGL210", "Expected create, find, list, update, replace or delete.");
             }
             position++;
             if (operations.putIfAbsent(operation, action) != null) {

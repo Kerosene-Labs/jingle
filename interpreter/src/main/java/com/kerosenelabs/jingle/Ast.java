@@ -59,7 +59,12 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     enum LogicalOperator { AND, OR }
     enum MathOperator { PLUS, MINUS, TIMES, DIVIDED_BY }
 
-    record Shape(Token name, Map<String, Property> fields, Token end) {}
+    record Shape(Token name, Map<String, Property> fields, List<String> choices, Token end) {
+        Shape(Token name, Map<String, Property> fields, Token end) {
+            this(name, fields, List.of(), end);
+        }
+        boolean isChoice() { return !choices.isEmpty(); }
+    }
     record Property(Token name, Type type) {}
     /** One name requested from another file. The path token keeps its quotes and escapes. */
     record Import(Token name, Token path) {}

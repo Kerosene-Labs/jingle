@@ -192,7 +192,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             var effects = new ArrayList<Effect>();
             if (endpoint.storage() != null) effects.add(switch (endpoint.storage()) {
                 case FIND, LIST -> Effect.READ_STORAGE;
-                case CREATE, REPLACE, DELETE -> Effect.WRITE_STORAGE;
+                case CREATE, UPDATE, REPLACE, DELETE -> Effect.WRITE_STORAGE;
             });
             for (var input : endpoint.inputs()) {
                 var effect = switch (input.source()) {

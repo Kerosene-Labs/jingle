@@ -34,6 +34,10 @@ final class OpenApi {
         doc.put("paths", paths);
         var schemas = new LinkedHashMap<String, Object>();
         for (var type : inspection.types()) {
+            if (!type.choices().isEmpty()) {
+                schemas.put(type.name(), Map.of("type", "string", "enum", type.choices()));
+                continue;
+            }
             var properties = new LinkedHashMap<String, Object>();
             var required = new ArrayList<String>();
             for (var entry : type.fields().entrySet()) {

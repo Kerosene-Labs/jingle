@@ -26,11 +26,19 @@ public interface Storage {
         }
     }
 
-    enum Operation { CREATE, FIND, LIST, REPLACE, DELETE }
+    enum Operation { CREATE, FIND, LIST, UPDATE, REPLACE, DELETE }
 
-    record Call(Model model, Operation operation, UUID id, Map<String, Object> fields, UUID after, int limit) {
+    record AuditEntry(String id, String resource, String recordId, String operation, String actor,
+                      String changesJson, String createdAt) {}
+
+    record Call(Model model, Operation operation, UUID id, Map<String, Object> fields, UUID after, int limit,
+                String actor) {
         public Call {
             fields = Map.copyOf(fields);
+        }
+
+        public Call(Model model, Operation operation, UUID id, Map<String, Object> fields, UUID after, int limit) {
+            this(model, operation, id, fields, after, limit, null);
         }
     }
 

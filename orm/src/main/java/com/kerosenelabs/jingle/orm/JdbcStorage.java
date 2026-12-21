@@ -148,6 +148,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
                         verifyMetadata(actual);
                     }
                 }
+                ensureAuditTable(sql);
             });
         } catch (DataAccessException | SQLException failure) {
             throw new IOException("Could not initialize database storage. Check the connection settings and permissions.", failure);
@@ -280,7 +281,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             return switch (call.operation()) {
                 case FIND -> fetch(sql, mapping, call.id().toString());
                 case LIST -> page(sql, mapping, call);
-                case CREATE, REPLACE, DELETE -> sql.transactionResult(tx -> write(using(tx), mapping, call));
+                case CREATE, UPDATE, REPLACE, DELETE -> sql.transactionResult(tx -> write(using(tx), mapping, call));
             };
         } catch (DataAccessException | SQLException failure) {
             return classifyFailure(failure);
@@ -309,14 +310,100 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return Result.Status.FAILED;
     }
 
+    private static final org.jooq.Table<?> AUDIT_TABLE = table(name("_jingle_audit_log"));
+    private static final Field<String> AUDIT_ID = field(name("id"), String.class);
+    private static final Field<String> AUDIT_RESOURCE = field(name("resource"), String.class);
+    private static final Field<String> AUDIT_RECORD_ID = field(name("record_id"), String.class);
+    private static final Field<String> AUDIT_OPERATION = field(name("operation"), String.class);
+    private static final Field<String> AUDIT_ACTOR = field(name("actor"), String.class);
+    private static final Field<String> AUDIT_CHANGES = field(name("changes_json"), String.class);
+    private static final Field<String> AUDIT_CREATED_AT = field(name("created_at"), String.class);
+    private static final com.fasterxml.jackson.core.JsonFactory JSON = new com.fasterxml.jackson.core.JsonFactory();
+
+    private static void ensureAuditTable(DSLContext sql) {
+        sql.createTableIfNotExists(AUDIT_TABLE)
+                .column(AUDIT_ID.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(AUDIT_RESOURCE.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(AUDIT_RECORD_ID.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(AUDIT_OPERATION.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(AUDIT_ACTOR.getName(), SQLDataType.VARCHAR.nullable(true))
+                .column(AUDIT_CHANGES.getName(), SQLDataType.CLOB.nullable(false))
+                .column(AUDIT_CREATED_AT.getName(), SQLDataType.VARCHAR.nullable(false))
+                .primaryKey(AUDIT_ID)
+                .execute();
+    }
+
+    private static String encodeJson(Map<String, Object> payload) {
+        var out = new java.io.StringWriter();
+        try (var gen = JSON.createGenerator(out)) {
+            gen.writeStartObject();
+            if (payload != null) {
+                for (var entry : payload.entrySet()) {
+                    gen.writeFieldName(entry.getKey());
+                    Object val = entry.getValue();
+                    if (val == null) gen.writeNull();
+                    else if (val instanceof Boolean b) gen.writeBoolean(b);
+                    else if (val instanceof Number n) gen.writeNumber(n.toString());
+                    else gen.writeString(String.valueOf(val));
+                }
+            }
+            gen.writeEndObject();
+        } catch (IOException e) {
+            return "{}";
+        }
+        return out.toString();
+    }
+
+    private static void recordAudit(DSLContext sql, Call call, String recordId, Map<String, Object> payload) {
+        ensureAuditTable(sql);
+        sql.insertInto(AUDIT_TABLE)
+                .set(AUDIT_ID, UUID.randomUUID().toString())
+                .set(AUDIT_RESOURCE, call.model().name())
+                .set(AUDIT_RECORD_ID, recordId)
+                .set(AUDIT_OPERATION, call.operation().name())
+                .set(AUDIT_ACTOR, call.actor())
+                .set(AUDIT_CHANGES, encodeJson(payload))
+                .set(AUDIT_CREATED_AT, java.time.Instant.now().toString())
+                .execute();
+    }
+
+    /** Returns recent audit log entries newest-first, optionally filtered by resource and/or record ID. */
+    public List<AuditEntry> auditLog(String resource, String recordId, int limit) throws IOException {
+        int capped = Math.max(1, Math.min(limit <= 0 ? 50 : limit, 200));
+        try (var db = open(false)) {
+            var sql = context(db);
+            ensureAuditTable(sql);
+            var condition = noCondition();
+            if (resource != null && !resource.isBlank()) condition = condition.and(AUDIT_RESOURCE.eq(resource));
+            if (recordId != null && !recordId.isBlank()) condition = condition.and(AUDIT_RECORD_ID.eq(recordId));
+            return sql.select(AUDIT_ID, AUDIT_RESOURCE, AUDIT_RECORD_ID, AUDIT_OPERATION,
+                            AUDIT_ACTOR, AUDIT_CHANGES, AUDIT_CREATED_AT)
+                    .from(AUDIT_TABLE)
+                    .where(condition)
+                    .orderBy(AUDIT_CREATED_AT.desc(), AUDIT_ID.desc())
+                    .limit(capped)
+                    .fetch(row -> new AuditEntry(
+                            row.get(AUDIT_ID), row.get(AUDIT_RESOURCE), row.get(AUDIT_RECORD_ID),
+                            row.get(AUDIT_OPERATION), row.get(AUDIT_ACTOR), row.get(AUDIT_CHANGES),
+                            row.get(AUDIT_CREATED_AT)));
+        } catch (DataAccessException | SQLException failure) {
+            throw new IOException("Could not read audit log.", failure);
+        }
+    }
+
     private static Result write(DSLContext sql, Mapping mapping, Call call) {
         if (call.operation() == Operation.DELETE) {
-            return sql.deleteFrom(mapping.table()).where(ID.eq(call.id().toString())).execute() == 0
-                    ? Result.Status.MISSING : Result.Status.DELETED;
+            String id = call.id().toString();
+            int deleted = sql.deleteFrom(mapping.table()).where(ID.eq(id)).execute();
+            if (deleted == 0) return Result.Status.MISSING;
+            recordAudit(sql, call, id, Map.of());
+            return Result.Status.DELETED;
         }
+        boolean partial = call.operation() == Operation.UPDATE;
         var values = new LinkedHashMap<Field<?>, Object>();
         for (int i = 0; i < mapping.model().columns().size(); i++) {
             var column = mapping.model().columns().get(i);
+            if (partial && !call.fields().containsKey(column.name())) continue;
             var value = call.fields().get(column.name());
             values.put(mapping.fields().get(i + 1), value instanceof Boolean b ? (b ? 1L : 0L) : value);
         }
@@ -324,12 +411,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             var id = UUID.randomUUID().toString();
             values.put(ID, id);
             sql.insertInto(mapping.table()).set(values).execute();
+            recordAudit(sql, call, id, call.fields());
             return fetch(sql, mapping, id);
         }
         String id = call.id().toString();
         if (values.isEmpty()) return fetch(sql, mapping, id);
-        return sql.update(mapping.table()).set(values).where(ID.eq(id)).execute() == 0
-                ? Result.Status.MISSING : fetch(sql, mapping, id);
+        int updated = sql.update(mapping.table()).set(values).where(ID.eq(id)).execute();
+        if (updated == 0) return Result.Status.MISSING;
+        recordAudit(sql, call, id, call.fields());
+        return fetch(sql, mapping, id);
     }
 
     private static Result fetch(DSLContext sql, Mapping mapping, String id) {

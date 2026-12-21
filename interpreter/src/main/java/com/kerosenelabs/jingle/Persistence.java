@@ -39,11 +39,12 @@ final class Persistence {
                 var method = switch (operation) {
                     case CREATE -> Program.Method.POST;
                     case FIND, LIST -> Program.Method.GET;
+                    case UPDATE -> Program.Method.PATCH;
                     case REPLACE -> Program.Method.PUT;
                     case DELETE -> Program.Method.DELETE;
                 };
-                boolean single = operation == Storage.Operation.FIND || operation == Storage.Operation.REPLACE
-                        || operation == Storage.Operation.DELETE;
+                boolean single = operation == Storage.Operation.FIND || operation == Storage.Operation.UPDATE
+                        || operation == Storage.Operation.REPLACE || operation == Storage.Operation.DELETE;
                 var segments = new ArrayList<String>();
                 if (section != null && !section.isEmpty()) {
                     for (String part : section.split("/")) segments.add(part);
@@ -53,7 +54,8 @@ final class Persistence {
                 var route = new Route(method, List.copyOf(segments),
                         single ? Map.of("id", at) : Map.of());
                 if (single) inputs.add(new Binding(synthetic("id", at), Scalar.TEXT, Source.PATH));
-                if (operation == Storage.Operation.CREATE || operation == Storage.Operation.REPLACE) {
+                if (operation == Storage.Operation.CREATE || operation == Storage.Operation.UPDATE
+                        || operation == Storage.Operation.REPLACE) {
                     for (var field : fields) {
                         var column = field.column();
                         var type = switch (column.type()) {
@@ -66,7 +68,8 @@ final class Persistence {
                             case BOOLEAN -> Scalar.BOOLEAN;
                         };
                         inputs.add(new Binding(field.name(), type, Source.BODY,
-                                column.optional() || column.defaultValue() != null));
+                                operation == Storage.Operation.UPDATE || column.optional()
+                                        || column.defaultValue() != null));
                     }
                 }
                 if (operation == Storage.Operation.LIST) {
@@ -91,10 +94,13 @@ final class Persistence {
         long limit = operation == Storage.Operation.LIST ? (Long) input.getOrDefault("limit", 25L) : 0;
         if (operation == Storage.Operation.LIST && (limit < 1 || limit > 100)) throw new Request.BadInput("invalid_input", "limit");
         var fields = new LinkedHashMap<String, Object>();
-        if (operation == Storage.Operation.CREATE || operation == Storage.Operation.REPLACE) {
+        if (operation == Storage.Operation.CREATE || operation == Storage.Operation.UPDATE
+                || operation == Storage.Operation.REPLACE) {
+            boolean partial = operation == Storage.Operation.UPDATE;
             for (var column : model.columns()) {
                 String name = column.name();
-                Object value = input.getOrDefault(name, column.defaultValue());
+                if (partial && !input.containsKey(name)) continue;
+                Object value = partial ? input.get(name) : input.getOrDefault(name, column.defaultValue());
                 if (value == null) continue;
                 if (column.type() == Storage.Type.UUID) value = uuid(value, name).toString();
                 if (value instanceof String text && (column.type() == Storage.Type.EMAIL

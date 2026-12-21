@@ -10,7 +10,7 @@ import java.util.Set;
 /** Turns four-space indentation into INDENT and DEDENT tokens so the parser only sees block markers. */
 final class Layout {
     private static final int WIDTH = 4;
-    private static final Set<String> OPENERS = Set.of("persistent", "web", "resource", "type", "function", "endpoint",
+    private static final Set<String> OPENERS = Set.of("persistent", "web", "resource", "type", "choice", "function", "endpoint",
             "for", "if", "else", "match", "on", "every", "schedule");
 
     private Layout() {}
