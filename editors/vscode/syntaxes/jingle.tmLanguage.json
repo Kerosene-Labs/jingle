@@ -1,0 +1,95 @@
+{
+  "name": "Jingle",
+  "scopeName": "source.jingle",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#booleans" },
+    { "include": "#httpMethods" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#identifiers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.jingle",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.jingle",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.jingle",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.jingle",
+          "match": "\\b-?[0-9]+(\\.[0-9]+)?\\b"
+        }
+      ]
+    },
+    "booleans": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.jingle",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "httpMethods": {
+      "patterns": [
+        {
+          "name": "support.function.http.jingle",
+          "match": "\\b(GET|POST|PUT|PATCH|DELETE)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.jingle",
+          "match": "\\b(if|else|for|each|in|add|to|return|match|on|every|day|at|schedule|run|present|absent|success|failure)\\b"
+        },
+        {
+          "name": "keyword.declaration.jingle",
+          "match": "\\b(persistent|web|resource|type|function|endpoint|import|java|from|has|as|be|let|accepts|returns|allow|public|authenticated|role|optional|required|unique|default|references|automatically|generated|path|query|body|with|fails|plus|minus|times|divided|by|and|or|not|is|less|greater|than|equal)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.jingle",
+          "match": "\\b(Text|Number|Boolean|UUID|Email|URL|Timestamp|Decimal|List|Optional|Result|of)\\b"
+        },
+        {
+          "name": "entity.name.type.jingle",
+          "match": "\\b[A-Z][A-Za-z0-9]*\\b"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "variable.other.jingle",
+          "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "name": "jingle-language",
+  "displayName": "Jingle Language Support",
+  "description": "Syntax highlighting and LSP support (CodeLens, inlay hints, folding, formatting, diagnostics, hover, completion) for Jingle (.jgl) files.",
+  "version": "0.1.0",
+  "publisher": "kerosene-labs",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:jingle"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "jingle",
+        "aliases": ["Jingle", "jingle"],
+        "extensions": [".jgl"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "jingle",
+        "scopeName": "source.jingle",
+        "path": "./syntaxes/jingle.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Jingle",
+      "properties": {
+        "jingle.command": {
+          "type": "string",
+          "default": "jingle",
+          "description": "Path to the jingle launcher (or 'java' when passing '-jar ... lsp' in jingle.args)."
+        },
+        "jingle.args": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["lsp"],
+          "description": "Arguments passed to jingle.command to start the stdio language server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.5.0"
+  }
+}
