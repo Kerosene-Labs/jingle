@@ -1,6 +1,8 @@
 persistent web resource Activity
     has dealId as UUID references Deal
-    has kind as Text
+    has kind as one of "meeting", "task", "call", "email", "note"
+    has priority as one of "low", "normal", "high" default "normal"
+    has outcome as one of "completed", "no_answer", "rescheduled", "follow_up_needed" optional
     has summary as Text
     has recordedOn as Text
     has followUpOn as Text optional

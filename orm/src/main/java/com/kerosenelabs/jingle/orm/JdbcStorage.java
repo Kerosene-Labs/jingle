@@ -257,6 +257,11 @@ public final class JdbcStorage implements Storage, AutoCloseable {
                 var valid = field(columnName, Long.class).in(0L, 1L);
                 ddl.constraint(check(column.optional() ? field.isNull().or(valid) : valid));
             }
+            if (!column.choices().isEmpty()) {
+                var field = field(columnName, String.class);
+                var valid = field.in(column.choices());
+                ddl.constraint(check(column.optional() ? field.isNull().or(valid) : valid));
+            }
             if (column.references() != null) {
                 var other = mappings.get(column.references());
                 Constraint fk = foreignKey(columnName).references(name(other.model().table()), name("id"))

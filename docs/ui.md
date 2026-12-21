@@ -87,6 +87,7 @@ Bundled assets served from `/web/_assets/` (with content-hashed URLs):
 | File | Source |
 | --- | --- |
 | `htmx.min.js` | Unmodified `dist/htmx.min.js` from [htmx.org 2.0.11](https://www.npmjs.com/package/htmx.org/v/2.0.11) (0BSD) |
+| `console.js` | Drawer slide-in/slide-out transitions, Escape handling, and the custom confirmation modal that intercepts `hx-confirm` |
 | `styles.css` | Compiled with Tailwind CSS 4.3.5 (MIT) from [`styles.css`](../ui/src/main/tailwind/styles.css) and classes used in `HtmlRenderer` |
 
 Maven does not run Tailwind automatically. If you add new utility classes to `HtmlRenderer`, rebuild and commit `styles.css` (`WebUiTest` fails if a rendered class is missing):

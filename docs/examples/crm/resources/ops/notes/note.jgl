@@ -3,6 +3,8 @@ persistent web resource Note
     has authorEmail as Email
     has content as Text
     has createdAt as Timestamp default "2026-01-01T00:00:00Z"
+    has category as one of "general", "call_summary", "risk", "expansion", "billing" default "general"
+    has visibility as one of "team", "sales_only", "private" default "team"
     has pinned as Boolean default false
 
     allow public to create

@@ -32,10 +32,12 @@ public final class WebUi {
 
     private static final String ASSETS_DIR = "/com/kerosenelabs/jingle/ui/assets/";
     private static final String HTMX_JS = loadAsset("htmx.min.js");
+    private static final String CONSOLE_JS = loadAsset("console.js");
     private static final String STYLES_CSS = loadAsset("styles.css");
 
     /** Changes with the assets, so a browser never pairs new pages with the stylesheet of an older Jingle. */
-    static final String ASSET_VERSION = Integer.toHexString(31 * HTMX_JS.hashCode() + STYLES_CSS.hashCode());
+    static final String ASSET_VERSION = Integer.toHexString(
+            31 * (31 * HTMX_JS.hashCode() + CONSOLE_JS.hashCode()) + STYLES_CSS.hashCode());
 
     private final Program program;
     private final Console console;
@@ -73,6 +75,9 @@ public final class WebUi {
         }
         if (rest.equals("/_assets/htmx.min.js")) {
             return get ? new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, HTMX_JS) : methodNotAllowed("GET");
+        }
+        if (rest.equals("/_assets/console.js")) {
+            return get ? new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, CONSOLE_JS) : methodNotAllowed("GET");
         }
         if (rest.equals("/_assets/styles.css")) {
             return get ? new WebResponse(200, WebResponse.Content.CSS, ASSET_HEADERS, STYLES_CSS) : methodNotAllowed("GET");

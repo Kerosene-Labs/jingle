@@ -432,9 +432,19 @@ final class HtmlRenderer {
         var model = models.get(action.operation().resource());
         if (model == null) return null;
         var column = model.columns().stream()
-                .filter(c -> c.name().equals(inputName) && c.references() != null)
+                .filter(c -> c.name().equals(inputName) && (c.references() != null || !c.choices().isEmpty()))
                 .findFirst().orElse(null);
         if (column == null) return null;
+        if (!column.choices().isEmpty()) {
+            var options = new ArrayList<Map<String, Object>>(column.choices().size());
+            for (String choice : column.choices()) {
+                options.add(Map.of(
+                        "value", choice,
+                        "label", Wording.label(choice),
+                        "selected", choice.equals(currentValue)));
+            }
+            return options;
+        }
         var target = models.get(column.references());
         if (target == null) return null;
         String listPath = com.kerosenelabs.jingle.Inspection.of(program).routes().stream()

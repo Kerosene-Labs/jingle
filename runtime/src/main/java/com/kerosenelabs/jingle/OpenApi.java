@@ -14,10 +14,19 @@ final class OpenApi {
 
     static Map<String, Object> spec(Program program, String title) {
         var inspection = Inspection.of(program);
+        var modelChoices = new LinkedHashMap<String, Map<String, List<String>>>();
+        for (var model : program.models()) {
+            var byColumn = new LinkedHashMap<String, List<String>>();
+            for (var column : model.columns()) {
+                if (!column.choices().isEmpty()) byColumn.put(column.name(), column.choices());
+            }
+            if (!byColumn.isEmpty()) modelChoices.put(model.name(), byColumn);
+        }
         var paths = new LinkedHashMap<String, Map<String, Object>>();
         for (var route : inspection.routes()) {
             var operations = paths.computeIfAbsent(route.path(), k -> new LinkedHashMap<>());
-            operations.put(route.method().toLowerCase(Locale.ROOT), operation(route));
+            operations.put(route.method().toLowerCase(Locale.ROOT),
+                    operation(route, modelChoices.getOrDefault(route.resource(), Map.of())));
         }
         var doc = new LinkedHashMap<String, Object>();
         doc.put("openapi", "3.1.0");
@@ -41,22 +50,26 @@ final class OpenApi {
         return doc;
     }
 
-    private static Map<String, Object> operation(Inspection.Operation route) {
+    private static Map<String, Object> operation(Inspection.Operation route, Map<String, List<String>> choices) {
         var op = new LinkedHashMap<String, Object>();
         if (route.resource() != null) op.put("tags", List.of(route.resource()));
         var parameters = new ArrayList<Map<String, Object>>();
         var bodyProps = new LinkedHashMap<String, Object>();
         var bodyReq = new ArrayList<String>();
         for (var input : route.inputs()) {
+            var fieldChoices = choices.get(input.name());
+            var inputSchema = fieldChoices != null
+                    ? Map.<String, Object>of("type", "string", "enum", fieldChoices)
+                    : schema(input.type());
             if (input.source().equals("BODY")) {
-                bodyProps.put(input.name(), schema(input.type()));
+                bodyProps.put(input.name(), inputSchema);
                 if (!input.optional()) bodyReq.add(input.name());
             } else {
                 var param = new LinkedHashMap<String, Object>();
                 param.put("name", input.name());
                 param.put("in", input.source().toLowerCase(Locale.ROOT));
                 param.put("required", !input.optional() || input.source().equals("PATH"));
-                param.put("schema", schema(input.type()));
+                param.put("schema", inputSchema);
                 parameters.add(param);
             }
         }

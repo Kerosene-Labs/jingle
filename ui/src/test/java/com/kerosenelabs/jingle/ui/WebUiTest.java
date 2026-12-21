@@ -115,6 +115,12 @@ class WebUiTest {
         assertEquals(200, deleted.status());
         assertTrue(deleted.body().contains("Item deleted"), deleted.body());
         assertTrue(deleted.body().contains("hx-confirm=\"Delete this item?\""), deleted.body());
+
+        // Full pages include the custom confirmation modal and console script.
+        var page = get(shop, "/web").body();
+        assertTrue(page.contains("id=\"jingle-confirm-modal\""), page);
+        assertTrue(page.contains("role=\"alertdialog\""), page);
+        assertTrue(page.contains("/web/_assets/console.js?v="), page);
     }
 
     @Test
@@ -205,6 +211,11 @@ class WebUiTest {
         var js = get(shop, "/web/_assets/htmx.min.js");
         assertEquals(WebResponse.Content.JAVASCRIPT, js.content());
         assertTrue(js.body().contains("version:\"2.0.11\""));
+        var consoleJs = get(shop, "/web/_assets/console.js");
+        assertEquals(WebResponse.Content.JAVASCRIPT, consoleJs.content());
+        assertTrue(consoleJs.body().contains("htmx:confirm"));
+        assertTrue(consoleJs.body().contains("htmx:beforeSwap"));
+        assertEquals(405, shop.handle("POST", "/web/_assets/console.js", null, null, false).status());
         var css = get(shop, "/web/_assets/styles.css");
         assertEquals(WebResponse.Content.CSS, css.content());
         assertTrue(css.body().startsWith("/*! tailwindcss v4.3.5 "));

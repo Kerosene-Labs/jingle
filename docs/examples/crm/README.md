@@ -58,4 +58,4 @@ These commands use `docs/examples/crm/jingle.sqlite`. For a different file, use 
 
 The collection returns up to four rows and a `next` cursor when there are more. Use that cursor as the `after` query parameter on the next request.
 
-The seed data is fictional. Stages, activity kinds, and ISO-style dates are text conventions in the example. The pipeline lives in `demo.py` and reads the generated CRUD routes. See the [persistence reference](../../reference.md#persistent-resources) for the constraints Jingle enforces.
+The seed data is fictional. Stages (`one of`) and activity kinds (`one of`) are enforced as checked choices with SQL `CHECK` constraints, OpenAPI enums, and `/web` dropdowns; ISO-style dates are text conventions in the example. The pipeline lives in `demo.py` and reads the generated CRUD routes. See the [persistence reference](../../reference.md#persistent-resources) for the constraints Jingle enforces.

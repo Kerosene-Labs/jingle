@@ -8,7 +8,16 @@ import java.util.UUID;
 public interface Storage {
     enum Type { TEXT, INTEGER, BOOLEAN, UUID, EMAIL, URL, TIMESTAMP, DECIMAL }
 
-    record Column(String name, Type type, boolean optional, boolean unique, Object defaultValue, String references) {}
+    record Column(String name, Type type, boolean optional, boolean unique, Object defaultValue, String references,
+                  List<String> choices) {
+        public Column {
+            choices = choices == null ? List.of() : List.copyOf(choices);
+        }
+
+        public Column(String name, Type type, boolean optional, boolean unique, Object defaultValue, String references) {
+            this(name, type, optional, unique, defaultValue, references, List.of());
+        }
+    }
 
     /** The generated UUID primary key is always named id. Columns describe the remaining fields. */
     record Model(String name, String table, boolean web, List<Column> columns) {

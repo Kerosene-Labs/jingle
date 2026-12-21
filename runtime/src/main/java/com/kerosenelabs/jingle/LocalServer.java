@@ -18,7 +18,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.net.BindException;
 import java.net.InetAddress;
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -37,8 +36,8 @@ final class LocalServer extends RequestHandler {
     private final ObjectMapper json;
     private final ServerLog log;
     private final SharedAccess access;
-    private final AuthStore auth;
-    private final Supplier<Program> programSupplier;
+    private final AuthHandler authHandler;
+    private final AccessPolicy accessPolicy;
     private final AtomicLong requests = new AtomicLong();
 
     LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
@@ -75,8 +74,9 @@ final class LocalServer extends RequestHandler {
         this.json = json;
         this.log = log;
         this.access = access;
-        this.auth = auth;
-        this.programSupplier = programSupplier;
+        this.authHandler = auth == null ? null : new AuthHandler(auth, json, log, access != null);
+        this.accessPolicy = (auth == null || programSupplier == null) ? null
+                : new AccessPolicy(auth, programSupplier, log, access != null);
     }
 
     void serve(InetAddress address, int port, LocalTls tls, PrintStream out) throws IOException {
@@ -173,8 +173,8 @@ final class LocalServer extends RequestHandler {
             return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
         }
         String target = request.getResource();
-        if (auth != null && target.startsWith("/api/auth/")) {
-            return handleAuth(id, method, target, request, started);
+        if (authHandler != null && target.startsWith("/api/auth/")) {
+            return authHandler.handleApi(id, method, target, request, started);
         }
         if (method.equals("GET") && target.equals("/openapi.json")) {
             Map<String, Object> spec = openApi.get();
@@ -191,25 +191,19 @@ final class LocalServer extends RequestHandler {
             }
         }
         WebUi activeUi = webUi.get();
-        if (activeUi != null && auth != null && (target.equals(Program.WEB_PREFIX + "/login") || target.equals(Program.WEB_PREFIX + "/logout"))) {
-            return handleWebAuth(activeUi, id, method, target, request, started);
+        if (activeUi != null && authHandler != null && (target.equals(Program.WEB_PREFIX + "/login") || target.equals(Program.WEB_PREFIX + "/logout"))) {
+            return authHandler.handleWeb(activeUi, id, method, target, request, started);
         }
         if (activeUi != null && activeUi.handles(target)) {
-            if (auth != null && programSupplier != null) {
-                String required = requiredWebAccess(method, target);
-                if (required != null && !required.equals("public")) {
-                    HttpResponse denied = enforceWebAccess(activeUi, id, method, target, request, required, started);
-                    if (denied != null) return denied;
-                }
+            if (accessPolicy != null) {
+                HttpResponse denied = accessPolicy.enforceWeb(id, method, target, request, started);
+                if (denied != null) return denied;
             }
             return handleWeb(activeUi, id, method, target, request, started);
         }
-        if (auth != null && programSupplier != null) {
-            String required = requiredAccess(method, target);
-            if (required != null && !required.equals("public")) {
-                HttpResponse denied = enforceAccess(id, method, target, request, required, started);
-                if (denied != null) return denied;
-            }
+        if (accessPolicy != null) {
+            HttpResponse denied = accessPolicy.enforceApi(id, method, target, request, started);
+            if (denied != null) return denied;
         }
         if (access != null && !method.equals("GET")) {
             if (!allowsSharedWrite(request)) {
@@ -340,256 +334,23 @@ final class LocalServer extends RequestHandler {
     }
 
     private HashMap<String, String> responseHeaders(String id) {
+        return responseHeaders(id, access != null);
+    }
+
+    static HashMap<String, String> responseHeaders(String id, boolean noStore) {
         var headers = new HashMap<>(Map.of(REQUEST_ID, id));
-        if (access != null) headers.put("Cache-Control", "no-store");
+        if (noStore) headers.put("Cache-Control", "no-store");
         return headers;
     }
 
     private HttpResponse failure(String id, HttpStatus status, String code) {
-        var headers = responseHeaders(id);
+        return failure(id, status, code, access != null);
+    }
+
+    static HttpResponse failure(String id, HttpStatus status, String code, boolean noStore) {
+        var headers = responseHeaders(id, noStore);
         if (status == HttpStatus.UNAUTHORIZED) headers.put("WWW-Authenticate", SharedAccess.CHALLENGE);
         return new HttpResponse.Builder().headers(headers).status(status).contentType(MimeType.APPLICATION_JSON)
                 .content("{\"code\":\"" + code + "\",\"requestId\":\"" + id + "\"}").build();
-    }
-
-    private HttpResponse handleAuth(String id, String method, String target, HttpRequest request, long started) {
-        try {
-            if (method.equals("POST") && target.equals("/api/auth/login")) {
-                var body = json.readTree(request.getContent() == null ? "{}" : request.getContent());
-                String email = body.has("email") && body.get("email").isTextual() ? body.get("email").asText() : null;
-                String password = body.has("password") && body.get("password").isTextual() ? body.get("password").asText() : null;
-                var user = auth.authenticate(email, password);
-                if (user.isEmpty()) {
-                    log.webRequest(id, method, target, 401, System.nanoTime() - started);
-                    return failure(id, HttpStatus.UNAUTHORIZED, "invalid_credentials");
-                }
-                String token = auth.createSession(user.get(), Duration.ofHours(24));
-                var headers = responseHeaders(id);
-                headers.put("Cache-Control", "no-store");
-                headers.put("Set-Cookie", "jingle_session=" + token + "; Path=/; HttpOnly; SameSite=Strict; Secure");
-                var payload = Map.of("token", token, "user", Map.of(
-                        "id", user.get().id(), "email", user.get().email(), "role", user.get().role()));
-                log.webRequest(id, method, target, 200, System.nanoTime() - started);
-                return new HttpResponse.Builder().headers(headers).status(HttpStatus.OK)
-                        .contentType(MimeType.APPLICATION_JSON).content(json.writeValueAsString(payload)).build();
-            }
-            if (method.equals("POST") && target.equals("/api/auth/logout")) {
-                String token = extractToken(request);
-                if (token != null) auth.deleteSession(token);
-                var headers = responseHeaders(id);
-                headers.put("Set-Cookie", "jingle_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure");
-                log.webRequest(id, method, target, 204, System.nanoTime() - started);
-                return new HttpResponse.Builder().headers(headers).status(HttpStatus.NO_CONTENT).build();
-            }
-            if (method.equals("GET") && target.equals("/api/auth/me")) {
-                String token = extractToken(request);
-                var user = auth.findSession(token);
-                if (user.isEmpty()) {
-                    log.webRequest(id, method, target, 401, System.nanoTime() - started);
-                    return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
-                }
-                var headers = responseHeaders(id);
-                headers.put("Cache-Control", "no-store");
-                var payload = Map.of("id", user.get().id(), "email", user.get().email(), "role", user.get().role());
-                log.webRequest(id, method, target, 200, System.nanoTime() - started);
-                return new HttpResponse.Builder().headers(headers).status(HttpStatus.OK)
-                        .contentType(MimeType.APPLICATION_JSON).content(json.writeValueAsString(payload)).build();
-            }
-            return failure(id, HttpStatus.NOT_FOUND, "not_found");
-        } catch (IllegalArgumentException invalid) {
-            log.webRequest(id, method, target, 400, System.nanoTime() - started);
-            return failure(id, HttpStatus.BAD_REQUEST, "invalid_request");
-        } catch (Exception error) {
-            log.requestFailed(id, method, target, error, System.nanoTime() - started);
-            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
-        }
-    }
-
-    private static String extractToken(HttpRequest request) {
-        String header = request.getHeader("Authorization");
-        if (header != null && header.startsWith("Bearer ")) {
-            String token = header.substring("Bearer ".length()).strip();
-            if (!token.isEmpty()) return token;
-        }
-        String cookie = request.getHeader("Cookie");
-        if (cookie != null) {
-            for (String part : cookie.split(";")) {
-                String trimmed = part.strip();
-                if (trimmed.startsWith("jingle_session=")) {
-                    String value = trimmed.substring("jingle_session=".length()).strip();
-                    if (!value.isEmpty()) return value;
-                }
-            }
-        }
-        return null;
-    }
-
-    private HttpResponse handleWebAuth(WebUi activeUi, String id, String method, String target, HttpRequest request, long started) {
-        try {
-            if (target.equals(Program.WEB_PREFIX + "/login")) {
-                if (method.equals("GET")) {
-                    var page = activeUi.loginPage(200, null);
-                    var headers = responseHeaders(id);
-                    headers.putAll(page.headers());
-                    log.webRequest(id, method, target, 200, System.nanoTime() - started);
-                    return new HttpResponse.Builder().headers(headers).status(HttpStatus.OK)
-                            .contentType(MimeType.TEXT_HTML).content(page.body()).build();
-                }
-                if (method.equals("POST")) {
-                    var form = parseForm(request.getContent());
-                    var user = auth.authenticate(form.get("email"), form.get("password"));
-                    if (user.isEmpty()) {
-                        var page = activeUi.loginPage(401, "Invalid email or password.");
-                        var headers = responseHeaders(id);
-                        headers.putAll(page.headers());
-                        log.webRequest(id, method, target, 401, System.nanoTime() - started);
-                        return new HttpResponse.Builder().headers(headers).status(HttpStatus.UNAUTHORIZED)
-                                .contentType(MimeType.TEXT_HTML).content(page.body()).build();
-                    }
-                    String token = auth.createSession(user.get(), Duration.ofHours(24));
-                    var headers = responseHeaders(id);
-                    headers.put("Location", Program.WEB_PREFIX);
-                    headers.put("Cache-Control", "no-store");
-                    headers.put("Set-Cookie", "jingle_session=" + token + "; Path=/; HttpOnly; SameSite=Strict; Secure");
-                    log.webRequest(id, method, target, 302, System.nanoTime() - started);
-                    return new HttpResponse.Builder().headers(headers).status(HttpStatus.FOUND).content("").build();
-                }
-                return failure(id, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed");
-            }
-            if (method.equals("POST")) {
-                String token = extractToken(request);
-                if (token != null) auth.deleteSession(token);
-                var headers = responseHeaders(id);
-                headers.put("Location", Program.WEB_PREFIX + "/login");
-                headers.put("Cache-Control", "no-store");
-                headers.put("Set-Cookie", "jingle_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure");
-                log.webRequest(id, method, target, 302, System.nanoTime() - started);
-                return new HttpResponse.Builder().headers(headers).status(HttpStatus.FOUND).content("").build();
-            }
-            return failure(id, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed");
-        } catch (Exception error) {
-            log.requestFailed(id, method, target, error, System.nanoTime() - started);
-            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
-        }
-    }
-
-    private String requiredAccess(String method, String target) {
-        Program program = programSupplier.get();
-        if (program == null) return null;
-        int q = target.indexOf('?');
-        String path = q < 0 ? target : target.substring(0, q);
-        for (var route : Inspection.of(program).routes()) {
-            if (route.method().equals(method) && matchesRoute(route.path(), path)) {
-                return route.access();
-            }
-        }
-        return null;
-    }
-
-    private static boolean matchesRoute(String template, String actual) {
-        String[] expectedParts = template.split("/", -1);
-        String[] actualParts = actual.split("/", -1);
-        if (expectedParts.length != actualParts.length) return false;
-        for (int i = 0; i < expectedParts.length; i++) {
-            String exp = expectedParts[i];
-            if (exp.startsWith("{") && exp.endsWith("}")) {
-                if (actualParts[i].isEmpty()) return false;
-                continue;
-            }
-            if (!exp.equals(actualParts[i])) return false;
-        }
-        return true;
-    }
-
-    private HttpResponse enforceAccess(String id, String method, String target, HttpRequest request,
-                                       String required, long started) {
-        try {
-            String token = extractToken(request);
-            var user = auth.findSession(token);
-            if (user.isEmpty()) {
-                log.webRequest(id, method, target, 401, System.nanoTime() - started);
-                return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
-            }
-            if (required.startsWith("role:")) {
-                String expectedRole = required.substring("role:".length());
-                if (!expectedRole.equals(user.get().role())) {
-                    log.webRequest(id, method, target, 403, System.nanoTime() - started);
-                    return failure(id, HttpStatus.FORBIDDEN, "forbidden");
-                }
-            }
-            return null;
-        } catch (IOException error) {
-            log.requestFailed(id, method, target, error, System.nanoTime() - started);
-            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
-        }
-    }
-
-    private String requiredWebAccess(String method, String target) {
-        int q = target.indexOf('?');
-        String path = q < 0 ? target : target.substring(0, q);
-        if (!path.startsWith(Program.WEB_PREFIX + "/")) return null;
-        String rest = path.substring((Program.WEB_PREFIX + "/").length());
-        if (rest.startsWith("_assets/") || rest.equals("_empty") || rest.equals("login") || rest.equals("logout")) {
-            return null;
-        }
-        int createIdx = rest.indexOf("/_create");
-        if (createIdx > 0 && createIdx + "/_create".length() == rest.length()) {
-            return requiredAccess("POST", Program.API_PREFIX + "/" + rest.substring(0, createIdx));
-        }
-        int recIdx = rest.indexOf("/_record/");
-        if (recIdx > 0) {
-            String slug = rest.substring(0, recIdx);
-            String after = rest.substring(recIdx + "/_record/".length());
-            if (after.endsWith("/delete")) {
-                String recId = after.substring(0, after.length() - "/delete".length());
-                return requiredAccess("DELETE", Program.API_PREFIX + "/" + slug + "/" + recId);
-            }
-            String apiMethod = method.equals("POST") ? "PUT" : "GET";
-            return requiredAccess(apiMethod, Program.API_PREFIX + "/" + slug + "/" + after);
-        }
-        return requiredAccess("GET", Program.API_PREFIX + "/" + rest);
-    }
-
-    private HttpResponse enforceWebAccess(WebUi activeUi, String id, String method, String target,
-                                          HttpRequest request, String required, long started) {
-        boolean hx = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
-        try {
-            String token = extractToken(request);
-            var user = auth.findSession(token);
-            if (user.isEmpty()) {
-                log.webRequest(id, method, target, 401, System.nanoTime() - started);
-                if (method.equals("GET") && !hx) {
-                    var headers = responseHeaders(id);
-                    headers.put("Location", Program.WEB_PREFIX + "/login");
-                    headers.put("Cache-Control", "no-store");
-                    return new HttpResponse.Builder().headers(headers).status(HttpStatus.FOUND).build();
-                }
-                return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
-            }
-            if (required.startsWith("role:")) {
-                String expectedRole = required.substring("role:".length());
-                if (!expectedRole.equals(user.get().role())) {
-                    log.webRequest(id, method, target, 403, System.nanoTime() - started);
-                    return failure(id, HttpStatus.FORBIDDEN, "forbidden");
-                }
-            }
-            return null;
-        } catch (IOException error) {
-            log.requestFailed(id, method, target, error, System.nanoTime() - started);
-            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
-        }
-    }
-
-    private static Map<String, String> parseForm(String body) {
-        var result = new HashMap<String, String>();
-        if (body == null || body.isEmpty()) return result;
-        for (String pair : body.split("&")) {
-            int eq = pair.indexOf('=');
-            if (eq < 0) continue;
-            String key = java.net.URLDecoder.decode(pair.substring(0, eq), java.nio.charset.StandardCharsets.UTF_8);
-            String value = java.net.URLDecoder.decode(pair.substring(eq + 1), java.nio.charset.StandardCharsets.UTF_8);
-            result.put(key, value);
-        }
-        return result;
     }
 }

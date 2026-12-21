@@ -4,6 +4,8 @@ persistent web resource Contact
     has email as Email unique
     has jobTitle as Text optional
     has phone as Text optional
+    has role as one of "decision_maker", "champion", "influencer", "end_user", "billing" default "influencer"
+    has preferredChannel as one of "email", "phone", "slack", "in_person" default "email"
     has emailOptIn as Boolean default false
 
     allow public to create

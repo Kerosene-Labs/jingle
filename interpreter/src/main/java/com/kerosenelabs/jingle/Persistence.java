@@ -104,6 +104,9 @@ final class Persistence {
                     if (valid == null) throw new Request.BadInput("invalid_input", name);
                     value = valid;
                 }
+                if (value instanceof String text && !column.choices().isEmpty()) {
+                    if (!column.choices().contains(text)) throw new Request.BadInput("invalid_input", name);
+                }
                 if (value instanceof String text && column.type() == Storage.Type.TEXT) {
                     if (!column.optional() && text.isBlank()) throw new Request.BadInput("missing_input", name);
                     if (text.length() > MAX_TEXT_FIELD) throw new Request.BadInput("invalid_input", name);

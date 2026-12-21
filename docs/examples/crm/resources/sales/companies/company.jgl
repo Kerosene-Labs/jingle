@@ -1,7 +1,9 @@
 persistent web resource Company
     has code as Text unique
     has name as Text
-    has industry as Text optional
+    has industry as one of "Manufacturing", "Distribution", "Design", "Software", "Healthcare", "Finance", "Retail", "Other" optional
+    has tier as one of "startup", "mid_market", "enterprise" default "mid_market"
+    has status as one of "prospect", "customer", "churned" default "prospect"
     has website as URL optional
     has accountOwner as Text
     has active as Boolean default true

@@ -7,6 +7,7 @@
 <title>{{ title }}</title>
 <link rel="stylesheet" href="{{ webPrefix }}/_assets/styles.css?v={{ assetVersion }}">
 <script src="{{ webPrefix }}/_assets/htmx.min.js?v={{ assetVersion }}" defer></script>
+<script src="{{ webPrefix }}/_assets/console.js?v={{ assetVersion }}" defer></script>
 </head>
 <body class="min-h-screen bg-page font-sans text-lg text-ink">
 <input type="checkbox" id="jingle-nav-toggle" class="jingle-nav-toggle" aria-hidden="true">
@@ -45,5 +46,19 @@
 {% block content %}{% endblock %}
 </main>
 <footer class="jingle-footer"><div class="mx-auto max-w-5xl px-5"><span class="jingle-dot" aria-hidden="true"></span> Powered by <strong>Jingle</strong></div></footer>
+<div id="jingle-confirm-modal" class="jingle-modal" hidden>
+<div class="jingle-modal-backdrop" data-jingle-modal-close="true" aria-hidden="true"></div>
+<div role="alertdialog" aria-modal="true" aria-labelledby="jingle-confirm-title" aria-describedby="jingle-confirm-message" class="jingle-modal-card">
+<div class="jingle-modal-header">
+<h2 id="jingle-confirm-title" class="jingle-modal-title">Please confirm</h2>
+<button type="button" class="jingle-drawer-close" data-jingle-modal-close="true" aria-label="Close">×</button>
+</div>
+<p id="jingle-confirm-message" class="jingle-modal-body"></p>
+<div class="jingle-modal-footer">
+<button type="button" id="jingle-confirm-cancel" class="jingle-modal-cancel">Cancel</button>
+<button type="button" id="jingle-confirm-accept" class="jingle-delete-btn">Confirm</button>
+</div>
+</div>
+</div>
 </body>
 </html>

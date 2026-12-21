@@ -243,7 +243,7 @@ Declare `persistent resource` or `persistent web resource` to own a database tab
 
 Place `has` declarations at the top of the resource. Every record has a generated UUID `id` (optionally explicit via `has id as UUID automatically generated`); omit `id` from write bodies.
 
-- **Supported types:** `Text`, `Number`, `Boolean`, `UUID` (canonical hyphenated lowercase on output; uppercase hex accepted on lookup/reference input), `Email`, `URL`, `Timestamp`, and `Decimal`.
+- **Supported types:** `Text`, `Number`, `Boolean`, `UUID` (canonical hyphenated lowercase on output; uppercase hex accepted on lookup/reference input), `Email`, `URL`, `Timestamp`, `Decimal`, and `one of "a", "b"` (a fixed list of non-blank, unique string choices stored as text with a SQL `CHECK` constraint, emitted as OpenAPI `enum`, and rendered as a `<select>` dropdown in `/web`).
 - **Limits:** Required `Text` must contain a non-whitespace character. Max `4,096` UTF-16 units per `Text` field. Max `32` fields plus `id`.
 - **Modifiers (in order):** `optional`, `unique`, `default <literal>` or `references <Resource>`. Explicit JSON `null` is rejected. Absent optional fields without a default are omitted from responses.
 - **Referential integrity:** The database rejects references to missing records and deletes that would orphan references. Case-insensitive column-name collisions are rejected at check time.
