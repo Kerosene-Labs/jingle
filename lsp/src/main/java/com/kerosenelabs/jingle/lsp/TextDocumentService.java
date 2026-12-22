@@ -467,11 +467,15 @@ final class TextDocumentService {
             }
         }
         if (prefix.matches(".*\\bfrom\\s+\\w*")) return labels(List.of("path", "query", "body"), 14);
-        if (prefix.matches(".*\\ballow\\s+\\w*")) return labels(List.of("public", "authenticated", "role "), 14);
+        if (prefix.matches(".*\\ballow\\s+\\w*")) return labels(List.of("public", "role "), 14);
+        if (prefix.matches("\\s*(?:public\\s+|role\\s+\"[^\"]*\"\\s+)?has\\s+[\\w,\\s]*")
+                && inAccessBlock(point.line())) {
+            return labels(List.of("all", "create", "find", "list", "update", "replace", "delete"), 14);
+        }
         if (prefix.matches("\\s*every\\s+\\w*")) return labels(List.of("15 minutes", "hour", "day at \"09:00\""), 14);
         if (prefix.matches("\\s*web\\s+\\w*")) return labels(List.of("resource"), 14);
-        if (snapshot.tools == null) return labels(List.of("resource", "web", "persistent", "endpoint", "function", "accepts",
-                "allow", "let", "import", "java", "match", "on", "success", "fails", "for", "each", "in", "add", "to", "if", "else", "return"), 14);
+        if (snapshot.tools == null) return labels(List.of("resource", "web", "persistent", "access", "endpoint", "function", "accepts",
+                "allow", "public", "role", "has", "all", "let", "import", "java", "match", "on", "success", "fails", "for", "each", "in", "add", "to", "if", "else", "return"), 14);
         return snapshot.tools.complete(document.file(), point, response).stream()
                 .map(c -> Map.of("label", c.name(), "detail", c.detail(), "kind", switch (c.kind()) {
                     case FUNCTION -> 3;
@@ -479,6 +483,27 @@ final class TextDocumentService {
                     case TYPE -> 22;
                     default -> 6;
                 })).toList();
+    }
+
+    private boolean inAccessBlock(int line) {
+        var lines = document.text().lines().toList();
+        if (line < 0 || line >= lines.size()) return false;
+        int currentIndent = leadingSpaces(lines.get(line));
+        for (int i = line - 1; i >= 0; i--) {
+            String text = lines.get(i);
+            if (text.isBlank()) continue;
+            int indent = leadingSpaces(text);
+            if (indent < currentIndent) {
+                return text.strip().equals("access");
+            }
+        }
+        return false;
+    }
+
+    private static int leadingSpaces(String line) {
+        int i = 0;
+        while (i < line.length() && line.charAt(i) == ' ') i++;
+        return i;
     }
 
     private List<?> completeImport(String line, String typed, Position point) {

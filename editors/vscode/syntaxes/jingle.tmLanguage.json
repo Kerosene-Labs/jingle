@@ -67,7 +67,7 @@
         },
         {
           "name": "keyword.declaration.jingle",
-          "match": "\\b(persistent|web|resource|type|function|endpoint|import|java|from|has|as|be|let|accepts|returns|allow|public|authenticated|role|optional|required|unique|default|references|automatically|generated|path|query|body|with|fails|plus|minus|times|divided|by|and|or|not|is|less|greater|than|equal)\\b"
+          "match": "\\b(persistent|web|resource|type|choice|function|endpoint|import|java|from|access|has|all|as|be|let|accepts|returns|allow|public|role|optional|required|unique|default|references|automatically|generated|path|query|body|with|fails|plus|minus|times|divided|by|and|or|not|is|less|greater|than|equal)\\b"
         }
       ]
     },
