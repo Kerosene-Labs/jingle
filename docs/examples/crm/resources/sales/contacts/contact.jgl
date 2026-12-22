@@ -9,4 +9,5 @@ persistent web resource Contact
     has emailOptIn as Boolean default false
 
     access
-        public has all
+        has create, find, list, update, replace
+        role "admin" has delete

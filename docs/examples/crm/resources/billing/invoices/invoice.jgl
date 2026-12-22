@@ -10,7 +10,8 @@ persistent web resource Invoice
     has poNumber as Text optional
 
     access
-        public has all
+        has create, find, list, update, replace
+        role "admin" has delete
 
     function computeTax returns Result of Number or Text
         accepts subtotalCents as Number
@@ -23,7 +24,6 @@ persistent web resource Invoice
             return success ((subtotalCents times taxRatePercent) divided by 100)
 
     endpoint GET "/tools/tax"
-        allow public
         accepts subtotalCents as Number from query
         accepts taxRatePercent as Number from query
         match computeTax(subtotalCents, taxRatePercent)

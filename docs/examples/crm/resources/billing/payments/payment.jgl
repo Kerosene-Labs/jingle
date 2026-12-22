@@ -8,4 +8,5 @@ persistent web resource Payment
     has paidAt as Timestamp
 
     access
-        public has all
+        has create, find, list, update, replace
+        role "admin" has delete

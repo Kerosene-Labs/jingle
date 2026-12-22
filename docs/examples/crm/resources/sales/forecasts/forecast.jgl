@@ -39,7 +39,6 @@ web resource Forecast
             return "behind"
 
     endpoint GET "/commission"
-        allow public
         accepts amountCents as Number from query
         accepts stage as Text from query
         accepts accelerator as Boolean from query
@@ -56,7 +55,6 @@ web resource Forecast
                     return {"weightedCents": weightedCents, "commissionRate": rate, "commissionCents": commissionCents} with 200
 
     endpoint GET "/quarter"
-        allow public
         accepts monthOne as Number from query
         accepts monthTwo as Number from query
         accepts monthThree as Number from query

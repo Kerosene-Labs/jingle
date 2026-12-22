@@ -38,6 +38,8 @@ Fieldwork is Jingle's flagship multi-domain CRM and stress-test application. It 
 
 ## Seed, report, and stress test
 
+Every route in Fieldwork CRM is **authenticated by default** (`create`, `find`, `list`, `update`, `replace`, and all custom endpoints require a signed-in user; `delete` requires `role "admin"`).
+
 Use the [Java 21 build](../../getting-started.md#build-once) and Python 3.10+. Run from the repository root:
 
 ```sh
@@ -48,12 +50,14 @@ python3 docs/examples/crm/demo.py seed "$db"
 python3 docs/examples/crm/demo.py pipeline "$db"
 python3 docs/examples/crm/demo.py stress "$db"
 ./jingle audit docs/examples/crm --database "$db" --limit 10
+./jingle user-add docs/examples/crm admin@example.com --role admin --database "$db"
 ./jingle run docs/examples/crm --database "$db" --port 0
 ```
 
 - **`seed`** creates **74 interconnected records** across all 9 persistent tables (6 companies, 10 contacts, 10 deals, 12 activities, 8 notes, 6 products, 8 invoices, 6 payments, 8 tickets) and logs every write to `_jingle_audit_log`.
 - **`pipeline`** walks paginated list cursors and prints the sales stage breakdown, billing totals, open support tickets by priority, and scheduled follow-ups.
 - **`stress`** verifies pagination, invalid choice rejection (`400`), duplicate unique key (`409`), foreign-key `RESTRICT` (`409`), `PATCH` partial updates preserving omitted fields, stateless endpoints across all 3 sections, and audit trail entries.
+- **`user-add`** prompts for a password (or reads `JINGLE_USER_PASSWORD`) and creates an admin account for signing in at `/web/login` or `POST /api/auth/login`.
 
 ## Share the CRM with a team
 

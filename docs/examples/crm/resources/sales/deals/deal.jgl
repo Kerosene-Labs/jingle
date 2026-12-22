@@ -11,7 +11,8 @@ persistent web resource Deal
     has nextStep as Text optional
 
     access
-        public has all
+        has create, find, list, update, replace
+        role "admin" has delete
 
     function validateQuote returns Result of Number or Text
         accepts seats as Number
@@ -46,7 +47,6 @@ persistent web resource Deal
             return absent
 
     endpoint GET "/tools/quote"
-        allow public
         accepts seats as Number from query
         accepts pricePerSeatCents as Number from query
         match validateQuote(seats, pricePerSeatCents)
@@ -59,7 +59,6 @@ persistent web resource Deal
                 return {"subtotalCents": subtotal, "discountPercent": discount, "discountCents": discountCents, "totalCents": totalCents} with 200
 
     endpoint GET "/tools/stage-note"
-        allow public
         accepts stage as Text from query
         match stageGuidance(stage)
             on present guidance

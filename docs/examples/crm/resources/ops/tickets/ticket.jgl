@@ -11,13 +11,13 @@ persistent web resource Ticket
     has slaDueAt as Timestamp optional
 
     access
-        public has all
+        has create, find, list, update, replace
+        role "admin" has delete
 
     function heartbeat returns Text
         return "ticket_sla_checked"
 
     endpoint GET "/health/sla"
-        allow public
         return {"status": heartbeat()} with 200
 
     every day at "08:00"

@@ -6,7 +6,6 @@ import escalationChannel from "./lib/sla"
 
 web resource Playbook
     endpoint GET "/sla" returns SlaPlan
-        allow public
         accepts priority as Text from query
         accepts tier as Text from query
         match responseHours(priority, tier)

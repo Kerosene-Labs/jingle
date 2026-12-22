@@ -5,7 +5,6 @@ import fastTrackNote from "./lib/scoring"
 
 web resource Lead
     endpoint POST "/qualify" returns Qualification
-        allow public
         accepts email as Email from body
         accepts website as URL from body
         accepts employees as Number from body

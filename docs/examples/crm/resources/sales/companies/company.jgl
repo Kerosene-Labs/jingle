@@ -9,4 +9,5 @@ persistent web resource Company
     has active as Boolean default true
 
     access
-        public has all
+        has create, find, list, update, replace
+        role "admin" has delete
