@@ -104,7 +104,7 @@ class HttpsIT {
                 assertEquals(0, CliIT.JSON.readTree(client.send(list, HttpResponse.BodyHandlers.ofString()).body())
                         .path("items").size());
 
-                var form = URI.create(origin + "/web/companies/add-company");
+                var form = URI.create(origin + "/web/sales/companies/add-company");
                 String formData = "in.code=test&in.name=Test+Company&in.accountOwner=Maya";
                 var refused = client.send(HttpRequest.newBuilder(form).header("Authorization", authorization)
                         .header("Origin", "https://other.example")

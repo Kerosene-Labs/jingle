@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 
@@ -19,6 +20,7 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 /** Installs one resource project's Java dependencies. Only explicit installation can approve a lock. */
 public final class Dependencies {
+    private static final ConcurrentHashMap<List<String>, URLClassLoader> CLASS_LOADERS = new ConcurrentHashMap<>();
     private final Path manifest;
     private final Path lock;
     private final Path home;
@@ -141,18 +143,27 @@ public final class Dependencies {
         if (pinned.jars().isEmpty()) return Dependencies.class.getClassLoader();
 
         var urls = new ArrayList<URL>();
+        var cacheKey = new ArrayList<String>();
         String host = System.getenv("JINGLE_JAVA_CLASSPATH");
         if (host != null) {
             for (String entry : host.split(java.io.File.pathSeparator)) {
-                if (!entry.isEmpty()) urls.add(Path.of(entry).toUri().toURL());
+                if (!entry.isEmpty()) {
+                    Path hostPath = Path.of(entry).toAbsolutePath().normalize();
+                    long mtime = Files.exists(hostPath) ? Files.getLastModifiedTime(hostPath).toMillis() : 0L;
+                    cacheKey.add("host:" + hostPath + ":" + mtime);
+                    urls.add(hostPath.toUri().toURL());
+                }
             }
         }
         for (String hash : pinned.jars().values()) {
             Path jar = library(hash);
             if (!Files.isRegularFile(jar, NOFOLLOW_LINKS) || !hash.equals(digest(jar))) throw missing();
+            cacheKey.add("jar:" + hash);
             urls.add(jar.toUri().toURL());
         }
-        return new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
+        URL[] resolvedUrls = urls.toArray(URL[]::new);
+        return CLASS_LOADERS.computeIfAbsent(List.copyOf(cacheKey),
+                ignored -> new URLClassLoader(resolvedUrls, ClassLoader.getPlatformClassLoader()));
     }
 
     private IOException missing() {

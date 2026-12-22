@@ -26,8 +26,9 @@ javaImport  = "import", "java", string, "as", name, line, indent,
               { "accepts", name, "as", type, line }, "returns", type, line,
               { "fails", "with", name, "on", string, line }, dedent ;
 endpoint    = "endpoint", method, string, line, indent,
-              "allow", "public", line,
+              "allow", accessRule, line,
               { input }, block, dedent ;
+accessRule  = "public" | "authenticated" | "role", string ;
 method      = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" ;
 input       = "accepts", name, "as", type, "from", ("path" | "query" | "body"), line ;
 type        = scalar | listType | resultType | optionalType | objectType ;
@@ -82,20 +83,24 @@ segment     = "{", name, "}" | literalChar, { literalChar } ;
 literalChar = letter | digit | "-" | "_" ;
 
 (* A resource project has a separate scope per resource. Helper files contain
-   only shared, function and Java import declarations. Type files define one response shape. *)
+   only shared, function and Java import declarations. Type files define one response shape or choice. *)
 resourceFile = { jingleImport }, (resource | persistentResource) ;
 resource = [ "web" ], "resource", name, line, indent, { resourceMember }, dedent ;
 persistentResource = "persistent", [ "web" ], "resource", name, line, indent,
                      { storedField }, { storageAccess }, { resourceMember }, dedent ;
-resourceMember = shared | function | javaImport | resourceGet ;
+resourceMember = shared | function | javaImport | job | resourceEndpoint ;
+job         = ("every", [ integer ], ("second" | "seconds" | "minute" | "minutes" | "hour" | "hours")
+             | "every", "day", "at", string
+             | "schedule", string), line, indent, "run", name, line, dedent ;
 storedField = "has", name, "as", storedType, [ "required" | "optional" ], [ "unique" ],
               [ "references", name ], [ "default", storedLiteral ], line
             | "has", "id", "as", "UUID", "automatically", "generated", line ;
-storedType = scalar | "UUID" ;
+storedType = scalar | "UUID" | name | "one", "of", string, ",", string, { ",", string } ;
 storedLiteral = string | integer | "true" | "false" ;
-storageAccess = "allow", "public", "to", ("create" | "find" | "list" | "replace" | "delete"), line ;
-resourceGet  = "endpoint", method, string, [ "returns", name ], line, indent,
-               "allow", "public", line, { input }, block, dedent ;
-typeFile     = "type", name, line, indent, typeField, { typeField }, dedent ;
+storageAccess = "allow", accessRule, "to", ("create" | "find" | "list" | "update" | "replace" | "delete"), line ;
+resourceEndpoint = "endpoint", method, string, [ "returns", name ], line, indent,
+                   "allow", accessRule, line, { input }, block, dedent ;
+typeFile     = "type", name, line, indent, typeField, { typeField }, dedent
+             | "choice", name, line, indent, string, line, string, line, { string, line }, dedent ;
 typeField    = "has", name, "as", type, line ;
 helperFile   = { jingleImport }, { shared | function | javaImport } ;

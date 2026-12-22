@@ -1,0 +1,15 @@
+persistent web resource Product
+    has sku as Text unique
+    has name as Text
+    has category as one of "platform", "addon", "services", "support" default "platform"
+    has billingCycle as one of "monthly", "annual", "one_time" default "annual"
+    has unitPrice as Decimal
+    has currency as Currency default "USD"
+    has active as Boolean default true
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to update
+    allow public to replace
+    allow public to delete

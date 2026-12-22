@@ -52,6 +52,16 @@
                 <plugin>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.6.1</version>
+                    <configuration>
+                        <argLine>@{argLine} --enable-native-access=ALL-UNNAMED</argLine>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <version>3.6.1</version>
+                    <configuration>
+                        <argLine>@{argLine} --enable-native-access=ALL-UNNAMED</argLine>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <artifactId>maven-jar-plugin</artifactId>

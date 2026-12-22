@@ -111,8 +111,9 @@ public final class Formatter {
         if (n.equals(",") || n.equals(":") || n.equals(")") || n.equals("]") || n.equals("}")) return false;
         if (p.equals("(") || p.equals("[") || p.equals("{")) return false;
         if (p.equals(",") || p.equals(":")) return true;
-        // Function call: identifier immediately followed by '('.
-        if (n.equals("(") && prev.kind() == Kind.NAME) return false;
+        // Function call or variant constructor: identifier or result/optional keyword immediately followed by '('.
+        if (n.equals("(") && (prev.kind() == Kind.NAME
+                || p.equals("success") || p.equals("failure") || p.equals("present"))) return false;
         return true;
     }
 }

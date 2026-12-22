@@ -1,0 +1,6 @@
+choice InvoiceStatus
+    "draft"
+    "sent"
+    "paid"
+    "overdue"
+    "void"

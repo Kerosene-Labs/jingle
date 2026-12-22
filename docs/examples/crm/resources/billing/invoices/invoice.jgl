@@ -1,0 +1,38 @@
+persistent web resource Invoice
+    has invoiceNumber as Text unique
+    has companyId as UUID references Company
+    has dealId as UUID optional references Deal
+    has status as InvoiceStatus default "draft"
+    has currency as Currency default "USD"
+    has totalAmount as Decimal
+    has issuedAt as Timestamp default "2026-01-01T00:00:00Z"
+    has dueAt as Timestamp
+    has poNumber as Text optional
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to update
+    allow public to replace
+    allow public to delete
+
+    function computeTax returns Result of Number or Text
+        accepts subtotalCents as Number
+        accepts taxRatePercent as Number
+        if subtotalCents is less than 0
+            return failure ("Subtotal cannot be negative.")
+        else if taxRatePercent is less than 0 or taxRatePercent is greater than 30
+            return failure ("Tax rate must be between 0 and 30.")
+        else
+            return success ((subtotalCents times taxRatePercent) divided by 100)
+
+    endpoint GET "/tools/tax"
+        allow public
+        accepts subtotalCents as Number from query
+        accepts taxRatePercent as Number from query
+        match computeTax(subtotalCents, taxRatePercent)
+            on failure reason
+                return {"error": reason} with 400
+            on success taxCents
+                let totalCents as Number be subtotalCents plus taxCents
+                return {"subtotalCents": subtotalCents, "taxRatePercent": taxRatePercent, "taxCents": taxCents, "totalCents": totalCents} with 200

@@ -46,7 +46,7 @@ A Jingle program is a [resource project](#resource-projects) of UTF-8 `.jgl` fil
 Each directory directly under `resources/` holds one singular definition file declaring a matching `resource Name` (or `web resource Name` to show in the [web console](ui.md#choose-what-people-see)) and at least one endpoint.
 
 - Local path `/` maps to `/api/<plural>` (for example, `/{id}` in `resources/customers/customer.jgl` mounts at `/api/customers/{id}`).
-- Every route requires an explicit `allow public` line. There is no implicit database access or generated CRUD on plain resources.
+- Every route requires an explicit `allow public`, `allow authenticated`, or `allow role "NAME"` line. There is no implicit database access or generated CRUD on plain resources.
 - **Naming:** PascalCase resource name, snake_case filename stem, pluralized last word for directory (for example, `OrderItem` → `resources/order_items/order_item.jgl`). Use `jingle add resource NAME` to follow [`ResourceNames.java`](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) automatically.
 - **Reserved resource names:** `Service`, `Validation`, `Policy`, `Event`, `Events`, `Error`, `Errors`, `Test`, and `Tests` (and scaffolder also rejects `Text`, `Number`, `Boolean`, `List`, and `GET`).
 - **Allowed entries in a resource root:** definition file, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/`, and `lib/`. Supporting files other than `service.jgl` currently accept only comments and blank lines.
@@ -60,7 +60,7 @@ Each directory directly under `resources/` holds one singular definition file de
 - One statement per line; UTF-8; LF, CRLF, or CR line endings; trailing newline optional.
 - Spaces and tabs separate tokens (tabs forbidden in leading whitespace). `#` starts a line comment outside strings.
 - Identifiers match `[A-Za-z][A-Za-z0-9_]*` (case-sensitive). Keywords, `GET`, scalar type names, and boolean literals are reserved.
-- Endpoints open with `endpoint METHOD "/path"` (`GET`, `POST`, `PUT`, `PATCH`, or `DELETE`) followed by `allow public`.
+- Endpoints open with `endpoint METHOD "/path"` (`GET`, `POST`, `PUT`, `PATCH`, or `DELETE`) followed by `allow public`, `allow authenticated`, or `allow role "NAME"`.
 - Route paths are `/` or slash-separated literal segments (`[A-Za-z0-9_-]+`) and unique placeholders (`/{name}`). Overlapping routes (such as `/users/current` and `/users/{id}`) are rejected regardless of input types.
 - Declare all inputs before locals:
   - `accepts name as Text from path` (scalar; must match a placeholder 1:1)
@@ -193,7 +193,7 @@ password = "secret"
 ```
 
 - Place `name` before any `[database]` or `[dependencies]` table in double quotes (no backslashes). Default: formatted directory name (for example, `order_desk` → **Order desk**).
-- `[database]` is optional. Without it, persistent resources use a local SQLite file (`PROJECT/jingle.sqlite`). When present, `url` is required and must start with `jdbc:`; `username` and `password` are optional. Add the matching JDBC driver JAR via `[dependencies]` (for example, PostgreSQL or MySQL).
+- `[database]` is optional. Without it, persistent resources use a local SQLite file (`PROJECT/jingle.sqlite`). When present, `url` is required and must start with `jdbc:`; `username` and `password` are optional. Prefer passing credentials via `JINGLE_DATABASE_URL`, `JINGLE_DATABASE_USER`, and `JINGLE_DATABASE_PASSWORD` environment variables rather than committing secrets in `jingle.toml`. Add the matching JDBC driver JAR via `[dependencies]` (for example, PostgreSQL or MySQL).
 
 ## Project dependencies
 
@@ -244,7 +244,7 @@ Declare `persistent resource` or `persistent web resource` to own a database tab
 Place `has` declarations at the top of the resource. Every record has a generated UUID `id` (optionally explicit via `has id as UUID automatically generated`); omit `id` from write bodies.
 
 - **Supported types:** `Text`, `Number`, `Boolean`, `UUID` (canonical hyphenated lowercase on output; uppercase hex accepted on lookup/reference input), `Email`, `URL`, `Timestamp`, `Decimal`, inline `one of "a", "b"`, or a reusable `choice Name` declared in `types/`. Choice fields are stored as text with a SQL `CHECK` constraint, emitted as OpenAPI `enum`, and rendered as a `<select>` dropdown in `/web`.
-- **Operations:** `create` (`POST`), `find` (`GET /{id}`), `list` (`GET`), `update` (`PATCH /{id}` partial update), `replace` (`PUT /{id}` full replacement), and `delete` (`DELETE /{id}`). Successful writes are recorded in the internal `_jingle_audit_log` table inside the same transaction.
+- **Operations:** `create` (`POST`), `find` (`GET /{id}`), `list` (`GET`), `update` (`PATCH /{id}` partial update), `replace` (`PUT /{id}` full replacement), and `delete` (`DELETE /{id}`). Successful writes are recorded in the internal `_jingle_audit_log` table inside the same transaction and can be inspected via `jingle audit PROJECT [--resource NAME] [--record ID] [--limit N]`, `GET /api/_audit`, `/web/_audit`, and the **History** section in record drawers.
 - **Limits:** Required `Text` must contain a non-whitespace character. Max `4,096` UTF-16 units per `Text` field. Max `32` fields plus `id`.
 - **Modifiers (in order):** `optional`, `unique`, `default <literal>` or `references <Resource>`. Explicit JSON `null` is rejected. Absent optional fields without a default are omitted from responses.
 - **Referential integrity:** The database rejects references to missing records and deletes that would orphan references. Case-insensitive column-name collisions are rejected at check time.
@@ -258,6 +258,7 @@ Opt in to each HTTP operation with `allow <ACCESS> to OPERATION` (no routes are 
 | `create` | `POST /` | `201` with created record |
 | `find` | `GET /{id}` | `200` with record |
 | `list` | `GET /` | `200` with `items` and optional `next` cursor |
+| `update` | `PATCH /{id}` | `200` with partially updated record |
 | `replace` | `PUT /{id}` | `200` with replaced record |
 | `delete` | `DELETE /{id}` | `204` (no body) |
 
@@ -267,9 +268,13 @@ Opt in to each HTTP operation with `allow <ACCESS> to OPERATION` (no routes are 
 
 ### Manage the database
 
-- `jingle db-init PROJECT [--database TARGET]` creates the schema in one transaction (idempotent if identical; refuses a differing schema).
-- `--database` accepts either a SQLite file path or a `jdbc:` URL. Without it, commands use `[database]` in `jingle.toml` if configured, or `PROJECT/jingle.sqlite` by default. Relative file paths resolve from the working directory.
-- `eval` and `run` verify the existing schema before executing. No migrations command is included yet.
+- `jingle db init PROJECT [--database TARGET]` (or `jingle db-init`) creates the schema in one transaction (idempotent if identical; refuses a differing schema).
+- `jingle db status PROJECT [--database TARGET] [--json]` inspects active tables, row counts, retired tables/columns, and pending safe schema updates.
+- `jingle db sync PROJECT [--plan] [--database TARGET] [--json]` previews (`--plan`) or applies never-drop additive schema updates (creating a safety backup first on SQLite).
+- `jingle db backup PROJECT [--out FILE] [--database TARGET] [--json]`, `jingle db backups PROJECT`, and `jingle db restore PROJECT --file BACKUP` manage portable JSON and SQLite backups.
+- `jingle audit PROJECT [--resource NAME] [--record ID] [--limit N] [--database TARGET] [--json]` inspects transactional `_jingle_audit_log` entries.
+- `--database` accepts either a SQLite file path or a `jdbc:` URL. Without it, commands use `JINGLE_DATABASE_URL` or `[database]` in `jingle.toml` if configured, or `PROJECT/jingle.sqlite` by default. Relative file paths resolve from the working directory.
+- `eval` and `run` verify the existing schema before executing.
 - `check`, `inspect`, `analyze`, `lsp`, and `mcp` never touch the database.
 
 ## SQLite storage
@@ -340,7 +345,9 @@ Invoke with `./jingle`, `jingle` on `PATH`, or `java -jar cli/target/jingle.jar`
 | `jingle analyze PROJECT [--at FILE:LINE:COLUMN]` | Print semantic/impact JSON report (unknown position exits `2`) |
 | `jingle check PATH [--json]` | Validate a project or single `.jgl` file |
 | `jingle fmt PATH [--check]` | Format `.jgl` files canonically (4-space indent, LF, spacing); `--check` exits `1` without rewriting |
-| `jingle db-init PROJECT [--database TARGET]` | Create initial database schema (SQLite by default, or JDBC URL) |
+| `jingle db init|status|sync|backup|backups|restore PROJECT [...]` | Initialize, inspect, safely sync, back up, or restore the project database |
+| `jingle db-init PROJECT [--database TARGET]` | Create initial database schema (alias for `jingle db init`) |
+| `jingle audit PROJECT [--resource NAME] [--record ID] [--limit N] [--database TARGET] [--json]` | Inspect transactional `_jingle_audit_log` entries |
 | `jingle user-add PROJECT EMAIL --password PASS [--role ROLE] [--database TARGET]` | Add a user account (or set `JINGLE_USER_PASSWORD`; default role `user`) |
 | `jingle user-list PROJECT [--database TARGET]` | List user accounts (emails, roles, IDs) |
 | `jingle user-remove PROJECT EMAIL [--database TARGET]` | Remove a user account and revoke its sessions |
@@ -436,7 +443,7 @@ Positions are one-based (columns/lengths count UTF-16 code units). `check --json
 | `JGL101` | Start route with `/` and use supported path segments. |
 | `JGL102` | Give each path placeholder a unique name. |
 | `JGL103` | Make route distinct from earlier routes with the same method. |
-| `JGL104` | Add required `allow public` line to the endpoint. |
+| `JGL104` | Add required `allow public`, `allow authenticated`, or `allow role "..."` line to the endpoint. |
 | `JGL105` | Match each path input 1:1 with a placeholder; disallow body on `GET`. |
 | `JGL106` | Use each JSON key once per object level. |
 | `JGL107` | Keep integer literals within signed 64-bit range. |
@@ -455,4 +462,6 @@ Positions are one-based (columns/lengths count UTF-16 code units). `check --json
 | `JGL205` | Import a declared name using the canonical path shown in the error. |
 | `JGL206` | Remove the unused import. |
 | `JGL210` | Use supported stored field types/access rules and valid `references` targets. |
+| `JGL211` | Declare valid `choice` values (at least two distinct non-empty strings) or valid `one of` literals. |
+| `JGL220` | Declare a valid `every` interval, `every day at "HH:MM"` UTC time, or 5-field cron `schedule` targeting a zero-argument function. |
 | `JGL301` | Warning: unused local/parameter or unreachable private helper/shared value. |

@@ -36,11 +36,13 @@
       "properties": {
         "jingle.command": {
           "type": "string",
+          "scope": "machine",
           "default": "jingle",
           "description": "Path to the jingle launcher (or 'java' when passing '-jar ... lsp' in jingle.args)."
         },
         "jingle.args": {
           "type": "array",
+          "scope": "machine",
           "items": { "type": "string" },
           "default": ["lsp"],
           "description": "Arguments passed to jingle.command to start the stdio language server."
@@ -48,16 +50,25 @@
       }
     }
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "restrictedConfigurations": [
+        "jingle.command",
+        "jingle.args"
+      ]
+    }
+  },
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./"
   },
   "dependencies": {
-    "vscode-languageclient": "^9.0.1"
+    "vscode-languageclient": "9.0.1"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
-    "@types/vscode": "^1.85.0",
-    "typescript": "^5.5.0"
+    "@types/node": "20.14.0",
+    "@types/vscode": "1.85.0",
+    "typescript": "5.5.4"
   }
 }

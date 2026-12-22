@@ -1,0 +1,7 @@
+choice DealStage
+    "qualified"
+    "discovery"
+    "proposal"
+    "negotiation"
+    "won"
+    "lost"

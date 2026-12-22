@@ -1,0 +1,7 @@
+type SlaPlan
+    has priority as Text
+    has tier as Text
+    has responseHours as Number
+    has resolutionHours as Number
+    has escalationRole as Text
+    has channel as Text

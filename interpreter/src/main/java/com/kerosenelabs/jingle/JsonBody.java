@@ -72,7 +72,7 @@ final class JsonBody {
         if (--remaining < 0) throw new Request.BadInput("collection_limit", field);
         if (type == Scalar.TEXT && parser.hasToken(JsonToken.VALUE_STRING)) {
             String text = parser.getText();
-            if (text.codePoints().noneMatch(c -> c >= 0xd800 && c <= 0xdfff)) return text;
+            if (text.indexOf('\0') < 0 && text.codePoints().noneMatch(c -> c >= 0xd800 && c <= 0xdfff)) return text;
         } else if ((type == Scalar.EMAIL || type == Scalar.URL || type == Scalar.TIMESTAMP || type == Scalar.DECIMAL)
                 && parser.hasToken(JsonToken.VALUE_STRING)) {
             String valid = Validation.validate((Scalar) type, parser.getText());

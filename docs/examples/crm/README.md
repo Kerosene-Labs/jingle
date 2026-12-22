@@ -1,61 +1,60 @@
 # Fieldwork CRM
 
-Fieldwork is a small sales CRM built with Jingle's persistent resources. Use it to track accounts, their contacts, sales opportunities, and the work needed to close each deal.
+Fieldwork is Jingle's flagship multi-domain CRM and stress-test application. It exercises **12 resources across 3 domain sections** (`sales/`, `ops/`, `billing/`), **5 reusable `choice` types** under `types/`, inline `one of` fields, every validated scalar type, foreign-key relationships with `ON DELETE RESTRICT`, `PATCH` partial updates, a scheduled background job, stateless business-logic engines, OpenAPI 3.1, `/web` console drawers & dropdowns, and the transactional `_jingle_audit_log`.
 
-| Resource | What it tracks | Relationship |
+## Shared `choice` types (`types/`)
+
+- [`DealStage`](types/deal_stage.jgl) (`qualified`, `discovery`, `proposal`, `negotiation`, `won`, `lost`)
+- [`Priority`](types/priority.jgl) (`low`, `medium`, `high`, `critical`)
+- [`Currency`](types/currency.jgl) (`USD`, `EUR`, `GBP`, `CAD`)
+- [`InvoiceStatus`](types/invoice_status.jgl) (`draft`, `sent`, `paid`, `overdue`, `void`)
+- [`TicketStatus`](types/ticket_status.jgl) (`open`, `waiting`, `escalated`, `resolved`, `closed`)
+
+## Resources
+
+### Sales (`resources/sales/`)
+| Resource | What it tracks | Key Jingle features |
 | --- | --- | --- |
-| [Company](resources/companies/company.jgl) | Account code, name, industry, validated `URL` website, owner, and active status | An account code is unique. |
-| [Contact](resources/contacts/contact.jgl) | Name, validated `Email` work email, job title, phone, and email opt-in | Belongs to a company. Work email is unique. |
-| [Deal](resources/deals/deal.jgl) | Stage, value in US cents, close date, next step, plus `/tools/quote` and `/tools/stage-note` endpoints | Belongs to a company. Uses `Result`, `Optional`, and `Number` arithmetic. |
-| [Activity](resources/activities/activity.jgl) | A call, meeting, email, note, or task with an optional follow-up date | Belongs to a deal. Incomplete activities can appear in the follow-up list. |
-| [Note](resources/notes/note.jgl) | Account note with validated `Email` author, `Timestamp` creation time, and pin flag | Belongs to a company. |
-| [Lead](resources/leads/lead.jgl) | Stateless lead qualification & scoring engine (`POST /api/sales/leads/qualify`) | Validates `Email`, `URL`, `Timestamp`, `Decimal`, and returns typed `Qualification`. |
-| [Forecast](resources/forecasts/forecast.jgl) | Revenue & commission planner (`/api/sales/forecasts/commission`, `/api/sales/forecasts/quarter`) | Uses `Result`, `Number` arithmetic, logical ops, and `else if` chains. |
+| [Company](resources/sales/companies/company.jgl) | Account code, name, industry, tier, status, validated `URL` website, owner, active flag | Unique code, `one of` dropdowns, full CRUD + `PATCH` |
+| [Contact](resources/sales/contacts/contact.jgl) | Name, validated `Email`, job title, role, preferred channel, phone, email opt-in | FK to `Company`, unique email, full CRUD + `PATCH` |
+| [Deal](resources/sales/deals/deal.jgl) | Stage, priority, source, value in cents, ARR (`Decimal`), close date, next step, `/tools/quote`, `/tools/stage-note` | FK to `Company`, reusable `DealStage` & `Priority` choices, `Result`, `Optional`, full CRUD + `PATCH` |
+| [Lead](resources/sales/leads/lead.jgl) | Stateless lead qualification & scoring (`POST /api/sales/leads/qualify`) | `Email`, `URL`, `Timestamp`, `Decimal`, resource-local `lib/` & `types/` |
+| [Forecast](resources/sales/forecasts/forecast.jgl) | Revenue & commission planner (`/api/sales/forecasts/commission`, `/api/sales/forecasts/quarter`) | `Result`, `Number` arithmetic, logical ops, `else if` chains |
 
-## Start with sample data
+### Operations (`resources/ops/`)
+| Resource | What it tracks | Key Jingle features |
+| --- | --- | --- |
+| [Activity](resources/ops/activities/activity.jgl) | Call, meeting, email, note, or task with priority, outcome, and optional follow-up date | FK to `Deal`, `one of` dropdowns, full CRUD + `PATCH` |
+| [Note](resources/ops/notes/note.jgl) | Account note with validated `Email` author, category, visibility, `Timestamp`, and pin flag | FK to `Company`, `one of` dropdowns, full CRUD + `PATCH` |
+| [Ticket](resources/ops/tickets/ticket.jgl) | Support ticket code, subject, status, priority, channel, assignee, SLA due time, `/health/sla` | FK to `Company` & optional `Contact`, reusable `TicketStatus` & `Priority`, scheduled `every day at "08:00"` job |
+| [Playbook](resources/ops/playbooks/playbook.jgl) | Stateless SLA lookup (`GET /api/ops/playbooks/sla`) | Resource-local `lib/sla.jgl` & `types/sla_plan.jgl`, `Result`, `Optional` |
 
-Use the [Java 21 build](../../getting-started.md#build-once) and Python 3.10 or later. Run these commands from the repository root.
+### Billing (`resources/billing/`)
+| Resource | What it tracks | Key Jingle features |
+| --- | --- | --- |
+| [Product](resources/billing/products/product.jgl) | SKU, name, category, billing cycle, unit price (`Decimal`), currency, active flag | Unique SKU, reusable `Currency`, full CRUD + `PATCH` |
+| [Invoice](resources/billing/invoices/invoice.jgl) | Invoice number, company, optional deal, status, currency, total (`Decimal`), dates, PO, `/tools/tax` | FKs to `Company` & `Deal`, reusable `InvoiceStatus` & `Currency`, `Result` tax helper |
+| [Payment](resources/billing/payments/payment.jgl) | Invoice reference, payment ref, method, status, amount (`Decimal`), currency, paid timestamp | FK to `Invoice`, unique reference, `one of` dropdowns, full CRUD + `PATCH` |
+
+## Seed, report, and stress test
+
+Use the [Java 21 build](../../getting-started.md#build-once) and Python 3.10+. Run from the repository root:
 
 ```sh
-db="$(mktemp -d)/fieldwork.sqlite"
+db="docs/examples/crm/jingle.sqlite"
+rm -f "$db"
 ./jingle check docs/examples/crm
 python3 docs/examples/crm/demo.py seed "$db"
 python3 docs/examples/crm/demo.py pipeline "$db"
+python3 docs/examples/crm/demo.py stress "$db"
+./jingle audit docs/examples/crm --database "$db" --limit 10
 ./jingle run docs/examples/crm --database "$db" --port 0
 ```
 
-The seed command initializes a new file and creates three companies, four contacts, five deals, and six activities through Jingle's requests. It refuses an existing database. Each row commits separately. If a seed run fails partway through, use a fresh file for the next attempt.
-
-The pipeline prints five stage totals, an open value of **$29,000.00**, and three scheduled follow-ups. It follows Jingle's list cursors and joins deal and activity rows in the example client. Won and lost deals are excluded from the open total and follow-up list.
-
-Open the **Web UI** URL printed by Jingle. The four resource sections expose create, list, find, update, and delete forms.
-
-## Work a deal
-
-1. Open **Deals** and run **Find deals**. Find **Warehouse rollout** and copy its `id` and `companyId`.
-2. Open **Update deal**, paste those IDs, and keep the deal name and amount of `1250000` cents. Change its stage from `proposal` to `negotiation`. Copy the close date and next step if you want to retain them. Update replaces the entire record.
-3. Open **Activities** and add a `call` against the deal ID. Enter a summary, a recorded date, and a follow-up date. Leave **Complete** blank to use its default of false.
-4. In a second terminal, rerun the pipeline command with the same database path. The deal's value moves to **Negotiation**, and the new follow-up appears by date.
-
-Try deleting Northline Parts from **Companies** while its contacts and deals still reference it. SQLite rejects the deletion with a 409 conflict. The same rule prevents deleting a deal that still has activities. A duplicate company code or contact email also returns 409.
+- **`seed`** creates **74 interconnected records** across all 9 persistent tables (6 companies, 10 contacts, 10 deals, 12 activities, 8 notes, 6 products, 8 invoices, 6 payments, 8 tickets) and logs every write to `_jingle_audit_log`.
+- **`pipeline`** walks paginated list cursors and prints the sales stage breakdown, billing totals, open support tickets by priority, and scheduled follow-ups.
+- **`stress`** verifies pagination, invalid choice rejection (`400`), duplicate unique key (`409`), foreign-key `RESTRICT` (`409`), `PATCH` partial updates preserving omitted fields, stateless endpoints across all 3 sections, and audit trail entries.
 
 ## Share the CRM with a team
 
-Use the [shared deployment guide](../../deployment.md) to deploy this same project on a private network. The console and all CRM routes prompt for the deployment credential when shared mode is enabled.
-
-## Run with an empty database
-
-```sh
-./jingle db-init docs/examples/crm
-./jingle run docs/examples/crm
-```
-
-These commands use `docs/examples/crm/jingle.sqlite`. For a different file, use the same `--database FILE` argument in both commands. To list deals from the terminal against the seeded database, run:
-
-```sh
-./jingle eval docs/examples/crm '/api/sales/deals?limit=4' --database "$db"
-```
-
-The collection returns up to four rows and a `next` cursor when there are more. Use that cursor as the `after` query parameter on the next request.
-
-The seed data is fictional. Stages (`one of`) and activity kinds (`one of`) are enforced as checked choices with SQL `CHECK` constraints, OpenAPI enums, and `/web` dropdowns; ISO-style dates are text conventions in the example. The pipeline lives in `demo.py` and reads the generated CRUD routes. See the [persistence reference](../../reference.md#persistent-resources) for the constraints Jingle enforces.
+Use the [shared deployment guide](../../deployment.md) to run this same project behind TLS with shared credentials or user accounts.

@@ -1,0 +1,5 @@
+choice Priority
+    "low"
+    "medium"
+    "high"
+    "critical"

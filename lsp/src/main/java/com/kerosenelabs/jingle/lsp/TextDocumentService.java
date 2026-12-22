@@ -231,16 +231,22 @@ final class TextDocumentService {
         String[] lines = document.text().split("\n", -1);
         var root = snapshot.unit.root();
         if (root == null) return links;
-        var currentDir = root.resolve(document.file()).getParent();
+        var normalizedRoot = root.toAbsolutePath().normalize();
+        var currentDir = normalizedRoot.resolve(document.file()).normalize().getParent();
         for (int i = 0; i < lines.length; i++) {
             var matcher = IMPORT.matcher(lines[i]);
             if (!matcher.find() || matcher.group(3).isEmpty()) continue;
             String rawPath = matcher.group(2);
-            if (rawPath.isBlank()) continue;
-            var candidate = rawPath.startsWith("./") && currentDir != null
-                    ? currentDir.resolve(rawPath + ".jgl").normalize()
-                    : root.resolve(rawPath + ".jgl").normalize();
-            if (java.nio.file.Files.isRegularFile(candidate)) {
+            if (rawPath.isBlank() || rawPath.contains("\\") || rawPath.indexOf('\0') >= 0) continue;
+            java.nio.file.Path candidate;
+            try {
+                candidate = (rawPath.startsWith("./") && currentDir != null
+                        ? currentDir.resolve(rawPath + ".jgl")
+                        : normalizedRoot.resolve(rawPath + ".jgl")).toAbsolutePath().normalize();
+            } catch (java.nio.file.InvalidPathException invalid) {
+                continue;
+            }
+            if (isSafeProjectFile(normalizedRoot, candidate)) {
                 links.add(Map.of(
                         "range", Map.of(
                                 "start", Map.of("line", i, "character", matcher.start(2)),
@@ -249,6 +255,15 @@ final class TextDocumentService {
             }
         }
         return links;
+    }
+
+    private static boolean isSafeProjectFile(java.nio.file.Path root, java.nio.file.Path candidate) {
+        if (!candidate.startsWith(root) || candidate.equals(root)) return false;
+        if (!java.nio.file.Files.isRegularFile(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
+        for (var current = candidate; current != null && !current.equals(root); current = current.getParent()) {
+            if (java.nio.file.Files.isSymbolicLink(current)) return false;
+        }
+        return true;
     }
 
     private static Position position(JsonNode point) {

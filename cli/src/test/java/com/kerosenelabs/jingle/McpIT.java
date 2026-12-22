@@ -219,7 +219,7 @@ class McpIT {
             var edits = call("preview_rename", rename.toString()).at("/result/structuredContent/edits");
             assertEquals(2, edits.size(), "The add target is a reference to the declared array");
             String imports = Files.readString(CliIT.EXAMPLES.resolve("numbers/resources/whole_numbers/whole_number.jgl"));
-            Files.writeString(report, imports.replace("web resource Number", "resource Report"));
+            Files.writeString(report, imports.replace("web resource WholeNumber", "resource Report"));
             var javaReport = call("analyze_project", "{}").at("/result/structuredContent");
             assertTrue(javaReport.path("symbols").toString().contains("\"JAVA\""));
             assertEquals("success", javaReport.at("/calls/1/guards/0/variant").asText());

@@ -1,0 +1,22 @@
+import SlaPlan from "./types/sla_plan"
+import responseHours from "./lib/sla"
+import resolutionHours from "./lib/sla"
+import escalationRole from "./lib/sla"
+import escalationChannel from "./lib/sla"
+
+web resource Playbook
+    endpoint GET "/sla" returns SlaPlan
+        allow public
+        accepts priority as Text from query
+        accepts tier as Text from query
+        match responseHours(priority, tier)
+            on failure reason
+                return {"error": reason} with 400
+            on success firstResponse
+                let resolveBy as Number be resolutionHours(priority)
+                let role as Text be escalationRole(priority)
+                match escalationChannel(priority)
+                    on present channel
+                        return {"priority": priority, "tier": tier, "responseHours": firstResponse, "resolutionHours": resolveBy, "escalationRole": role, "channel": channel} with 200
+                    on absent
+                        return {"priority": priority, "tier": tier, "responseHours": firstResponse, "resolutionHours": resolveBy, "escalationRole": role, "channel": "email"} with 200

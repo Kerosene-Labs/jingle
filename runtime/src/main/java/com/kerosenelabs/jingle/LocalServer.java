@@ -20,8 +20,10 @@ import java.net.BindException;
 import java.net.InetAddress;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -29,6 +31,8 @@ import java.util.function.Supplier;
 /** One Kindling dispatcher for the whole program. */
 final class LocalServer extends RequestHandler {
     static final String REQUEST_ID = "X-Request-Id";
+    private static final int MAX_INFLIGHT = 256;
+
     private final Function<Program.Input, Program.Outcome> service;
     private final Console console;
     private final Supplier<WebUi> webUi;
@@ -36,37 +40,53 @@ final class LocalServer extends RequestHandler {
     private final ObjectMapper json;
     private final ServerLog log;
     private final SharedAccess access;
+    private final Supplier<AuthStore> authSupplier;
+    private final Supplier<Program> programSupplier;
     private final AuthHandler authHandler;
     private final AccessPolicy accessPolicy;
+    private final Semaphore inflight = new Semaphore(MAX_INFLIGHT);
     private final AtomicLong requests = new AtomicLong();
+    private volatile WebUi.AuditReader auditReader;
+    private volatile boolean hsts;
+
+    public LocalServer withAuditReader(WebUi.AuditReader reader) {
+        this.auditReader = reader;
+        return this;
+    }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
-        this(service, new Console(false), () -> null, () -> null, json, log, null, null, null);
+        this(service, new Console(false), () -> null, () -> null, json, log, null, () -> null, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log) {
-        this(service, new Console(false), () -> webUi, () -> null, json, log, null, null, null);
+        this(service, new Console(false), () -> webUi, () -> null, json, log, null, () -> null, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, WebUi webUi, ObjectMapper json,
                 ServerLog log, SharedAccess access) {
-        this(service, console, () -> webUi, () -> null, json, log, access, null, null);
+        this(service, console, () -> webUi, () -> null, json, log, access, () -> null, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
                 Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access) {
-        this(service, console, webUi, openApi, json, log, access, null, null);
+        this(service, console, webUi, openApi, json, log, access, () -> null, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
                 Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access,
                 AuthStore auth) {
-        this(service, console, webUi, openApi, json, log, access, auth, null);
+        this(service, console, webUi, openApi, json, log, access, () -> auth, null);
     }
 
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
                 Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access,
                 AuthStore auth, Supplier<Program> programSupplier) {
+        this(service, console, webUi, openApi, json, log, access, () -> auth, programSupplier);
+    }
+
+    LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
+                Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access,
+                Supplier<AuthStore> authSupplier, Supplier<Program> programSupplier) {
         this.service = service;
         this.console = console;
         this.webUi = webUi;
@@ -74,9 +94,10 @@ final class LocalServer extends RequestHandler {
         this.json = json;
         this.log = log;
         this.access = access;
-        this.authHandler = auth == null ? null : new AuthHandler(auth, json, log, access != null);
-        this.accessPolicy = (auth == null || programSupplier == null) ? null
-                : new AccessPolicy(auth, programSupplier, log, access != null);
+        this.authSupplier = authSupplier == null ? () -> null : authSupplier;
+        this.programSupplier = programSupplier;
+        this.authHandler = new AuthHandler(this.authSupplier, json, log, access != null);
+        this.accessPolicy = new AccessPolicy(log);
     }
 
     void serve(InetAddress address, int port, LocalTls tls, PrintStream out) throws IOException {
@@ -87,6 +108,7 @@ final class LocalServer extends RequestHandler {
         if (!address.isLoopbackAddress() && (tls.certificate() != null || access == null)) {
             throw new IOException("A non-loopback listener requires a configured TLS identity and shared access.");
         }
+        this.hsts = tls.certificate() == null;
         var server = KindlingServer.getInstance();
         try {
             server.installRequestHandler(this);
@@ -140,14 +162,14 @@ final class LocalServer extends RequestHandler {
             HttpStatus status = error instanceof HttpRequest.Rejected rejected ? rejected.status() : HttpStatus.BAD_REQUEST;
             log.malformedRequest(id, status.getNumber(), error);
             return failure(id, status, status == HttpStatus.BAD_REQUEST ? "malformed_request"
-                    : status.name().toLowerCase(Locale.ROOT));
+                    : status.name().toLowerCase(Locale.ROOT), status == HttpStatus.UNAUTHORIZED && access != null);
         }
 
         @Override
         public HttpResponse onHandlerFailure(HttpRequest request, Throwable error) {
             String id = workerId(Thread.currentThread());
             log.workerFailed(id, error);
-            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
+            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", false);
         }
 
         @Override
@@ -168,17 +190,98 @@ final class LocalServer extends RequestHandler {
         requests.incrementAndGet();
         String id = workerId(Thread.currentThread());
         String method = request.getHttpMethod().name();
+        if (!inflight.tryAcquire()) {
+            log.webRequest(id, method, null, 503, System.nanoTime() - started);
+            return failure(id, HttpStatus.SERVICE_UNAVAILABLE, "server_busy", false);
+        }
+        try {
+            return dispatch(request, id, method, started);
+        } finally {
+            inflight.release();
+        }
+    }
+
+    private HttpResponse dispatch(HttpRequest request, String id, String method, long started) {
         if (access != null && !access.accepts(request.getHeader("Authorization"))) {
             log.webRequest(id, method, null, 401, System.nanoTime() - started);
-            return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required");
+            return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required", true);
         }
         String target = request.getResource();
-        if (authHandler != null && target.startsWith("/api/auth/")) {
-            return authHandler.handleApi(id, method, target, request, started);
+        List<String> segments = decodedPathSegments(target);
+
+        if (segments != null && segments.size() >= 2 && segments.get(0).equals("api") && segments.get(1).equals("auth")
+                && authSupplier.get() != null) {
+            String action = segments.size() == 3 ? segments.get(2) : "";
+            return authHandler.handleApi(id, method, action, request, started, hsts);
         }
-        if (method.equals("GET") && target.equals("/openapi.json")) {
+
+        Program.Principal principal;
+        try {
+            principal = resolvePrincipal(request);
+        } catch (IOException authUnavailable) {
+            log.requestFailed(id, method, null, authUnavailable, System.nanoTime() - started);
+            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", false);
+        }
+
+        if (segments != null && segments.equals(List.of("api", "_audit")) && auditReader != null) {
+            if (!method.equals("GET")) {
+                var headers = responseHeaders(id);
+                headers.put("Allow", "GET");
+                log.webRequest(id, method, "/api/_audit", 405, System.nanoTime() - started);
+                return new HttpResponse.Builder().headers(headers).status(HttpStatus.METHOD_NOT_ALLOWED)
+                        .contentType(MimeType.APPLICATION_JSON)
+                        .content("{\"code\":\"method_not_allowed\",\"requestId\":\"" + id + "\"}").build();
+            }
+            if (!principal.allows("role:admin")) {
+                int code = principal.isAuthenticated() ? 403 : 401;
+                log.webRequest(id, method, "/api/_audit", code, System.nanoTime() - started);
+                return failure(id, code == 401 ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN,
+                        code == 401 ? "authentication_required" : "forbidden", false);
+            }
+            Request parsed;
+            try {
+                parsed = Request.parse(target);
+            } catch (Request.BadInput badQuery) {
+                log.webRequest(id, method, "/api/_audit", 400, System.nanoTime() - started);
+                return failure(id, HttpStatus.BAD_REQUEST, badQuery.failure().code(), false);
+            }
+            try {
+                String resource = parsed.query().get("resource");
+                String recordId = parsed.query().get("recordId");
+                int limit = 50;
+                String rawLimit = parsed.query().get("limit");
+                if (rawLimit != null) {
+                    try {
+                        limit = Math.max(1, Math.min(Integer.parseInt(rawLimit), 200));
+                    } catch (NumberFormatException ignored) {}
+                }
+                var items = auditReader.read(resource, recordId, limit);
+                var response = new HttpResponse.Builder().headers(responseHeaders(id)).status(HttpStatus.OK)
+                        .contentType(MimeType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("items", items))).build();
+                log.webRequest(id, method, "/api/_audit", 200, System.nanoTime() - started);
+                return response;
+            } catch (Exception e) {
+                log.requestFailed(id, method, "/api/_audit", e, System.nanoTime() - started);
+                return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", false);
+            }
+        }
+
+        if (segments != null && segments.equals(List.of("openapi.json"))) {
             Map<String, Object> spec = openApi.get();
             if (spec != null) {
+                if (!method.equals("GET")) {
+                    var headers = responseHeaders(id);
+                    headers.put("Allow", "GET");
+                    log.webRequest(id, method, "/openapi.json", 405, System.nanoTime() - started);
+                    return new HttpResponse.Builder().headers(headers).status(HttpStatus.METHOD_NOT_ALLOWED)
+                            .contentType(MimeType.APPLICATION_JSON)
+                            .content("{\"code\":\"method_not_allowed\",\"requestId\":\"" + id + "\"}").build();
+                }
+                if (allRoutesProtected() && !principal.allows("authenticated")) {
+                    log.webRequest(id, method, "/openapi.json", 401, System.nanoTime() - started);
+                    return failure(id, HttpStatus.UNAUTHORIZED, "authentication_required", false);
+                }
                 try {
                     var response = new HttpResponse.Builder().headers(responseHeaders(id)).status(HttpStatus.OK)
                             .contentType(MimeType.APPLICATION_JSON).content(json.writeValueAsString(spec)).build();
@@ -186,40 +289,40 @@ final class LocalServer extends RequestHandler {
                     return response;
                 } catch (Exception e) {
                     log.requestFailed(id, method, "/openapi.json", e, System.nanoTime() - started);
-                    return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
+                    return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", false);
                 }
             }
         }
+
         WebUi activeUi = webUi.get();
-        if (activeUi != null && authHandler != null && (target.equals(Program.WEB_PREFIX + "/login") || target.equals(Program.WEB_PREFIX + "/logout"))) {
-            return authHandler.handleWeb(activeUi, id, method, target, request, started);
+        if (activeUi != null && authSupplier.get() != null && segments != null && segments.size() == 2
+                && segments.get(0).equals("web") && (segments.get(1).equals("login") || segments.get(1).equals("logout"))) {
+            return authHandler.handleWeb(activeUi, id, method, segments.get(1), request, started, hsts);
         }
         if (activeUi != null && activeUi.handles(target)) {
-            if (accessPolicy != null) {
-                HttpResponse denied = accessPolicy.enforceWeb(id, method, target, request, started);
-                if (denied != null) return denied;
-            }
-            return handleWeb(activeUi, id, method, target, request, started);
-        }
-        if (accessPolicy != null) {
-            HttpResponse denied = accessPolicy.enforceApi(id, method, target, request, started);
+            HttpResponse denied = accessPolicy.enforceWeb(activeUi, id, method, target, request,
+                    principal, authSupplier.get() != null, hsts, started);
             if (denied != null) return denied;
+            return handleWeb(activeUi, id, method, target, request, principal, started);
         }
-        if (access != null && !method.equals("GET")) {
+
+        if (!method.equals("GET")) {
             if (!allowsSharedWrite(request)) {
                 log.webRequest(id, method, null, 403, System.nanoTime() - started);
-                return failure(id, HttpStatus.FORBIDDEN, "cross_origin_request");
+                return failure(id, HttpStatus.FORBIDDEN, "cross_origin_request", false);
             }
-            // An ordinary cross-origin HTML form cannot send an application/json request.
-            if (!JsonBody.supports(request.getHeader("Content-Type"))) {
+            // Enforce JSON media type when SharedAccess is active or when authenticating solely via browser cookie without Origin/Fetch-Metadata.
+            if ((access != null || (AuthHandler.usesCookieOnly(request) && !hasBrowserOrigin(request)))
+                    && !JsonBody.supports(request.getHeader("Content-Type"))) {
                 log.webRequest(id, method, null, 415, System.nanoTime() - started);
-                return failure(id, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type");
+                return failure(id, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", false);
             }
         }
+
         Program.Outcome outcome = null;
         try {
             outcome = service.apply(new Program.Input(Program.Method.valueOf(method), target,
-                    request.getContent(), request.getHeader("Content-Type")));
+                    request.getContent(), request.getHeader("Content-Type"), principal));
             var headers = responseHeaders(id);
             if (!outcome.allowed().isEmpty()) {
                 headers.put("Allow", String.join(", ", outcome.allowed().stream().map(Enum::name).toList()));
@@ -234,20 +337,54 @@ final class LocalServer extends RequestHandler {
         } catch (Exception e) {
             String endpoint = outcome == null ? null : outcome.endpoint();
             log.requestFailed(id, method, endpoint, e, System.nanoTime() - started);
-            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error");
+            return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", false);
         }
     }
 
-    private HttpResponse handleWeb(WebUi activeUi, String id, String method, String target, HttpRequest request, long started) {
+    private Program.Principal resolvePrincipal(HttpRequest request) throws IOException {
+        AuthStore auth = authSupplier.get();
+        String token = AuthHandler.extractToken(request);
+        if (auth != null && token != null) {
+            var user = auth.findSession(token);
+            if (user.isPresent()) {
+                return new Program.Principal(user.get().id(), user.get().email(), user.get().role());
+            }
+        }
+        if (access != null && (auth == null || !auth.hasUsers())) {
+            return new Program.Principal("jingle", null, "admin", true);
+        }
+        return Program.Principal.ANONYMOUS;
+    }
+
+    private boolean allRoutesProtected() {
+        if (programSupplier == null) return false;
+        Program current = programSupplier.get();
+        if (current == null) return false;
+        var routes = Inspection.of(current).routes();
+        return !routes.isEmpty() && routes.stream().noneMatch(r -> "public".equals(r.access()));
+    }
+
+    private static List<String> decodedPathSegments(String target) {
+        if (target == null) return null;
+        int q = target.indexOf('?');
+        String pathOnly = q < 0 ? target : target.substring(0, q);
+        try {
+            return Request.parse(pathOnly).segments();
+        } catch (Request.BadInput invalid) {
+            return null;
+        }
+    }
+
+    private HttpResponse handleWeb(WebUi activeUi, String id, String method, String target,
+                                   HttpRequest request, Program.Principal principal, long started) {
         String route = webRoute(target);
         boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
         try {
-            // HTML forms can post across sites without a CORS preflight, which the JSON-only API routes require.
-            boolean refused = !method.equals("GET") && (access == null
-                    ? crossSite(request.getHeader("Sec-Fetch-Site"))
-                    : !allowsSharedWrite(request) || !hasBrowserOrigin(request));
+            // HTML forms can post across sites without a CORS preflight; always verify Sec-Fetch-Site and Origin/Host.
+            boolean refused = !method.equals("GET")
+                    && (!allowsSharedWrite(request) || (access != null && !hasBrowserOrigin(request)));
             var response = webResponse(id, refused ? activeUi.failure(403, hxRequest)
-                    : activeUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest));
+                    : activeUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest, principal));
             log.webRequest(id, method, route, response.status(), System.nanoTime() - started);
             return response.http();
         } catch (Exception e) {
@@ -260,7 +397,10 @@ final class LocalServer extends RequestHandler {
 
     private Sent webResponse(String id, WebResponse web) {
         var headers = new HashMap<>(web.headers());
-        headers.putAll(responseHeaders(id));
+        headers.put(REQUEST_ID, id);
+        headers.putIfAbsent("X-Content-Type-Options", "nosniff");
+        if (access != null) headers.put("Cache-Control", "no-store");
+        if (hsts) headers.put("Strict-Transport-Security", "max-age=31536000");
         var builder = new HttpResponse.Builder().headers(headers).status(status(web.status()));
         if (web.body() != null) {
             builder.contentType(mimeType(web.content())).content(web.body());
@@ -277,20 +417,19 @@ final class LocalServer extends RequestHandler {
         return request.getHeader("Origin") != null || "same-origin".equals(request.getHeader("Sec-Fetch-Site"));
     }
 
-    /** Reject cross-site forms when the browser supplies Fetch Metadata. */
-    private static boolean crossSite(String fetchSite) {
-        return fetchSite != null && !fetchSite.equals("same-origin") && !fetchSite.equals("none");
-    }
-
     /** Maps a web UI request target to a static category so raw paths, parameters and queries never enter logs. */
-    private static String webRoute(String target) {
+    static String webRoute(String target) {
         if (target == null) return "/web/*";
         int query = target.indexOf('?');
         String path = query >= 0 ? target.substring(0, query) : target;
         if (path.equals("/")) return "/";
         if (path.equals(Program.WEB_PREFIX) || path.equals(Program.WEB_PREFIX + "/")) return Program.WEB_PREFIX;
         if (path.equals(Program.WEB_PREFIX + "/_assets/htmx.min.js")) return "/web/_assets/htmx.min.js";
+        if (path.equals(Program.WEB_PREFIX + "/_assets/console.js")) return "/web/_assets/console.js";
         if (path.equals(Program.WEB_PREFIX + "/_assets/styles.css")) return "/web/_assets/styles.css";
+        if (path.equals(Program.WEB_PREFIX + "/_audit")) return "/web/_audit";
+        if (path.equals(Program.WEB_PREFIX + "/_empty")) return "/web/_empty";
+        if (!path.startsWith(Program.WEB_PREFIX + "/")) return "/web/*";
         return switch (path.substring(Program.WEB_PREFIX.length() + 1).split("/", -1).length) {
             case 1 -> "/web/{section}";
             case 2 -> "/web/{section}/{action}";
@@ -320,36 +459,47 @@ final class LocalServer extends RequestHandler {
             case 201 -> HttpStatus.CREATED;
             case 204 -> HttpStatus.NO_CONTENT;
             case 302 -> HttpStatus.FOUND;
+            case 400 -> HttpStatus.BAD_REQUEST;
+            case 401 -> HttpStatus.UNAUTHORIZED;
             case 403 -> HttpStatus.FORBIDDEN;
+            case 404 -> HttpStatus.NOT_FOUND;
             case 405 -> HttpStatus.METHOD_NOT_ALLOWED;
             case 409 -> HttpStatus.CONFLICT;
             case 413 -> HttpStatus.PAYLOAD_TOO_LARGE;
             case 415 -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
-            case 400 -> HttpStatus.BAD_REQUEST;
-            case 404 -> HttpStatus.NOT_FOUND;
             case 500 -> HttpStatus.INTERNAL_SERVER_ERROR;
             case 503 -> HttpStatus.SERVICE_UNAVAILABLE;
-            default -> throw new IllegalStateException("Unsupported response status");
+            default -> throw new IllegalStateException("Unsupported response status: " + status);
         };
     }
 
     private HashMap<String, String> responseHeaders(String id) {
-        return responseHeaders(id, access != null);
+        return responseHeaders(id, true, hsts);
     }
 
     static HashMap<String, String> responseHeaders(String id, boolean noStore) {
-        var headers = new HashMap<>(Map.of(REQUEST_ID, id));
+        return responseHeaders(id, noStore, false);
+    }
+
+    static HashMap<String, String> responseHeaders(String id, boolean noStore, boolean hsts) {
+        var headers = new HashMap<String, String>();
+        headers.put(REQUEST_ID, id);
+        headers.put("X-Content-Type-Options", "nosniff");
         if (noStore) headers.put("Cache-Control", "no-store");
+        if (hsts) headers.put("Strict-Transport-Security", "max-age=31536000");
         return headers;
     }
 
-    private HttpResponse failure(String id, HttpStatus status, String code) {
-        return failure(id, status, code, access != null);
+    private HttpResponse failure(String id, HttpStatus status, String code, boolean basicChallenge) {
+        return failure(id, status, code, true, basicChallenge, hsts);
     }
 
-    static HttpResponse failure(String id, HttpStatus status, String code, boolean noStore) {
-        var headers = responseHeaders(id, noStore);
-        if (status == HttpStatus.UNAUTHORIZED) headers.put("WWW-Authenticate", SharedAccess.CHALLENGE);
+    static HttpResponse failure(String id, HttpStatus status, String code, boolean noStore,
+                                boolean basicChallenge, boolean hsts) {
+        var headers = responseHeaders(id, noStore, hsts);
+        if (status == HttpStatus.UNAUTHORIZED && basicChallenge) {
+            headers.put("WWW-Authenticate", SharedAccess.CHALLENGE);
+        }
         return new HttpResponse.Builder().headers(headers).status(status).contentType(MimeType.APPLICATION_JSON)
                 .content("{\"code\":\"" + code + "\",\"requestId\":\"" + id + "\"}").build();
     }

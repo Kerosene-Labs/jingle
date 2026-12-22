@@ -53,18 +53,40 @@ public final class ImportPath {
     public static boolean isPrivate(String from, String target) {
         String owner = resource(target);
         // These directories are lowercase, so different letter case is a misspelling. It gets a correction instead.
-        return owner != null && !owner.equalsIgnoreCase(resource(from))
-                && !target.split("/")[2].equalsIgnoreCase("types");
+        return owner != null && !owner.equalsIgnoreCase(resource(from)) && !isResourceType(target);
     }
 
     /** Whether a file holds a resource's helpers. It has no endpoints, so it can't use a type. */
     public static boolean isHelperFile(String file) {
-        return file.matches("resources/[^/]+/(service\\.jgl|lib/.*)");
+        if (file == null || !file.startsWith("resources/")) return false;
+        var steps = file.split("/");
+        if (steps.length < 3) return false;
+        if (steps[steps.length - 1].equals("service.jgl")) return true;
+        for (int i = 2; i < steps.length - 1; i++) {
+            if (steps[i].equals("lib")) return true;
+        }
+        return false;
+    }
+
+    private static boolean isResourceType(String file) {
+        var steps = file.split("/");
+        for (int i = 1; i < steps.length - 1; i++) {
+            if (steps[i].equalsIgnoreCase("lib")) return false;
+            if (steps[i].equalsIgnoreCase("types")) return i >= 2;
+        }
+        return false;
     }
 
     private static String resource(String file) {
+        if (file == null) return null;
         var steps = file.split("/");
-        return steps.length > 2 && steps[0].equals("resources") ? steps[1] : null;
+        if (steps.length <= 2 || !steps[0].equals("resources")) return null;
+        for (int i = 1; i < steps.length - 1; i++) {
+            if (steps[i].equalsIgnoreCase("lib") || steps[i].equalsIgnoreCase("types")) {
+                return i >= 2 ? String.join("/", java.util.Arrays.copyOfRange(steps, 0, i)) : null;
+            }
+        }
+        return String.join("/", java.util.Arrays.copyOfRange(steps, 0, steps.length - 1));
     }
 
     private static String directory(String file) {

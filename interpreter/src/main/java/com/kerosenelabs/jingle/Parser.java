@@ -316,14 +316,13 @@ final class Parser {
         if (current().kind() == Kind.NAME && current().text().equals("role")) {
             position++;
             Token roleToken = current();
-            if (roleToken.kind() != Kind.STRING || roleToken.text().length() <= 2) {
+            if (roleToken.kind() != Kind.STRING) {
                 throw new SourceError(roleToken, "JGL104", "Expected a quoted role name after 'allow role'.");
             }
-            String role = roleToken.text().substring(1, roleToken.text().length() - 1).strip().toLowerCase(java.util.Locale.ROOT);
+            String role = string().strip().toLowerCase(java.util.Locale.ROOT);
             if (role.isEmpty()) {
                 throw new SourceError(roleToken, "JGL104", "Role name must not be empty.");
             }
-            position++;
             return "role:" + role;
         }
         throw new SourceError(current(), "JGL104", "Expected 'public', 'authenticated', or 'role \"NAME\"' after 'allow'.");
@@ -397,9 +396,12 @@ final class Parser {
         String schedule;
         if (origin.text().equals("schedule")) {
             position++;
+            Token exprToken = current();
             schedule = string().strip();
-            if (schedule.isEmpty()) {
-                throw new SourceError(origin, "JGL220", "Expected a non-empty 5-field cron expression.");
+            try {
+                CronSchedule.parseCron(schedule);
+            } catch (IllegalArgumentException invalid) {
+                throw new SourceError(exprToken, "JGL220", invalid.getMessage());
             }
         } else {
             position++; // consume "every"

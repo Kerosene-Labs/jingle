@@ -1,0 +1,28 @@
+persistent web resource Ticket
+    has ticketCode as Text unique
+    has companyId as UUID references Company
+    has contactId as UUID optional references Contact
+    has subject as Text
+    has status as TicketStatus default "open"
+    has priority as Priority default "medium"
+    has channel as one of "email", "chat", "phone", "portal" default "email"
+    has assignee as Text
+    has openedAt as Timestamp default "2026-01-01T00:00:00Z"
+    has slaDueAt as Timestamp optional
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to update
+    allow public to replace
+    allow public to delete
+
+    function heartbeat returns Text
+        return "ticket_sla_checked"
+
+    endpoint GET "/health/sla"
+        allow public
+        return {"status": heartbeat()} with 200
+
+    every day at "08:00"
+        run heartbeat

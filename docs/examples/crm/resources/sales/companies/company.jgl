@@ -11,5 +11,6 @@ persistent web resource Company
     allow public to create
     allow public to find
     allow public to list
+    allow public to update
     allow public to replace
     allow public to delete

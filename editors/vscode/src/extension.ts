@@ -8,7 +8,10 @@ import {
 
 let client: LanguageClient | undefined;
 
-export function activate(context: vscode.ExtensionContext): void {
+function startClient(context: vscode.ExtensionContext): void {
+  if (client) {
+    return;
+  }
   const config = vscode.workspace.getConfiguration("jingle");
   const command = config.get<string>("command", "jingle");
   const args = config.get<string[]>("args", ["lsp"]);
@@ -35,6 +38,16 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(client);
   void client.start();
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  if (vscode.workspace.isTrusted) {
+    startClient(context);
+  } else {
+    context.subscriptions.push(
+      vscode.workspace.onDidGrantWorkspaceTrust(() => startClient(context))
+    );
+  }
 }
 
 export function deactivate(): Thenable<void> | undefined {

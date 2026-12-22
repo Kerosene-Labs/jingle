@@ -1,0 +1,48 @@
+function responseHours returns Result of Number or Text
+    accepts priority as Text
+    accepts tier as Text
+    if priority is "critical"
+        if tier is "enterprise"
+            return success (1)
+        else
+            return success (2)
+    else if priority is "high"
+        if tier is "enterprise"
+            return success (4)
+        else
+            return success (8)
+    else if priority is "medium"
+        return success (24)
+    else if priority is "low"
+        return success (48)
+    else
+        return failure ("Priority must be low, medium, high or critical.")
+
+function resolutionHours returns Number
+    accepts priority as Text
+    if priority is "critical"
+        return 4
+    else if priority is "high"
+        return 24
+    else if priority is "medium"
+        return 72
+    else
+        return 120
+
+function escalationRole returns Text
+    accepts priority as Text
+    if priority is "critical"
+        return "vp_support"
+    else if priority is "high"
+        return "support_lead"
+    else
+        return "support_engineer"
+
+function escalationChannel returns Optional of Text
+    accepts priority as Text
+    if priority is "critical"
+        return present ("pager")
+    else if priority is "high"
+        return present ("slack")
+    else
+        return absent

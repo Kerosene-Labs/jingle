@@ -7,9 +7,9 @@ import com.kerosenelabs.jingle.dependencies.Dependencies;
 import com.kerosenelabs.jingle.formatter.Formatter;
 import com.kerosenelabs.jingle.lsp.LanguageServer;
 import com.kerosenelabs.jingle.mcp.McpServer;
+import com.kerosenelabs.jingle.orm.JdbcStorage;
 import com.kerosenelabs.jingle.project.ProjectConfig;
 import com.kerosenelabs.jingle.project.Sources;
-import com.kerosenelabs.jingle.orm.JdbcStorage;
 import com.kerosenelabs.jingle.ui.WebUi;
 import io.kerosenelabs.arg.ArgumentParser;
 import io.kerosenelabs.arg.Arguments;
@@ -23,9 +23,13 @@ import java.net.InetAddress;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 public final class Main {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -64,8 +68,22 @@ public final class Main {
                 .argument("PATH").flag("check", "Fail if any file needs formatting without rewriting");
         register("analyze", "List symbols, references and effects, or trace a change", this::analyze)
                 .argument("PROJECT").option("at", "FILE:LINE:COLUMN", "Show references and affected declarations");
+        register("db", "Manage database schema and backups (init, status, sync, backup, backups, restore)", this::manageDatabase)
+                .argument("ACTION").argument("PROJECT")
+                .flag("plan", "Preview schema sync changes without modifying the database")
+                .flag("json", "Write structured JSON output")
+                .option("out", "FILE", "Destination file path for db backup")
+                .option("file", "BACKUP", "Backup file path to restore for db restore")
+                .option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)");
         register("db-init", "Create the initial database schema", this::initializeDatabase)
                 .argument("PROJECT").option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)");
+        register("audit", "Inspect transactional audit log entries", this::audit)
+                .argument("PROJECT")
+                .option("resource", "NAME", "Filter by resource name (for example, Deal)")
+                .option("record", "ID", "Filter by record ID")
+                .option("limit", "N", "Maximum entries to return (1..200, default 50)")
+                .option("database", "TARGET", "SQLite file or JDBC URL (default [database] in jingle.toml or PROJECT/jingle.sqlite)")
+                .flag("json", "Write audit entries as JSON");
         register("user-add", "Add a user account to the project database", this::addUser)
                 .argument("PROJECT").argument("EMAIL")
                 .option("password", "PASSWORD", "User password (or set JINGLE_USER_PASSWORD)")
@@ -98,16 +116,25 @@ public final class Main {
         register("--help", "Show this help", input -> help(System.out));
     }
 
+    static Main createForTesting() throws DuplicateCommandException {
+        return new Main(false);
+    }
+
+    int runArgs(String... args) {
+        this.exitCode = 0;
+        try {
+            parser.parseOrThrow(args.length == 0 ? new String[]{"--help"} : args);
+        } catch (UsageException e) {
+            System.err.println(console.bold(console.red("jingle:")) + " " + e.getMessage());
+            help(System.err);
+            exitCode = 2;
+        }
+        return exitCode;
+    }
+
     public static void main(String[] args) throws DuplicateCommandException {
         var cli = new Main(args.length == 1 && args[0].equals("install"));
-        try {
-            cli.parser.parseOrThrow(args.length == 0 ? new String[]{"--help"} : args);
-        } catch (UsageException e) {
-            System.err.println(cli.console.bold(cli.console.red("jingle:")) + " " + e.getMessage());
-            cli.help(System.err);
-            cli.exitCode = 2;
-        }
-        System.exit(cli.exitCode);
+        System.exit(cli.runArgs(args));
     }
 
     private Command register(String name, String description, Action action) throws DuplicateCommandException {
@@ -153,7 +180,9 @@ public final class Main {
                 }
             }
             exitCode = 1;
-        } catch (IOException | GeneralSecurityException | InvalidPathException e) {
+        } catch (UsageException e) {
+            throw e;
+        } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
             System.err.println(console.bold(console.red("jingle:")) + " " + e.getMessage());
             exitCode = 2;
         } catch (InterruptedException e) {
@@ -167,7 +196,7 @@ public final class Main {
         if (failure.file() != null) {
             try {
                 Path path = Path.of(failure.file());
-                if (Files.isRegularFile(path)) {
+                if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                     int target = failure.diagnostic().line() - 1;
                     try (var lines = Files.lines(path)) {
                         sourceLine = lines.skip(Math.max(0, target)).findFirst().orElse(null);
@@ -180,26 +209,42 @@ public final class Main {
         System.err.print(formatDiagnostic(failure, sourceLine, console));
     }
 
+    static String sanitizeTerminalText(String raw) {
+        if (raw == null) return null;
+        var out = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (ch == '\t' || (ch >= ' ' && ch != 127 && !(ch >= 0x80 && ch <= 0x9F))) {
+                out.append(ch);
+            } else {
+                out.append('?');
+            }
+        }
+        return out.toString();
+    }
+
     static String formatDiagnostic(SourceError failure, String sourceLine, Console console) {
         var problem = failure.diagnostic();
         var sb = new StringBuilder();
-        String location = "%s:%d:%d".formatted(failure.file(), problem.line(), problem.column());
+        String location = "%s:%d:%d".formatted(sanitizeTerminalText(String.valueOf(failure.file())),
+                problem.line(), problem.column());
         String code = "[" + problem.code() + "]";
         sb.append(console.cyan(location)).append(' ')
                 .append(console.bold(console.red(code))).append(' ')
-                .append(StaticAnalysis.message(failure)).append('\n');
+                .append(sanitizeTerminalText(StaticAnalysis.message(failure))).append('\n');
         if (sourceLine != null) {
+            String safeLine = sanitizeTerminalText(sourceLine);
             String lineNo = String.valueOf(problem.line());
             String pad = " ".repeat(lineNo.length());
             int col = Math.max(0, problem.column() - 1);
             int width = Math.max(1, problem.length());
             String carets = " ".repeat(col) + "^".repeat(width);
             sb.append(console.dim(pad + " |")).append('\n');
-            sb.append(console.cyan(lineNo)).append(console.dim(" | ")).append(sourceLine).append('\n');
+            sb.append(console.cyan(lineNo)).append(console.dim(" | ")).append(safeLine).append('\n');
             sb.append(console.dim(pad + " | ")).append(console.bold(console.red(carets))).append('\n');
             if (failure.importLine() != null) {
                 sb.append(console.dim(pad + " = ")).append(console.gold("hint: "))
-                        .append("add ").append(console.cyan(failure.importLine())).append('\n');
+                        .append("add ").append(console.cyan(sanitizeTerminalText(failure.importLine()))).append('\n');
             }
         }
         return sb.toString();
@@ -341,10 +386,146 @@ public final class Main {
         System.out.println(console.green("Database schema ready."));
     }
 
+    private void manageDatabase(Arguments input) throws IOException {
+        String action = input.argument("ACTION");
+        boolean jsonOut = input.has("json");
+        switch (action) {
+            case "init" -> initializeDatabase(input);
+            case "status" -> {
+                try (var db = storage(input, load(input))) {
+                    var status = db.status();
+                    if (jsonOut) {
+                        System.out.println(JSON.writeValueAsString(status));
+                        return;
+                    }
+                    for (var table : status.activeTables()) {
+                        String state = table.missing() ? "missing" : (table.rows() + " rows");
+                        System.out.println(table.name() + " (" + table.table() + "): " + state);
+                        if (!table.missingColumns().isEmpty()) {
+                            System.out.println("  missing columns: " + String.join(", ", table.missingColumns()));
+                        }
+                        if (!table.retiredColumns().isEmpty()) {
+                            System.out.println("  retired columns: " + String.join(", ", table.retiredColumns()));
+                        }
+                    }
+                    if (!status.retiredTables().isEmpty()) {
+                        System.out.println("Retired tables: " + String.join(", ", status.retiredTables()));
+                    }
+                    if (status.pendingActions().isEmpty()) {
+                        System.out.println(console.green("Schema is up to date."));
+                    } else {
+                        System.out.println("Pending updates (" + status.pendingActions().size() + "):");
+                        for (String pending : status.pendingActions()) {
+                            System.out.println("  - " + pending);
+                        }
+                    }
+                }
+            }
+            case "sync" -> {
+                boolean dryRun = input.has("plan");
+                try (var db = storage(input, load(input))) {
+                    var result = db.sync(dryRun);
+                    if (jsonOut) {
+                        System.out.println(JSON.writeValueAsString(result));
+                        return;
+                    }
+                    if (result.actions().isEmpty()) {
+                        System.out.println(console.green("Schema already in sync."));
+                        return;
+                    }
+                    if (result.backupFile() != null) {
+                        System.out.println("Safety backup: " + result.backupFile());
+                    }
+                    System.out.println((dryRun ? "Planned " : "Applied ") + result.actions().size() + " schema update(s):");
+                    for (String step : result.actions()) {
+                        System.out.println("  - " + step);
+                    }
+                }
+            }
+            case "backup" -> {
+                Path destination = input.value("out").map(Path::of).orElse(null);
+                try (var db = storage(input, load(input))) {
+                    Path saved = db.backup(destination);
+                    if (jsonOut) {
+                        System.out.println(JSON.writeValueAsString(Map.of("backupFile", saved.toString())));
+                    } else {
+                        System.out.println(console.green("Backup saved: ") + saved);
+                    }
+                }
+            }
+            case "backups" -> {
+                try (var db = storage(input, load(input))) {
+                    var list = db.backups();
+                    if (jsonOut) {
+                        System.out.println(JSON.writeValueAsString(Map.of("backups", list)));
+                        return;
+                    }
+                    if (list.isEmpty()) {
+                        System.out.println("No backups.");
+                        return;
+                    }
+                    for (var b : list) {
+                        System.out.println(b.file() + "\t" + b.bytes() + "B\t" + b.modifiedAt());
+                    }
+                }
+            }
+            case "restore" -> {
+                String rawFile = input.value("file").orElseThrow(() ->
+                        new UsageException("Provide --file BACKUP for 'jingle db restore'."));
+                try (var db = storage(input, load(input))) {
+                    Path safety = db.restore(Path.of(rawFile));
+                    if (jsonOut) {
+                        System.out.println(JSON.writeValueAsString(Map.of(
+                                "restoredFrom", rawFile,
+                                "safetyBackup", safety == null ? "" : safety.toString())));
+                    } else {
+                        if (safety != null) System.out.println("Safety backup: " + safety);
+                        System.out.println(console.green("Database restored from ") + rawFile);
+                    }
+                }
+            }
+            default -> throw new UsageException("Expected db init, status, sync, backup, backups or restore.");
+        }
+    }
+
+    private void audit(Arguments input) throws IOException {
+        int limit = 50;
+        var rawLimit = input.value("limit");
+        if (rawLimit.isPresent()) {
+            try {
+                limit = Integer.parseInt(rawLimit.get());
+                if (limit < 1 || limit > 200) throw new UsageException("Audit --limit must be between 1 and 200.");
+            } catch (NumberFormatException bad) {
+                throw new UsageException("Audit --limit must be between 1 and 200.");
+            }
+        }
+        String resource = input.value("resource").orElse(null);
+        String recordId = input.value("record").orElse(null);
+        try (var db = storage(input, load(input))) {
+            var entries = db.auditLog(resource, recordId, limit);
+            if (input.has("json")) {
+                System.out.println(JSON.writeValueAsString(Map.of("items", entries)));
+                return;
+            }
+            if (entries.isEmpty()) {
+                System.out.println("No audit entries.");
+                return;
+            }
+            for (var entry : entries) {
+                String actor = entry.actor() == null || entry.actor().isBlank() ? "system" : entry.actor();
+                System.out.println(entry.createdAt() + "\t" + entry.operation() + "\t" + entry.resource()
+                        + "\t" + entry.recordId() + "\t" + actor + "\t" + entry.changesJson());
+            }
+        }
+    }
+
     private void addUser(Arguments input) throws IOException {
         String password = input.value("password").orElseGet(() -> System.getenv("JINGLE_USER_PASSWORD"));
         if (password == null || password.isEmpty()) {
             throw new UsageException("Provide --password or set JINGLE_USER_PASSWORD.");
+        }
+        if (password.length() < 8) {
+            throw new IOException("Password must be at least 8 characters.");
         }
         String role = input.value("role").orElse("user");
         try (var db = storage(input, load(input))) {
@@ -385,9 +566,15 @@ public final class Main {
         }
     }
 
-    private Loaded loadForExecution(Arguments input) throws IOException {
+    private Loaded loadForExecution(Arguments input, boolean forServer) throws IOException {
         var program = load(input);
-        if (program.models().isEmpty()) return new Loaded(program, null);
+        if (program.models().isEmpty()) {
+            if (forServer && hasProtectedRoutes(program) && hasConfiguredOrExistingDatabase(input)) {
+                var authDb = storage(input, program);
+                return new Loaded(program, authDb);
+            }
+            return new Loaded(program, null);
+        }
         var db = storage(input, program);
         try {
             db.validateSchema();
@@ -398,6 +585,22 @@ public final class Main {
         }
     }
 
+    private static boolean hasProtectedRoutes(Program program) {
+        return Inspection.of(program).routes().stream().anyMatch(r -> !"public".equals(r.access()));
+    }
+
+    private static boolean hasConfiguredOrExistingDatabase(Arguments input) throws IOException {
+        if (input.value("database").isPresent()) return true;
+        String envUrl = System.getenv("JINGLE_DATABASE_URL");
+        if (envUrl != null && !envUrl.isBlank()) return true;
+        Path project = Path.of(input.argument("PROJECT"));
+        if (Files.isDirectory(project, LinkOption.NOFOLLOW_LINKS)) {
+            if (ProjectConfig.load(project).database().isPresent()) return true;
+            return Files.isRegularFile(project.resolve("jingle.sqlite"), LinkOption.NOFOLLOW_LINKS);
+        }
+        return false;
+    }
+
     private void evaluate(Arguments input) throws IOException {
         Program.Method method;
         try {
@@ -406,10 +609,30 @@ public final class Main {
             throw new UsageException("Expected GET, POST, PUT, PATCH or DELETE.");
         }
         var request = new Program.Input(method, input.argument("TARGET"), input.value("body").orElse(null), "application/json");
-        try (var loaded = loadForExecution(input)) {
+        try (var loaded = loadForExecution(input, false)) {
             var response = loaded.program().evaluate(request).response();
             System.out.println(JSON.writeValueAsString(response));
         }
+    }
+
+    private static WebUi.AuditReader auditReaderFor(Supplier<JdbcStorage> storageSupplier) {
+        return (resource, recordId, limit) -> {
+            JdbcStorage current = storageSupplier.get();
+            if (current == null) return List.of();
+            try {
+                return current.auditLog(resource, recordId, limit);
+            } catch (IOException ignored) {
+                return List.of();
+            }
+        };
+    }
+
+    private static WebUi buildWebUi(Program program, String name, Supplier<JdbcStorage> storageSupplier) {
+        var ui = new WebUi(program, name);
+        if (!program.models().isEmpty()) {
+            ui.withAuditReader(auditReaderFor(storageSupplier));
+        }
+        return ui;
     }
 
     private void serve(Arguments input) throws IOException, GeneralSecurityException, InterruptedException {
@@ -446,28 +669,28 @@ public final class Main {
             }
             tls = LocalTls.fromPkcs12(Path.of(keystore.get()), tlsPassword);
         }
-        try (var initial = loadForExecution(input)) {
+        try (var initial = loadForExecution(input, true)) {
             var program = initial.program();
             Path project = Path.of(input.argument("PROJECT"));
             // Without a name in jingle.toml, use the directory name, also when the argument is a dot.
             String name = ProjectConfig.load(project).name()
                     .orElseGet(() -> WebUi.nameOf(project.toAbsolutePath().normalize()));
-            var webUi = new WebUi(program, name);
             var log = new ServerLog(System.err, format, JSON, console);
             if (input.has("watch")) {
                 var activeStorage = new java.util.concurrent.atomic.AtomicReference<>(initial.storage());
                 var activeScheduler = new java.util.concurrent.atomic.AtomicReference<JobScheduler>();
-                try (var live = new LiveProgram(project, program, webUi, () -> {
-                    var next = loadForExecution(input);
+                var initialUi = buildWebUi(program, name, activeStorage::get);
+                try (var live = new LiveProgram(project, program, initialUi, () -> {
+                    var next = loadForExecution(input, true);
                     var previous = activeStorage.getAndSet(next.storage());
-                    if (previous != null && previous != initial.storage()) previous.close();
+                    if (previous != null) previous.close();
                     return next.program();
                 }, p -> {
                     var nextScheduler = new JobScheduler(p.jobs(), () -> p, System.err);
                     nextScheduler.start();
                     var prevScheduler = activeScheduler.getAndSet(nextScheduler);
                     if (prevScheduler != null) prevScheduler.close();
-                    return new WebUi(p, name);
+                    return buildWebUi(p, name, activeStorage::get);
                 }, log)) {
                     var initialScheduler = new JobScheduler(program.jobs(), live::program, System.err);
                     initialScheduler.start();
@@ -475,21 +698,31 @@ public final class Main {
                     live.start(300);
                     System.err.println(console.purple("Watching ") + console.cyan(project.toString())
                             + console.dim(" for .jgl changes..."));
-                    new LocalServer(live::evaluate, console, live::webUi, () -> OpenApi.spec(live.program(), name), JSON, log, access,
-                            activeStorage.get() == null ? null : activeStorage.get().auth(), live::program)
-                            .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
+                    var server = new LocalServer(live::evaluate, console, live::webUi,
+                            () -> OpenApi.spec(live.program(), name), JSON, log, access,
+                            () -> {
+                                var s = activeStorage.get();
+                                return s == null ? null : s.auth();
+                            }, live::program);
+                    server.withAuditReader(auditReaderFor(activeStorage::get));
+                    server.serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
                 } finally {
                     var s = activeScheduler.getAndSet(null);
                     if (s != null) s.close();
                     var current = activeStorage.getAndSet(null);
-                    if (current != null && current != initial.storage()) current.close();
+                    if (current != null) current.close();
                 }
             } else {
+                var webUi = buildWebUi(program, name, initial::storage);
                 try (var scheduler = new JobScheduler(program.jobs(), () -> program, System.err)) {
                     scheduler.start();
-                    new LocalServer(program::evaluate, console, () -> webUi, () -> OpenApi.spec(program, name), JSON, log, access,
-                            initial.storage() == null ? null : initial.storage().auth(), () -> program)
-                            .serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
+                    var server = new LocalServer(program::evaluate, console, () -> webUi,
+                            () -> OpenApi.spec(program, name), JSON, log, access,
+                            () -> initial.storage() == null ? null : initial.storage().auth(), () -> program);
+                    if (!program.models().isEmpty() && initial.storage() != null) {
+                        server.withAuditReader(auditReaderFor(initial::storage));
+                    }
+                    server.serve(address, Integer.parseInt(port), tls == null ? LocalTls.create(address) : tls, System.out, VERSION);
                 }
             }
         }

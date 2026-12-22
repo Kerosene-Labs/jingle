@@ -68,4 +68,26 @@ class FormatterTest {
                 """;
         assertEquals(expected, Formatter.format(source));
     }
+
+    @Test
+    void formatsResultAndOptionalConstructorsWithoutExtraSpaces() {
+        String source = """
+                function wrap returns Result of Optional of Number or Text
+                    accepts ok as Boolean
+                    if ( ok )
+                        return success ( present ( 42 ) )
+                    else
+                        return failure ( "nope" )
+                """;
+        String expected = """
+                function wrap returns Result of Optional of Number or Text
+                    accepts ok as Boolean
+                    if (ok)
+                        return success(present(42))
+                    else
+                        return failure("nope")
+                """;
+        assertEquals(expected, Formatter.format(source));
+        assertEquals(expected, Formatter.format(expected));
+    }
 }

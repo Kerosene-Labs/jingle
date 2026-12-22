@@ -3,18 +3,48 @@
     "northline": {
       "name": "Northline Parts",
       "industry": "Manufacturing",
+      "tier": "enterprise",
+      "status": "customer",
       "website": "https://northline.example",
       "accountOwner": "Maya"
     },
     "harborwood": {
       "name": "Harborwood Supply",
       "industry": "Distribution",
+      "tier": "mid_market",
+      "status": "prospect",
       "accountOwner": "Jordan"
     },
     "copperleaf": {
       "name": "Copperleaf Studio",
       "industry": "Design",
+      "tier": "startup",
+      "status": "customer",
       "accountOwner": "Maya"
+    },
+    "meridian": {
+      "name": "Meridian Health Systems",
+      "industry": "Healthcare",
+      "tier": "enterprise",
+      "status": "customer",
+      "website": "https://meridian.example",
+      "accountOwner": "Elena"
+    },
+    "redwood": {
+      "name": "Redwood Freight",
+      "industry": "Distribution",
+      "tier": "mid_market",
+      "status": "prospect",
+      "website": "https://redwood.example",
+      "accountOwner": "Devon"
+    },
+    "alder": {
+      "name": "Alder Financial",
+      "industry": "Finance",
+      "tier": "enterprise",
+      "status": "churned",
+      "website": "https://alder.example",
+      "accountOwner": "Elena"
     }
   },
   "contacts": [
@@ -23,25 +53,84 @@
       "name": "Nadia Ellis",
       "email": "nadia@northline.example",
       "jobTitle": "Operations Director",
+      "role": "decision_maker",
+      "preferredChannel": "email",
       "emailOptIn": true
     },
     {
       "company": "northline",
       "name": "Sam Okafor",
       "email": "sam@northline.example",
-      "jobTitle": "Warehouse Manager"
+      "jobTitle": "Warehouse Manager",
+      "role": "champion",
+      "preferredChannel": "slack"
     },
     {
       "company": "harborwood",
       "name": "Luis Moreno",
       "email": "luis@harborwood.example",
-      "jobTitle": "Purchasing Lead"
+      "jobTitle": "Purchasing Lead",
+      "role": "decision_maker",
+      "preferredChannel": "phone"
     },
     {
       "company": "copperleaf",
       "name": "Avery Chen",
       "email": "avery@copperleaf.example",
-      "jobTitle": "Studio Manager"
+      "jobTitle": "Studio Manager",
+      "role": "billing",
+      "preferredChannel": "email",
+      "emailOptIn": true
+    },
+    {
+      "company": "meridian",
+      "name": "Priya Patel",
+      "email": "priya@meridian.example",
+      "jobTitle": "VP of Operations",
+      "role": "decision_maker",
+      "preferredChannel": "in_person",
+      "emailOptIn": true
+    },
+    {
+      "company": "meridian",
+      "name": "Tomas Novak",
+      "email": "tomas@meridian.example",
+      "jobTitle": "IT Architect",
+      "role": "influencer",
+      "preferredChannel": "slack"
+    },
+    {
+      "company": "redwood",
+      "name": "Hannah Brooks",
+      "email": "hannah@redwood.example",
+      "jobTitle": "Fleet Coordinator",
+      "role": "end_user",
+      "preferredChannel": "phone"
+    },
+    {
+      "company": "redwood",
+      "name": "Marcus Diaz",
+      "email": "marcus@redwood.example",
+      "jobTitle": "Controller",
+      "role": "billing",
+      "preferredChannel": "email"
+    },
+    {
+      "company": "alder",
+      "name": "Claire Bennett",
+      "email": "claire@alder.example",
+      "jobTitle": "Head of Systems",
+      "role": "decision_maker",
+      "preferredChannel": "email"
+    },
+    {
+      "company": "copperleaf",
+      "name": "Leo Park",
+      "email": "leo@copperleaf.example",
+      "jobTitle": "Creative Director",
+      "role": "champion",
+      "preferredChannel": "slack",
+      "emailOptIn": true
     }
   ],
   "deals": {
@@ -49,14 +138,21 @@
       "company": "northline",
       "name": "Warehouse rollout",
       "stage": "proposal",
+      "priority": "high",
+      "source": "inbound",
       "amountCents": 1250000,
+      "annualRecurringValue": "12500.00",
       "expectedCloseOn": "2027-01-29",
       "nextStep": "Send a rollout plan for the second site."
     },
     "inventory": {
       "company": "harborwood",
       "name": "Inventory pilot",
+      "stage": "qualified",
+      "priority": "medium",
+      "source": "outbound",
       "amountCents": 750000,
+      "annualRecurringValue": "7500.00",
       "expectedCloseOn": "2027-02-12",
       "nextStep": "Confirm which warehouse will run the pilot."
     },
@@ -64,13 +160,19 @@
       "company": "copperleaf",
       "name": "Studio renewal",
       "stage": "won",
-      "amountCents": 420000
+      "priority": "low",
+      "source": "referral",
+      "amountCents": 420000,
+      "annualRecurringValue": "4200.00"
     },
     "expansion": {
       "company": "copperleaf",
       "name": "Second studio expansion",
       "stage": "negotiation",
+      "priority": "high",
+      "source": "partner",
       "amountCents": 900000,
+      "annualRecurringValue": "9000.00",
       "expectedCloseOn": "2027-02-19",
       "nextStep": "Review the revised scope with Avery."
     },
@@ -78,13 +180,71 @@
       "company": "harborwood",
       "name": "Legacy import",
       "stage": "lost",
-      "amountCents": 280000
+      "priority": "low",
+      "source": "outbound",
+      "amountCents": 280000,
+      "annualRecurringValue": "2800.00"
+    },
+    "meridian_core": {
+      "company": "meridian",
+      "name": "Clinic platform deployment",
+      "stage": "won",
+      "priority": "critical",
+      "source": "event",
+      "amountCents": 4800000,
+      "annualRecurringValue": "48000.00"
+    },
+    "meridian_sso": {
+      "company": "meridian",
+      "name": "SSO and audit add-on",
+      "stage": "discovery",
+      "priority": "high",
+      "source": "referral",
+      "amountCents": 1500000,
+      "annualRecurringValue": "15000.00",
+      "expectedCloseOn": "2027-03-15",
+      "nextStep": "Run security architecture review with Tomas."
+    },
+    "redwood_fleet": {
+      "company": "redwood",
+      "name": "Dispatch tracker rollout",
+      "stage": "proposal",
+      "priority": "medium",
+      "source": "inbound",
+      "amountCents": 1800000,
+      "annualRecurringValue": "18000.00",
+      "expectedCloseOn": "2027-02-28",
+      "nextStep": "Deliver revised implementation timeline."
+    },
+    "northline_analytics": {
+      "company": "northline",
+      "name": "Reporting pack add-on",
+      "stage": "negotiation",
+      "priority": "critical",
+      "source": "partner",
+      "amountCents": 640000,
+      "annualRecurringValue": "6400.00",
+      "expectedCloseOn": "2027-01-22",
+      "nextStep": "Finalize redlines with legal."
+    },
+    "alder_winback": {
+      "company": "alder",
+      "name": "Annual platform win-back",
+      "stage": "discovery",
+      "priority": "low",
+      "source": "event",
+      "amountCents": 2200000,
+      "annualRecurringValue": "22000.00",
+      "expectedCloseOn": "2027-04-10",
+      "nextStep": "Share roadmap update with Claire."
     }
   },
   "activities": [
     {
       "deal": "warehouse",
       "kind": "meeting",
+      "priority": "high",
+      "outcome": "completed",
       "summary": "Mapped receiving and returns with Nadia and Sam.",
       "recordedOn": "2026-12-02",
       "complete": true
@@ -92,6 +252,8 @@
     {
       "deal": "warehouse",
       "kind": "task",
+      "priority": "high",
+      "outcome": "follow_up_needed",
       "summary": "Send the second-site rollout plan.",
       "recordedOn": "2026-12-18",
       "followUpOn": "2027-01-04"
@@ -99,6 +261,8 @@
     {
       "deal": "inventory",
       "kind": "call",
+      "priority": "normal",
+      "outcome": "no_answer",
       "summary": "Confirm the pilot warehouse with Luis.",
       "recordedOn": "2026-12-18",
       "followUpOn": "2027-01-06"
@@ -106,6 +270,8 @@
     {
       "deal": "renewal",
       "kind": "email",
+      "priority": "low",
+      "outcome": "completed",
       "summary": "Logged signed renewal and confirmed the start date.",
       "recordedOn": "2026-12-04",
       "complete": true
@@ -113,6 +279,8 @@
     {
       "deal": "expansion",
       "kind": "meeting",
+      "priority": "high",
+      "outcome": "rescheduled",
       "summary": "Review revised scope with Avery.",
       "recordedOn": "2026-12-18",
       "followUpOn": "2027-01-08"
@@ -120,9 +288,406 @@
     {
       "deal": "legacy",
       "kind": "note",
+      "priority": "low",
+      "outcome": "completed",
       "summary": "Closed after the customer decided to keep the legacy workflow.",
       "recordedOn": "2026-12-03",
       "complete": true
+    },
+    {
+      "deal": "meridian_core",
+      "kind": "meeting",
+      "priority": "high",
+      "outcome": "completed",
+      "summary": "Kickoff workshop with clinic operations leads.",
+      "recordedOn": "2026-12-09",
+      "complete": true
+    },
+    {
+      "deal": "meridian_sso",
+      "kind": "task",
+      "priority": "high",
+      "summary": "Draft SAML configuration checklist for Tomas.",
+      "recordedOn": "2026-12-19",
+      "followUpOn": "2027-01-12"
+    },
+    {
+      "deal": "redwood_fleet",
+      "kind": "call",
+      "priority": "normal",
+      "outcome": "completed",
+      "summary": "Walked Hannah through route dispatch dashboard.",
+      "recordedOn": "2026-12-16",
+      "complete": true
+    },
+    {
+      "deal": "redwood_fleet",
+      "kind": "email",
+      "priority": "normal",
+      "outcome": "follow_up_needed",
+      "summary": "Send pricing options for 45 drivers.",
+      "recordedOn": "2026-12-20",
+      "followUpOn": "2027-01-09"
+    },
+    {
+      "deal": "northline_analytics",
+      "kind": "call",
+      "priority": "high",
+      "summary": "Check legal redline status with Nadia.",
+      "recordedOn": "2026-12-20",
+      "followUpOn": "2027-01-05"
+    },
+    {
+      "deal": "alder_winback",
+      "kind": "email",
+      "priority": "low",
+      "summary": "Send Q1 product changelog to Claire.",
+      "recordedOn": "2026-12-17",
+      "followUpOn": "2027-01-20"
+    }
+  ],
+  "notes": [
+    {
+      "company": "northline",
+      "authorEmail": "maya@fieldwork.example",
+      "category": "expansion",
+      "visibility": "team",
+      "content": "Second warehouse opens in March; strong candidate for analytics add-on.",
+      "createdAt": "2026-12-12T14:20:00Z",
+      "pinned": true
+    },
+    {
+      "company": "northline",
+      "authorEmail": "maya@fieldwork.example",
+      "category": "call_summary",
+      "visibility": "sales_only",
+      "content": "CFO approved annual billing with net-30 terms.",
+      "createdAt": "2026-12-18T16:45:00Z"
+    },
+    {
+      "company": "harborwood",
+      "authorEmail": "jordan@fieldwork.example",
+      "category": "risk",
+      "visibility": "team",
+      "content": "Evaluating one competing vendor on migration speed.",
+      "createdAt": "2026-12-14T11:05:00Z",
+      "pinned": true
+    },
+    {
+      "company": "copperleaf",
+      "authorEmail": "maya@fieldwork.example",
+      "category": "billing",
+      "visibility": "team",
+      "content": "Prefers consolidated annual invoice sent to Avery.",
+      "createdAt": "2026-12-05T09:30:00Z"
+    },
+    {
+      "company": "meridian",
+      "authorEmail": "elena@fieldwork.example",
+      "category": "general",
+      "visibility": "team",
+      "content": "HIPAA BAA signed and archived.",
+      "createdAt": "2026-12-08T15:10:00Z",
+      "pinned": true
+    },
+    {
+      "company": "meridian",
+      "authorEmail": "elena@fieldwork.example",
+      "category": "expansion",
+      "visibility": "sales_only",
+      "content": "Interested in SSO rollout before Q2 audit.",
+      "createdAt": "2026-12-19T13:00:00Z"
+    },
+    {
+      "company": "redwood",
+      "authorEmail": "devon@fieldwork.example",
+      "category": "call_summary",
+      "visibility": "team",
+      "content": "Need CSV import support for legacy dispatch logs.",
+      "createdAt": "2026-12-16T18:20:00Z"
+    },
+    {
+      "company": "alder",
+      "authorEmail": "elena@fieldwork.example",
+      "category": "risk",
+      "visibility": "private",
+      "content": "Churned due to lack of custom reporting; follow up after analytics launch.",
+      "createdAt": "2026-12-01T10:15:00Z"
+    }
+  ],
+  "products": [
+    {
+      "sku": "FW-CORE-ANN",
+      "name": "Fieldwork Core (Annual)",
+      "category": "platform",
+      "billingCycle": "annual",
+      "unitPrice": "12000.00",
+      "currency": "USD"
+    },
+    {
+      "sku": "FW-CORE-MO",
+      "name": "Fieldwork Core (Monthly)",
+      "category": "platform",
+      "billingCycle": "monthly",
+      "unitPrice": "1150.00",
+      "currency": "USD"
+    },
+    {
+      "sku": "FW-SSO",
+      "name": "Enterprise SSO & Audit Pack",
+      "category": "addon",
+      "billingCycle": "annual",
+      "unitPrice": "4500.00",
+      "currency": "USD"
+    },
+    {
+      "sku": "FW-ANALYTICS",
+      "name": "Advanced Reporting Pack",
+      "category": "addon",
+      "billingCycle": "annual",
+      "unitPrice": "3200.00",
+      "currency": "USD"
+    },
+    {
+      "sku": "FW-ONBOARD",
+      "name": "Guided Data Migration",
+      "category": "services",
+      "billingCycle": "one_time",
+      "unitPrice": "2500.00",
+      "currency": "USD"
+    },
+    {
+      "sku": "FW-PREM-SUP",
+      "name": "Priority 24/7 Support",
+      "category": "support",
+      "billingCycle": "annual",
+      "unitPrice": "6000.00",
+      "currency": "USD"
+    }
+  ],
+  "invoices": {
+    "inv_1001": {
+      "invoiceNumber": "INV-2026-1001",
+      "company": "copperleaf",
+      "deal": "renewal",
+      "status": "paid",
+      "currency": "USD",
+      "totalAmount": "4200.00",
+      "issuedAt": "2026-12-01T09:00:00Z",
+      "dueAt": "2026-12-31T23:59:59Z",
+      "poNumber": "CL-8841"
+    },
+    "inv_1002": {
+      "invoiceNumber": "INV-2026-1002",
+      "company": "meridian",
+      "deal": "meridian_core",
+      "status": "paid",
+      "currency": "USD",
+      "totalAmount": "48000.00",
+      "issuedAt": "2026-12-02T09:00:00Z",
+      "dueAt": "2027-01-01T23:59:59Z",
+      "poNumber": "MH-2026-441"
+    },
+    "inv_1003": {
+      "invoiceNumber": "INV-2026-1003",
+      "company": "northline",
+      "deal": "warehouse",
+      "status": "sent",
+      "currency": "USD",
+      "totalAmount": "12500.00",
+      "issuedAt": "2026-12-10T09:00:00Z",
+      "dueAt": "2027-01-09T23:59:59Z",
+      "poNumber": "NL-9032"
+    },
+    "inv_1004": {
+      "invoiceNumber": "INV-2026-1004",
+      "company": "northline",
+      "status": "overdue",
+      "currency": "USD",
+      "totalAmount": "2500.00",
+      "issuedAt": "2026-10-15T09:00:00Z",
+      "dueAt": "2026-11-14T23:59:59Z"
+    },
+    "inv_1005": {
+      "invoiceNumber": "INV-2026-1005",
+      "company": "copperleaf",
+      "deal": "expansion",
+      "status": "draft",
+      "currency": "USD",
+      "totalAmount": "9000.00",
+      "issuedAt": "2026-12-19T09:00:00Z",
+      "dueAt": "2027-01-18T23:59:59Z"
+    },
+    "inv_1006": {
+      "invoiceNumber": "INV-2026-1006",
+      "company": "meridian",
+      "status": "sent",
+      "currency": "USD",
+      "totalAmount": "6000.00",
+      "issuedAt": "2026-12-12T09:00:00Z",
+      "dueAt": "2027-01-11T23:59:59Z",
+      "poNumber": "MH-2026-498"
+    },
+    "inv_1007": {
+      "invoiceNumber": "INV-2026-1007",
+      "company": "alder",
+      "status": "void",
+      "currency": "USD",
+      "totalAmount": "12000.00",
+      "issuedAt": "2026-09-01T09:00:00Z",
+      "dueAt": "2026-10-01T23:59:59Z"
+    },
+    "inv_1008": {
+      "invoiceNumber": "INV-2026-1008",
+      "company": "redwood",
+      "deal": "redwood_fleet",
+      "status": "draft",
+      "currency": "USD",
+      "totalAmount": "18000.00",
+      "issuedAt": "2026-12-20T09:00:00Z",
+      "dueAt": "2027-01-19T23:59:59Z"
+    }
+  },
+  "payments": [
+    {
+      "invoice": "inv_1001",
+      "reference": "PAY-9001",
+      "method": "card",
+      "status": "settled",
+      "amount": "4200.00",
+      "currency": "USD",
+      "paidAt": "2026-12-03T14:22:00Z"
+    },
+    {
+      "invoice": "inv_1002",
+      "reference": "PAY-9002",
+      "method": "wire",
+      "status": "settled",
+      "amount": "48000.00",
+      "currency": "USD",
+      "paidAt": "2026-12-06T10:11:00Z"
+    },
+    {
+      "invoice": "inv_1003",
+      "reference": "PAY-9003",
+      "method": "ach",
+      "status": "pending",
+      "amount": "6250.00",
+      "currency": "USD",
+      "paidAt": "2026-12-20T16:40:00Z"
+    },
+    {
+      "invoice": "inv_1004",
+      "reference": "PAY-9004",
+      "method": "ach",
+      "status": "failed",
+      "amount": "2500.00",
+      "currency": "USD",
+      "paidAt": "2026-11-18T11:00:00Z"
+    },
+    {
+      "invoice": "inv_1006",
+      "reference": "PAY-9005",
+      "method": "check",
+      "status": "pending",
+      "amount": "6000.00",
+      "currency": "USD",
+      "paidAt": "2026-12-19T12:00:00Z"
+    },
+    {
+      "invoice": "inv_1007",
+      "reference": "PAY-9006",
+      "method": "card",
+      "status": "refunded",
+      "amount": "12000.00",
+      "currency": "USD",
+      "paidAt": "2026-09-10T09:15:00Z"
+    }
+  ],
+  "tickets": [
+    {
+      "ticketCode": "SUP-101",
+      "company": "northline",
+      "subject": "Barcode scanner sync delayed on dock 3",
+      "status": "escalated",
+      "priority": "critical",
+      "channel": "phone",
+      "assignee": "Morgan",
+      "openedAt": "2026-12-20T08:15:00Z",
+      "slaDueAt": "2026-12-20T09:15:00Z"
+    },
+    {
+      "ticketCode": "SUP-102",
+      "company": "meridian",
+      "subject": "Need SAML metadata certificate rotation steps",
+      "status": "open",
+      "priority": "high",
+      "channel": "email",
+      "assignee": "Taylor",
+      "openedAt": "2026-12-19T15:30:00Z",
+      "slaDueAt": "2026-12-19T19:30:00Z"
+    },
+    {
+      "ticketCode": "SUP-103",
+      "company": "copperleaf",
+      "subject": "Add Avery as billing contact on renewal",
+      "status": "resolved",
+      "priority": "low",
+      "channel": "portal",
+      "assignee": "Casey",
+      "openedAt": "2026-12-04T11:00:00Z"
+    },
+    {
+      "ticketCode": "SUP-104",
+      "company": "redwood",
+      "subject": "CSV export drops leading zeros in route codes",
+      "status": "open",
+      "priority": "medium",
+      "channel": "chat",
+      "assignee": "Taylor",
+      "openedAt": "2026-12-18T13:45:00Z",
+      "slaDueAt": "2026-12-19T13:45:00Z"
+    },
+    {
+      "ticketCode": "SUP-105",
+      "company": "harborwood",
+      "subject": "Sandbox credentials expired during pilot",
+      "status": "waiting",
+      "priority": "high",
+      "channel": "email",
+      "assignee": "Morgan",
+      "openedAt": "2026-12-17T10:20:00Z",
+      "slaDueAt": "2026-12-17T18:20:00Z"
+    },
+    {
+      "ticketCode": "SUP-106",
+      "company": "meridian",
+      "subject": "Request audit export for SOC2 review",
+      "status": "waiting",
+      "priority": "medium",
+      "channel": "portal",
+      "assignee": "Casey",
+      "openedAt": "2026-12-15T09:10:00Z"
+    },
+    {
+      "ticketCode": "SUP-107",
+      "company": "northline",
+      "subject": "Role permission question for floor supervisors",
+      "status": "closed",
+      "priority": "low",
+      "channel": "email",
+      "assignee": "Casey",
+      "openedAt": "2026-12-02T14:00:00Z"
+    },
+    {
+      "ticketCode": "SUP-108",
+      "company": "alder",
+      "subject": "Final data export confirmation before offboarding",
+      "status": "closed",
+      "priority": "medium",
+      "channel": "email",
+      "assignee": "Morgan",
+      "openedAt": "2026-11-28T16:00:00Z"
     }
   ]
 }

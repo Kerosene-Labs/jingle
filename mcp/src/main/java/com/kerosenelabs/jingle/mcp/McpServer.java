@@ -11,11 +11,13 @@ import com.kerosenelabs.jingle.formatter.Formatter;
 import com.kerosenelabs.jingle.jsonrpc.JsonRpc;
 import com.kerosenelabs.jingle.project.Sources;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -29,6 +31,7 @@ import java.util.function.Predicate;
 /** Resolve the app independently for each call unless the operator pinned a directory at startup. */
 public final class McpServer {
     private static final String PROTOCOL_VERSION = "2025-11-25";
+    static final int MAX_LINE_BYTES = 8 * 1024 * 1024;
     private static final Argument PROJECT = Argument.text("project",
             "Absolute local path to the Jingle application directory containing resources/. Supply it on every call.", true);
     private static final Argument NAME = Argument.text("name", "Resource name, such as Report.", true);
@@ -128,20 +131,47 @@ public final class McpServer {
     }
 
     public void listen(InputStream in, OutputStream out) throws IOException {
-        var reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-        String line;
-        while ((line = reader.readLine()) != null) {
+        var buffer = new ByteArrayOutputStream(4096);
+        boolean oversized = false;
+        while (true) {
+            int b = in.read();
+            if (b < 0 && buffer.size() == 0 && !oversized) break;
+            if (b >= 0 && b != '\n') {
+                if (!oversized) {
+                    if (buffer.size() >= MAX_LINE_BYTES) {
+                        oversized = true;
+                        buffer.reset();
+                    } else {
+                        buffer.write(b);
+                    }
+                }
+                continue;
+            }
             JsonNode reply;
-            try {
-                reply = dispatch(json.readTree(line));
-            } catch (JsonProcessingException e) {
-                reply = rpc.error(null, -32700, "Parse error");
+            if (oversized) {
+                reply = rpc.error(null, -32600, "Request exceeds maximum size");
+                oversized = false;
+            } else {
+                byte[] bytes = buffer.toByteArray();
+                buffer.reset();
+                int len = bytes.length > 0 && bytes[bytes.length - 1] == '\r' ? bytes.length - 1 : bytes.length;
+                try {
+                    String line = StandardCharsets.UTF_8.newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT)
+                            .decode(ByteBuffer.wrap(bytes, 0, len))
+                            .toString();
+                    reply = dispatch(json.readTree(line));
+                } catch (CharacterCodingException | JsonProcessingException e) {
+                    reply = rpc.error(null, -32700, "Parse error");
+                }
             }
             if (reply != null) {
                 out.write(json.writeValueAsBytes(reply));
                 out.write('\n');
                 out.flush();
             }
+            if (b < 0) break;
         }
     }
 

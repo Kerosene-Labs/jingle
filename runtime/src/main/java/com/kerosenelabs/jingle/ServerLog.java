@@ -141,14 +141,28 @@ final class ServerLog {
         }
     }
 
+    private static String sanitizeTextValue(Object raw) {
+        String text = String.valueOf(raw);
+        var out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch <= ' ' || ch == 127 || (ch >= 0x80 && ch <= 0x9F)) {
+                out.append('_');
+            } else {
+                out.append(ch);
+            }
+        }
+        return out.toString();
+    }
+
     private void write(Level level, String event, Map<String, Object> fields) {
         String time = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
         String line = switch (format) {
-            // No value needs quoting. Templates, codes, names and class names cannot contain spaces.
+            // Templates, codes, names and class names cannot contain spaces or control chars; sanitize as defense in depth.
             case TEXT -> console.isColor()
                     ? formatColoredText(time, level, event, fields)
                     : "%s %-5s %s %s".formatted(time, level, event, fields.entrySet().stream()
-                    .map(field -> field.getKey() + "=" + field.getValue()).collect(Collectors.joining(" ")));
+                    .map(field -> field.getKey() + "=" + sanitizeTextValue(field.getValue())).collect(Collectors.joining(" ")));
             case JSON -> {
                 var entry = new LinkedHashMap<String, Object>();
                 entry.put("time", time);
@@ -181,13 +195,12 @@ final class ServerLog {
             default -> console.bold(event);
         };
         String formattedFields = fields.entrySet().stream()
-                .map(field -> console.dim(field.getKey() + "=") + colorField(field.getKey(), field.getValue()))
+                .map(field -> console.dim(field.getKey() + "=") + colorField(field.getKey(), sanitizeTextValue(field.getValue())))
                 .collect(Collectors.joining(" "));
         return "%s %s %s %s".formatted(console.dim(time), coloredLevel, coloredEvent, formattedFields);
     }
 
-    private String colorField(String key, Object raw) {
-        String value = String.valueOf(raw);
+    private String colorField(String key, String value) {
         return switch (key) {
             case "status" -> colorStatus(value);
             case "method" -> console.bold(console.gold(value));

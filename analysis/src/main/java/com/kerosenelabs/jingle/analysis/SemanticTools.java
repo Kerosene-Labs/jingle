@@ -66,7 +66,7 @@ public final class SemanticTools {
             case PARAMETER -> "accepts " + name + " as " + symbol.type();
             case INPUT -> "accepts " + name + " as " + symbol.type() + " from "
                     + (symbol.effects().contains(Effect.READ_PATH) ? "path" : symbol.effects().contains(Effect.READ_BODY) ? "body" : "query");
-            case PAYLOAD -> "on success " + name + " (" + symbol.type() + ")";
+            case PAYLOAD -> "on " + analysis.model().payloadVariantOf(symbol.at()) + " " + name + " (" + symbol.type() + ")";
             case ITERATOR -> "for each " + name + " (" + symbol.type() + ")";
             case LOCAL, CONSTANT -> "let " + name + " as " + symbol.type();
         };
@@ -125,8 +125,17 @@ public final class SemanticTools {
                     .map(value -> analysis.declaration(value.field().from()).name()).distinct().toList();
             if (!endpoints.isEmpty()) text += "\nReturned by " + String.join(", ", endpoints);
         }
-        if (symbol.kind() == Kind.ENDPOINT) text += "\nPublic access, " + symbol.effects();
+        if (symbol.kind() == Kind.ENDPOINT) {
+            text += "\n" + formatAccess(analysis.model().accessOf(symbol.at())) + ", " + symbol.effects();
+        }
         return text;
+    }
+
+    private static String formatAccess(String access) {
+        if (access == null || access.equals("public")) return "Public access";
+        if (access.equals("authenticated")) return "Authenticated access";
+        if (access.startsWith("role:")) return "Role '" + access.substring("role:".length()) + "' access";
+        return access;
     }
 
     /** Locals in scope and the top-level names that the file declares or imports. */

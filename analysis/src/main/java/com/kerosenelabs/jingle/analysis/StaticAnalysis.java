@@ -179,7 +179,9 @@ public final class StaticAnalysis {
     }
 
     private List<Warning> unused() {
-        var roots = model.symbols().stream().filter(s -> s.kind() == Kind.ENDPOINT).map(Symbol::at).toList();
+        var roots = model.symbols().stream()
+                .filter(s -> s.kind() == Kind.ENDPOINT || s.kind() == Kind.RESOURCE)
+                .map(Symbol::at).toList();
         var live = reachable(dependencies, roots);
         var result = new ArrayList<Warning>();
         for (var symbol : model.symbols()) {

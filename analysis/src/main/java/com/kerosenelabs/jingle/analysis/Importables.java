@@ -40,7 +40,15 @@ public final class Importables {
     }
 
     public static boolean isTypeFile(String file) {
-        return file.matches("(resources/[^/]+/)?types/.*");
+        if (file == null) return false;
+        if (file.startsWith("types/")) return true;
+        if (!file.startsWith("resources/")) return false;
+        var steps = file.split("/");
+        for (int i = 1; i < steps.length - 1; i++) {
+            if (steps[i].equals("lib")) return false;
+            if (steps[i].equals("types")) return i >= 2;
+        }
+        return false;
     }
 
     /** Type files declare types. Other files declare helpers, one level deeper inside a resource. */
@@ -54,14 +62,16 @@ public final class Importables {
             var first = tokens.get(i);
             if (first.line() == line) continue;
             line = first.line();
-            if (first.kind() != Kind.KEYWORD) continue;
+            if (first.kind() != Kind.KEYWORD && !(types && first.kind() == Kind.NAME && first.text().equals("choice"))) {
+                continue;
+            }
             if (first.column() == 0) indent = List.of("resource", "web", "persistent").contains(first.text()) ? 4 : 0;
             if (first.column() != indent) continue;
             // A name follows its keyword, or comes last in: import java "target" as name
             int name = switch (first.text()) {
-                case "type" -> types ? i + 1 : -1;
+                case "type", "choice" -> types ? i + 1 : -1;
                 case "function", "let" -> types ? -1 : i + 1;
-                case "import" -> !types && tokens.get(i + 1).text().equals("java") ? i + 4 : -1;
+                case "import" -> !types && i + 1 < tokens.size() && tokens.get(i + 1).text().equals("java") ? i + 4 : -1;
                 default -> -1;
             };
             if (name >= 0 && name < tokens.size() && tokens.get(name).kind() == Kind.NAME

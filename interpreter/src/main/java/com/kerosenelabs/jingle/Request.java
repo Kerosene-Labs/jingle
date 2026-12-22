@@ -9,8 +9,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-record Request(List<String> segments, Map<String, String> query) {
-    static final class BadInput extends RuntimeException {
+public record Request(List<String> segments, Map<String, String> query) {
+    public static final class BadInput extends RuntimeException {
         private final Program.Failure failure;
 
         BadInput(String code) {
@@ -26,8 +26,8 @@ record Request(List<String> segments, Map<String, String> query) {
         }
     }
 
-    static Request parse(String target) {
-        if (target.length() > 8192 || !target.startsWith("/") || target.contains("#")
+    public static Request parse(String target) {
+        if (target == null || target.length() > 8192 || !target.startsWith("/") || target.contains("#")
                 || target.chars().anyMatch(c -> c <= ' ' || c == 127)) {
             throw new BadInput("invalid_target");
         }
@@ -37,7 +37,8 @@ record Request(List<String> segments, Map<String, String> query) {
         if (!path.equals("/")) {
             for (String raw : path.substring(1).split("/", -1)) {
                 String part = decode(raw);
-                if (part.isEmpty() || part.equals(".") || part.equals("..") || part.contains("/") || part.contains("\\")) {
+                if (part.isEmpty() || part.equals(".") || part.equals("..")
+                        || part.contains("/") || part.contains("\\") || part.indexOf('\0') >= 0) {
                     throw new BadInput("invalid_path");
                 }
                 segments.add(part);
@@ -53,12 +54,15 @@ record Request(List<String> segments, Map<String, String> query) {
                 }
                 String key = decode(pair.substring(0, equals).replace('+', ' '));
                 String value = decode(pair.substring(equals + 1).replace('+', ' '));
+                if (key.indexOf('\0') >= 0 || value.indexOf('\0') >= 0) {
+                    throw new BadInput("invalid_query");
+                }
                 if (query.putIfAbsent(key, value) != null) {
                     throw new BadInput("duplicate_query");
                 }
             }
         }
-        return new Request(segments, query);
+        return new Request(List.copyOf(segments), Map.copyOf(query));
     }
 
     // Decode once, after splitting delimiters. Reject malformed UTF-8 rather than replacing bytes.
@@ -98,7 +102,10 @@ record Request(List<String> segments, Map<String, String> query) {
             throw new BadInput("missing_input", name);
         }
         return switch (type) {
-            case TEXT -> raw;
+            case TEXT -> {
+                if (raw.indexOf('\0') >= 0) throw new BadInput("invalid_input", name);
+                yield raw;
+            }
             case EMAIL, URL, TIMESTAMP, DECIMAL -> {
                 String valid = Validation.validate(type, raw);
                 if (valid == null) throw new BadInput("invalid_input", name);

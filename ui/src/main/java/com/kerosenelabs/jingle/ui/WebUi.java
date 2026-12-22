@@ -8,7 +8,9 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -39,9 +41,16 @@ public final class WebUi {
     static final String ASSET_VERSION = Integer.toHexString(
             31 * (31 * HTMX_JS.hashCode() + CONSOLE_JS.hashCode()) + STYLES_CSS.hashCode());
 
+    @FunctionalInterface
+    public interface AuditReader {
+        List<com.kerosenelabs.jingle.Storage.AuditEntry> read(String resource, String recordId, int limit);
+    }
+
     private final Program program;
     private final Console console;
     private final HtmlRenderer renderer;
+    private final boolean hasAnyPublicAction;
+    private volatile AuditReader auditReader;
 
     /** The app name for a project that does not declare one: order_desk becomes Order desk. */
     public static String nameOf(Path project) {
@@ -53,40 +62,198 @@ public final class WebUi {
         this.program = Objects.requireNonNull(program, "program");
         this.console = Console.of(Inspection.of(program), name);
         this.renderer = new HtmlRenderer(console, program);
+        this.hasAnyPublicAction = console.sections().isEmpty() || console.sections().stream()
+                .flatMap(s -> s.actions().stream())
+                .anyMatch(a -> "public".equals(a.operation().access()));
     }
 
-    /** Returns true for {@code /}, {@code /web}, and {@code /web/...} (ignoring query strings). */
+    public WebUi withAuditReader(AuditReader reader) {
+        this.auditReader = reader;
+        this.renderer.setHasAudit(reader != null);
+        return this;
+    }
+
+    /** Returns true for {@code /}, {@code /web}, and {@code /web/...} (including percent-encoded {@code /web}). */
     public boolean handles(String target) {
         if (target == null) return false;
         String path = stripQuery(target);
-        return path.equals("/") || path.equals(Program.WEB_PREFIX) || path.startsWith(Program.WEB_PREFIX + "/");
+        if (path.equals("/") || path.equals(Program.WEB_PREFIX) || path.startsWith(Program.WEB_PREFIX + "/")) {
+            return true;
+        }
+        var segments = parseSegments(target);
+        return segments != null && !segments.isEmpty() && segments.getFirst().equals("web");
+    }
+
+    /**
+     * Resolves the declarative access rule ({@code "public"}, {@code "authenticated"}, or {@code "role:..."})
+     * required for a {@code /web} target after canonical percent-decoding.
+     */
+    public String requiredAccess(String method, String target) {
+        var segments = parseSegments(target);
+        if (segments == null || segments.isEmpty() || !segments.getFirst().equals("web")) return "public";
+        if (segments.size() == 1 || (segments.size() == 2 && segments.get(1).isEmpty())) {
+            if (console.sections().size() == 1) return "public";
+            return hasAnyPublicAction ? "public" : "authenticated";
+        }
+        if (segments.size() == 3 && segments.get(1).equals("_assets")) return "public";
+        if (segments.size() == 2) {
+            String second = segments.get(1);
+            if (second.equals("_empty") || second.equals("login") || second.equals("logout")) return "public";
+            if (second.equals("_audit")) return "role:admin";
+        }
+        String trimmed = String.join("/", segments.subList(1, segments.size()));
+        var match = matchSection(trimmed);
+        if (match == null) return "public";
+        var section = match.section();
+        String remainder = match.remainder();
+        if (remainder.isEmpty()) {
+            var entry = isCollection(section) ? findAction(section, "GET", false) : section.first();
+            return entry == null ? "public" : entry.operation().access();
+        }
+        String[] tail = remainder.split("/", -1);
+        if (tail[0].equals("_create") && tail.length == 1) {
+            var createAction = findAction(section, "POST", false);
+            return createAction == null ? "public" : createAction.operation().access();
+        }
+        if (tail[0].equals("_record") && (tail.length == 2 || (tail.length == 3 && tail[2].equals("delete")))) {
+            if (tail[1].isBlank()) return "public";
+            if (tail.length == 3) {
+                var deleteAction = findAction(section, "DELETE", true);
+                return deleteAction == null ? "public" : deleteAction.operation().access();
+            }
+            if ("GET".equals(method)) {
+                var findAction = findAction(section, "GET", true);
+                return findAction == null ? "public" : findAction.operation().access();
+            }
+            var editAction = findEditAction(section);
+            return editAction == null ? "public" : editAction.operation().access();
+        }
+        if (tail.length > 1) return "public";
+        var action = section.action(tail[0]);
+        return action == null ? "public" : action.operation().access();
     }
 
     public WebResponse handle(String method, String target, String body, String contentType, boolean hxRequest) {
+        return handle(method, target, body, contentType, hxRequest, Program.Principal.CLI);
+    }
+
+    public WebResponse handle(String method, String target, String body, String contentType, boolean hxRequest,
+                              Program.Principal principal) {
+        Program.Principal caller = principal == null ? Program.Principal.CLI : principal;
         boolean get = method.equals("GET");
-        String path = stripQuery(target);
-        if (path.equals("/")) return get ? redirect(Program.WEB_PREFIX) : methodNotAllowed("GET");
+        var segments = parseSegments(target);
+        if (segments == null) return notFound(caller);
+        if (segments.isEmpty()) return get ? redirect(Program.WEB_PREFIX) : methodNotAllowed("GET", caller);
+        if (!segments.getFirst().equals("web")) return notFound(caller);
 
-        String rest = path.substring(Program.WEB_PREFIX.length());
-        if (rest.isEmpty() || rest.equals("/")) {
-            if (!get) return methodNotAllowed("GET");
+        if (segments.size() == 1 || (segments.size() == 2 && segments.get(1).isEmpty())) {
+            if (!get) return methodNotAllowed("GET", caller);
             if (console.sections().size() == 1) return redirect(console.sections().getFirst().href());
-            return html(200, renderer.home());
+            if (!hasAnyPublicAction && !caller.allows("authenticated")) return authFailure(caller, hxRequest);
+            return html(200, renderer.home(caller));
         }
-        if (rest.equals("/_assets/htmx.min.js")) {
-            return get ? new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, HTMX_JS) : methodNotAllowed("GET");
+        if (segments.size() == 3 && segments.get(1).equals("_assets")) {
+            return switch (segments.get(2)) {
+                case "htmx.min.js" -> get ? new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, HTMX_JS) : methodNotAllowed("GET", caller);
+                case "console.js" -> get ? new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, CONSOLE_JS) : methodNotAllowed("GET", caller);
+                case "styles.css" -> get ? new WebResponse(200, WebResponse.Content.CSS, ASSET_HEADERS, STYLES_CSS) : methodNotAllowed("GET", caller);
+                default -> notFound(caller);
+            };
         }
-        if (rest.equals("/_assets/console.js")) {
-            return get ? new WebResponse(200, WebResponse.Content.JAVASCRIPT, ASSET_HEADERS, CONSOLE_JS) : methodNotAllowed("GET");
+        if (segments.size() == 2 && segments.get(1).equals("_empty")) {
+            return get ? html(200, renderer.drawerEmpty(null)) : methodNotAllowed("GET", caller);
         }
-        if (rest.equals("/_assets/styles.css")) {
-            return get ? new WebResponse(200, WebResponse.Content.CSS, ASSET_HEADERS, STYLES_CSS) : methodNotAllowed("GET");
-        }
-        if (rest.equals("/_empty")) {
-            return get ? html(200, renderer.drawerEmpty(null)) : methodNotAllowed("GET");
+        if (segments.size() == 2 && segments.get(1).equals("_audit")) {
+            if (!get) return methodNotAllowed("GET", caller);
+            if (!caller.allows("role:admin")) return authFailure(caller, hxRequest);
+            if (auditReader == null) return notFound(caller);
+            Map<String, String> query;
+            try {
+                query = queryParams(target);
+            } catch (FormDecoder.FormException badQuery) {
+                return html(400, renderer.message("We couldn't read that address",
+                        "Check the address and try again.", caller));
+            }
+            String resource = query.get("resource");
+            String recordId = query.get("recordId");
+            int limit = parseLimit(query.get("limit"), 100);
+            var entries = auditReader.read(resource, recordId, limit);
+            return html(200, renderer.audit(entries, resource, caller));
         }
 
-        String trimmed = rest.substring(1);
+        String trimmed = String.join("/", segments.subList(1, segments.size()));
+        var matched = matchSection(trimmed);
+        if (matched == null) return notFound(caller);
+        var section = matched.section();
+        String remainder = matched.remainder();
+
+        if (remainder.isEmpty()) {
+            if (!get) return methodNotAllowed("GET", caller);
+            return isCollection(section) ? openCollection(section, caller, hxRequest) : open(section, section.first(), caller, hxRequest);
+        }
+        String[] tail = remainder.split("/", -1);
+        if (tail[0].equals("_create") && tail.length == 1) {
+            var createAction = findAction(section, "POST", false);
+            if (createAction == null) return notFound(caller);
+            if (!caller.allows(createAction.operation().access())) return authFailure(caller, hxRequest);
+            if (get) return html(200, renderer.drawer(createAction.label(),
+                    renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
+                            Map.of(), Map.of(), null, caller), null, createAction.noun(), null));
+            return method.equals("POST") ? submitCreateDrawer(section, createAction, body, contentType, caller)
+                    : methodNotAllowed("GET, POST", caller);
+        }
+        if (tail[0].equals("_record") && (tail.length == 2 || (tail.length == 3 && tail[2].equals("delete")))) {
+            String recordId = tail[1];
+            if (recordId.isBlank()) return notFound(caller);
+            if (tail.length == 3) {
+                var deleteAction = findAction(section, "DELETE", true);
+                if (deleteAction == null) return notFound(caller);
+                if (!method.equals("POST")) return methodNotAllowed("POST", caller);
+                if (!caller.allows(deleteAction.operation().access())) return authFailure(caller, hxRequest);
+                return submitDeleteDrawer(section, deleteAction, recordId, caller);
+            }
+            if (get) return openRecordDrawer(section, recordId, caller, hxRequest);
+            var editAction = findEditAction(section);
+            if (editAction == null) return methodNotAllowed("GET", caller);
+            if (!method.equals("POST")) return methodNotAllowed("GET, POST", caller);
+            if (!caller.allows(editAction.operation().access())) return authFailure(caller, hxRequest);
+            return submitEditDrawer(section, editAction, recordId, body, contentType, caller);
+        }
+        if (tail.length > 1) return notFound(caller);
+        var action = section.action(tail[0]);
+        if (action == null) return notFound(caller);
+        if (get) return open(section, action, caller, hxRequest);
+        if (action.view()) return methodNotAllowed("GET", caller);
+        if (!method.equals("POST")) return methodNotAllowed("GET, POST", caller);
+        if (!caller.allows(action.operation().access())) return authFailure(caller, hxRequest);
+        return submit(section, action, body, contentType, hxRequest, caller);
+    }
+
+    /** The answer when the transport refuses or fails a console request before this class can respond. */
+    public WebResponse failure(int status, boolean hxRequest) {
+        String heading = switch (status) {
+            case 401 -> "Please sign in first";
+            case 403 -> "This form was sent from another site";
+            default -> "Something went wrong on our side";
+        };
+        String detail = switch (status) {
+            case 401 -> "Sign in to continue.";
+            case 403 -> "Open the page here and fill it in again.";
+            default -> "Reload the page and try again.";
+        };
+        return html(status, hxRequest ? HtmlRenderer.problemPanel(heading, detail) : renderer.message(heading, detail));
+    }
+
+    private WebResponse authFailure(Program.Principal caller, boolean hxRequest) {
+        int status = caller.isAuthenticated() ? 403 : 401;
+        String heading = status == 401 ? "Please sign in first" : "You don't have permission to do that";
+        String detail = status == 401 ? "Sign in to continue." : "Ask an administrator if you need access.";
+        return html(status, hxRequest ? HtmlRenderer.problemPanel(heading, detail) : renderer.message(heading, detail, caller));
+    }
+
+    private record SectionMatch(Console.Section section, String remainder) {}
+
+    private SectionMatch matchSection(String trimmed) {
         Console.Section section = null;
         String remainder = "";
         for (var candidate : console.sections()) {
@@ -96,62 +263,54 @@ public final class WebUi {
                 break;
             }
             if (trimmed.startsWith(candidate.slug() + "/") && (section == null || candidate.slug().length() > section.slug().length())) {
-                if (trimmed.length() == candidate.slug().length() + 1) return notFound();
+                if (trimmed.length() == candidate.slug().length() + 1) return null;
                 section = candidate;
                 remainder = trimmed.substring(candidate.slug().length() + 1);
             }
         }
-        if (section == null) return notFound();
-        if (remainder.isEmpty()) {
-            if (!get) return methodNotAllowed("GET");
-            return isCollection(section) ? openCollection(section) : open(section, section.first());
-        }
-        String[] tail = remainder.split("/", -1);
-        if (tail[0].equals("_create") && tail.length == 1) {
-            var createAction = findAction(section, "POST", false);
-            if (createAction == null) return notFound();
-            if (get) return html(200, renderer.drawer(createAction.label(),
-                    renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
-                            Map.of(), Map.of(), null), null, createAction.noun(), null));
-            return method.equals("POST") ? submitCreateDrawer(section, createAction, body, contentType) : methodNotAllowed("GET, POST");
-        }
-        if (tail[0].equals("_record") && (tail.length == 2 || (tail.length == 3 && tail[2].equals("delete")))) {
-            String recordId = tail[1];
-            if (recordId.isBlank()) return notFound();
-            if (tail.length == 3) {
-                var deleteAction = findAction(section, "DELETE", true);
-                if (deleteAction == null) return notFound();
-                return method.equals("POST") ? submitDeleteDrawer(section, deleteAction, recordId) : methodNotAllowed("POST");
+        return section == null ? null : new SectionMatch(section, remainder);
+    }
+
+    private static List<String> parseSegments(String target) {
+        if (target == null || target.isEmpty() || !target.startsWith("/")) return null;
+        String path = stripQuery(target);
+        if (path.equals("/")) return List.of();
+        String[] rawParts = path.substring(1).split("/", -1);
+        var out = new ArrayList<String>(rawParts.length);
+        for (int i = 0; i < rawParts.length; i++) {
+            String raw = rawParts[i];
+            if (raw.isEmpty()) {
+                if (i == 1 && rawParts.length == 2 && !out.isEmpty() && out.getFirst().equals("web")) {
+                    out.add("");
+                    continue;
+                }
+                return null;
             }
-            if (get) return openRecordDrawer(section, recordId);
-            var replaceAction = findAction(section, "PUT", true);
-            if (replaceAction == null) return methodNotAllowed("GET");
-            return method.equals("POST") ? submitReplaceDrawer(section, replaceAction, recordId, body, contentType) : methodNotAllowed("GET, POST");
+            try {
+                String decoded = FormDecoder.decodePathSegment(raw);
+                if (decoded.isEmpty() || decoded.equals(".") || decoded.equals("..")
+                        || decoded.contains("/") || decoded.contains("\\") || decoded.indexOf('\0') >= 0) {
+                    return null;
+                }
+                out.add(decoded);
+            } catch (FormDecoder.FormException bad) {
+                return null;
+            }
         }
-        if (tail.length > 1) return notFound();
-        var action = section.action(tail[0]);
-        if (action == null) return notFound();
-        if (get) return open(section, action);
-        if (action.view()) return methodNotAllowed("GET");
-        return method.equals("POST") ? submit(section, action, body, contentType, hxRequest) : methodNotAllowed("GET, POST");
+        return out;
     }
 
-    /** The answer when the transport refuses or fails a console request before this class can respond. */
-    public WebResponse failure(int status, boolean hxRequest) {
-        String heading = status == 403 ? "This form was sent from another site" : "Something went wrong on our side";
-        String detail = status == 403 ? "Open the page here and fill it in again." : "Reload the page and try again.";
-        return html(status, hxRequest ? HtmlRenderer.problemPanel(heading, detail) : renderer.message(heading, detail));
-    }
-
-    private WebResponse open(Console.Section section, Console.Action action) {
+    private WebResponse open(Console.Section section, Console.Action action, Program.Principal caller, boolean hxRequest) {
+        if (!caller.allows(action.operation().access())) return authFailure(caller, hxRequest);
         if (!action.view()) {
-            return html(200, renderer.action(section, action, renderer.form(section, action, Map.of(), Map.of(), null)));
+            return html(200, renderer.action(section, action, renderer.form(section, action, Map.of(), Map.of(), null, caller), caller));
         }
-        var outcome = program.evaluate(action.operation().path());
-        return html(pageStatus(outcome), renderer.action(section, action, renderer.content(outcome, action)));
+        var outcome = program.evaluate(new Program.Input(Program.Method.GET, action.operation().path(), null, null, caller));
+        return html(pageStatus(outcome), renderer.action(section, action, renderer.content(outcome, action), caller));
     }
 
-    private WebResponse submit(Console.Section section, Console.Action action, String body, String contentType, boolean hxRequest) {
+    private WebResponse submit(Console.Section section, Console.Action action, String body, String contentType,
+                               boolean hxRequest, Program.Principal caller) {
         var values = new LinkedHashMap<String, String>();
         try {
             var form = FormDecoder.decode(body, contentType);
@@ -163,14 +322,14 @@ public final class WebUi {
             String heading = e.status() == 413 ? "That's too much to send at once" : "We couldn't read that form";
             String problem = HtmlRenderer.problem(heading, e.status() == 413 ? "Shorten it and try again."
                     : "Reload the page and try again.", "");
-            return answer(e.status(), section, action, renderer.form(section, action, Map.of(), Map.of(), problem), hxRequest);
+            return answer(e.status(), section, action, renderer.form(section, action, Map.of(), Map.of(), problem, caller), hxRequest, caller);
         }
 
         var built = RequestBuilder.build(action.operation(), values);
         if (!built.errors().isEmpty()) {
-            return answer(400, section, action, renderer.form(section, action, values, built.errors(), null), hxRequest);
+            return answer(400, section, action, renderer.form(section, action, values, built.errors(), null, caller), hxRequest, caller);
         }
-        var outcome = program.evaluate(built.input());
+        var outcome = program.evaluate(built.input().withPrincipal(caller));
         // The interpreter has the final say on input. Show what it names beside the field.
         var failure = outcome.failure();
         var refused = failure == null || failure.field() == null ? null : action.operation().inputs().stream()
@@ -178,15 +337,16 @@ public final class WebUi {
         if (refused != null) {
             var errors = Map.of(refused.name(), failure.code().equals("missing_input")
                     ? RequestBuilder.required(refused) : RequestBuilder.invalid(refused));
-            return answer(400, section, action, renderer.form(section, action, values, errors, null), hxRequest);
+            return answer(400, section, action, renderer.form(section, action, values, errors, null, caller), hxRequest, caller);
         }
         boolean added = action.operation().method().equals("POST") && outcome.response().status() < 400;
         return answer(pageStatus(outcome), section, action, renderer.form(section, action, added ? Map.of() : values,
-                Map.of(), HtmlRenderer.outcome(outcome, action)), hxRequest);
+                Map.of(), HtmlRenderer.outcome(outcome, action), caller), hxRequest, caller);
     }
 
-    private WebResponse answer(int status, Console.Section section, Console.Action action, String panel, boolean hxRequest) {
-        return html(status, hxRequest ? panel : renderer.action(section, action, panel));
+    private WebResponse answer(int status, Console.Section section, Console.Action action, String panel,
+                               boolean hxRequest, Program.Principal caller) {
+        return html(status, hxRequest ? panel : renderer.action(section, action, panel, caller));
     }
 
     /** A 204 cannot carry the page that reports it. */
@@ -195,8 +355,9 @@ public final class WebUi {
         return status == 204 ? 200 : status;
     }
 
-    private WebResponse notFound() {
-        return html(404, renderer.message("We couldn't find that page", "The address may be wrong, or the page may have moved."));
+    private WebResponse notFound(Program.Principal caller) {
+        return html(404, renderer.message("We couldn't find that page",
+                "The address may be wrong, or the page may have moved.", caller));
     }
 
     // Temporary, because browsers remember a permanent redirect for whatever runs on this port next.
@@ -238,37 +399,49 @@ public final class WebUi {
         return null;
     }
 
-    private WebResponse openCollection(Console.Section section) {
+    private static Console.Action findEditAction(Console.Section section) {
+        var replace = findAction(section, "PUT", true);
+        return replace != null ? replace : findAction(section, "PATCH", true);
+    }
+
+    private WebResponse openCollection(Console.Section section, Program.Principal caller, boolean hxRequest) {
         var listAction = findAction(section, "GET", false);
-        var createAction = findAction(section, "POST", false);
-        var extraLinks = new java.util.ArrayList<Map<String, Object>>();
+        if (!caller.allows(listAction.operation().access())) return authFailure(caller, hxRequest);
+        var rawCreate = findAction(section, "POST", false);
+        var createAction = rawCreate != null && caller.allows(rawCreate.operation().access()) ? rawCreate : null;
+        var extraLinks = new ArrayList<Map<String, Object>>();
         var crudPaths = java.util.Set.of(
                 Program.API_PREFIX + "/" + section.slug(),
                 Program.API_PREFIX + "/" + section.slug() + "/{id}");
         for (var action : section.actions()) {
-            if (!crudPaths.contains(action.operation().path())) {
+            if (!crudPaths.contains(action.operation().path()) && caller.allows(action.operation().access())) {
                 extraLinks.add(Map.of("href", action.href(section), "label", action.label()));
             }
         }
-        var outcome = program.evaluate(new Program.Input(Program.Method.GET, listAction.operation().path() + "?limit=100", null, "application/json"));
+        var outcome = program.evaluate(new Program.Input(
+                Program.Method.GET, listAction.operation().path() + "?limit=100", null, "application/json", caller));
         String tableHtml = renderer.collectionTable(section, outcome, false);
-        return html(pageStatus(outcome), renderer.collection(section, tableHtml, createAction, extraLinks));
+        return html(pageStatus(outcome), renderer.collection(section, tableHtml, createAction, extraLinks, caller));
     }
 
-    private String refreshedTable(Console.Section section) {
+    private String refreshedTable(Console.Section section, Program.Principal caller) {
         var listAction = findAction(section, "GET", false);
         if (listAction == null) return null;
-        var outcome = program.evaluate(new Program.Input(Program.Method.GET, listAction.operation().path() + "?limit=100", null, "application/json"));
+        var outcome = program.evaluate(new Program.Input(
+                Program.Method.GET, listAction.operation().path() + "?limit=100", null, "application/json", caller));
+        if (outcome.response().status() != 200) return null;
         return renderer.collectionTable(section, outcome, true);
     }
 
-    private WebResponse openRecordDrawer(Console.Section section, String recordId) {
+    private WebResponse openRecordDrawer(Console.Section section, String recordId, Program.Principal caller, boolean hxRequest) {
         var findAction = findAction(section, "GET", true);
-        var replaceAction = findAction(section, "PUT", true);
+        var editAction = findEditAction(section);
         var deleteAction = findAction(section, "DELETE", true);
-        if (findAction == null) return notFound();
+        if (findAction == null) return notFound(caller);
+        if (!caller.allows(findAction.operation().access())) return authFailure(caller, hxRequest);
+        String encodedId = FormDecoder.encodeComponent(recordId);
         var outcome = program.evaluate(new Program.Input(
-                Program.Method.GET, Program.API_PREFIX + "/" + section.slug() + "/" + recordId, null, "application/json"));
+                Program.Method.GET, Program.API_PREFIX + "/" + section.slug() + "/" + encodedId, null, "application/json", caller));
         if (outcome.response().status() >= 400) {
             return html(pageStatus(outcome), renderer.drawer("Record not found",
                     HtmlRenderer.problem("We couldn't find that record", "It may have been deleted.", ""), null, null, null));
@@ -277,21 +450,49 @@ public final class WebUi {
         String title = (findAction.noun() == null ? "Record" : Wording.sentence(findAction.noun()))
                 + " · " + (recordId.length() > 8 ? recordId.substring(0, 8) : recordId);
         String bodyHtml;
-        if (replaceAction != null) {
+        if (editAction != null && caller.allows(editAction.operation().access())) {
             var values = new LinkedHashMap<String, String>();
             record.forEach((k, v) -> {
                 if (v != null && !"id".equals(k)) values.put(k, String.valueOf(v));
             });
-            bodyHtml = renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId,
-                    "Save changes", values, Map.of(), null);
+            bodyHtml = renderer.drawerForm(editAction, section.href() + "/_record/" + encodedId,
+                    "Save changes", values, Map.of(), null, caller);
         } else {
             bodyHtml = renderer.details(record);
         }
-        String deleteHref = deleteAction == null ? null : section.href() + "/_record/" + recordId + "/delete";
+        if (auditReader != null && findAction.operation().resource() != null && caller.allows("role:admin")) {
+            var history = auditReader.read(findAction.operation().resource(), recordId, 10);
+            if (!history.isEmpty()) {
+                bodyHtml += renderer.auditHistory(history);
+            }
+        }
+        String deleteHref = deleteAction != null && caller.allows(deleteAction.operation().access())
+                ? section.href() + "/_record/" + encodedId + "/delete" : null;
         return html(200, renderer.drawer(title, bodyHtml, deleteHref, findAction.noun(), null));
     }
 
-    private WebResponse submitCreateDrawer(Console.Section section, Console.Action createAction, String body, String contentType) {
+    private static Map<String, String> queryParams(String target) {
+        int q = target.indexOf('?');
+        if (q < 0 || q == target.length() - 1) return Map.of();
+        var raw = FormDecoder.decode(target.substring(q + 1), "application/x-www-form-urlencoded");
+        var map = new LinkedHashMap<String, String>();
+        raw.forEach((k, values) -> {
+            if (!values.isEmpty()) map.put(k, values.getLast());
+        });
+        return map;
+    }
+
+    private static int parseLimit(String raw, int fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        try {
+            return Math.max(1, Math.min(Integer.parseInt(raw), 200));
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private WebResponse submitCreateDrawer(Console.Section section, Console.Action createAction,
+                                           String body, String contentType, Program.Principal caller) {
         var values = new LinkedHashMap<String, String>();
         try {
             var form = FormDecoder.decode(body, contentType);
@@ -302,16 +503,16 @@ public final class WebUi {
         } catch (FormDecoder.FormException e) {
             return html(e.status(), renderer.drawer(createAction.label(),
                     renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
-                            Map.of(), Map.of(), HtmlRenderer.problem("We couldn't read that form", "Try again.", "")),
+                            Map.of(), Map.of(), HtmlRenderer.problem("We couldn't read that form", "Try again.", ""), caller),
                     null, createAction.noun(), null));
         }
         var built = RequestBuilder.build(createAction.operation(), values);
         if (!built.errors().isEmpty()) {
             return html(400, renderer.drawer(createAction.label(),
                     renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
-                            values, built.errors(), null), null, createAction.noun(), null));
+                            values, built.errors(), null, caller), null, createAction.noun(), null));
         }
-        var outcome = program.evaluate(built.input());
+        var outcome = program.evaluate(built.input().withPrincipal(caller));
         var failure = outcome.failure();
         var refused = failure == null || failure.field() == null ? null : createAction.operation().inputs().stream()
                 .filter(input -> input.name().equals(failure.field())).findFirst().orElse(null);
@@ -320,73 +521,76 @@ public final class WebUi {
                     ? RequestBuilder.required(refused) : RequestBuilder.invalid(refused));
             return html(400, renderer.drawer(createAction.label(),
                     renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
-                            values, errors, null), null, createAction.noun(), null));
+                            values, errors, null, caller), null, createAction.noun(), null));
         }
         if (outcome.response().status() >= 400) {
             return html(pageStatus(outcome), renderer.drawer(createAction.label(),
                     renderer.drawerForm(createAction, section.href() + "/_create", createAction.label(),
-                            values, Map.of(), HtmlRenderer.outcome(outcome, createAction)), null, createAction.noun(), null));
+                            values, Map.of(), HtmlRenderer.outcome(outcome, createAction), caller), null, createAction.noun(), null));
         }
-        return html(200, renderer.drawerEmpty(refreshedTable(section)));
+        return html(200, renderer.drawerEmpty(refreshedTable(section, caller)));
     }
 
-    private WebResponse submitReplaceDrawer(Console.Section section, Console.Action replaceAction, String recordId,
-                                            String body, String contentType) {
+    private WebResponse submitEditDrawer(Console.Section section, Console.Action editAction, String recordId,
+                                         String body, String contentType, Program.Principal caller) {
+        String encodedId = FormDecoder.encodeComponent(recordId);
         var values = new LinkedHashMap<String, String>();
         values.put("id", recordId);
         try {
             var form = FormDecoder.decode(body, contentType);
-            for (var input : replaceAction.operation().inputs()) {
+            for (var input : editAction.operation().inputs()) {
                 if (input.name().equals("id")) continue;
                 var sent = form.get(RequestBuilder.PREFIX + input.name());
                 if (sent != null) values.put(input.name(), sent.getFirst());
             }
         } catch (FormDecoder.FormException e) {
             return html(e.status(), renderer.drawer("Edit",
-                    renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId, "Save changes",
-                            values, Map.of(), HtmlRenderer.problem("We couldn't read that form", "Try again.", "")),
-                    null, replaceAction.noun(), null));
+                    renderer.drawerForm(editAction, section.href() + "/_record/" + encodedId, "Save changes",
+                            values, Map.of(), HtmlRenderer.problem("We couldn't read that form", "Try again.", ""), caller),
+                    null, editAction.noun(), null));
         }
-        var built = RequestBuilder.build(replaceAction.operation(), values);
+        var built = RequestBuilder.build(editAction.operation(), values);
         if (!built.errors().isEmpty()) {
             return html(400, renderer.drawer("Edit",
-                    renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId, "Save changes",
-                            values, built.errors(), null), null, replaceAction.noun(), null));
+                    renderer.drawerForm(editAction, section.href() + "/_record/" + encodedId, "Save changes",
+                            values, built.errors(), null, caller), null, editAction.noun(), null));
         }
-        var outcome = program.evaluate(built.input());
+        var outcome = program.evaluate(built.input().withPrincipal(caller));
         var failure = outcome.failure();
-        var refused = failure == null || failure.field() == null ? null : replaceAction.operation().inputs().stream()
+        var refused = failure == null || failure.field() == null ? null : editAction.operation().inputs().stream()
                 .filter(input -> input.name().equals(failure.field())).findFirst().orElse(null);
         if (refused != null) {
             var errors = Map.of(refused.name(), failure.code().equals("missing_input")
                     ? RequestBuilder.required(refused) : RequestBuilder.invalid(refused));
             return html(400, renderer.drawer("Edit",
-                    renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId, "Save changes",
-                            values, errors, null), null, replaceAction.noun(), null));
+                    renderer.drawerForm(editAction, section.href() + "/_record/" + encodedId, "Save changes",
+                            values, errors, null, caller), null, editAction.noun(), null));
         }
         if (outcome.response().status() >= 400) {
             return html(pageStatus(outcome), renderer.drawer("Edit",
-                    renderer.drawerForm(replaceAction, section.href() + "/_record/" + recordId, "Save changes",
-                            values, Map.of(), HtmlRenderer.outcome(outcome, replaceAction)), null, replaceAction.noun(), null));
+                    renderer.drawerForm(editAction, section.href() + "/_record/" + encodedId, "Save changes",
+                            values, Map.of(), HtmlRenderer.outcome(outcome, editAction), caller), null, editAction.noun(), null));
         }
-        return html(200, renderer.drawerEmpty(refreshedTable(section)));
+        return html(200, renderer.drawerEmpty(refreshedTable(section, caller)));
     }
 
-    private WebResponse submitDeleteDrawer(Console.Section section, Console.Action deleteAction, String recordId) {
+    private WebResponse submitDeleteDrawer(Console.Section section, Console.Action deleteAction,
+                                           String recordId, Program.Principal caller) {
+        String encodedId = FormDecoder.encodeComponent(recordId);
         var outcome = program.evaluate(new Program.Input(
-                Program.Method.DELETE, Program.API_PREFIX + "/" + section.slug() + "/" + recordId, null, "application/json"));
+                Program.Method.DELETE, Program.API_PREFIX + "/" + section.slug() + "/" + encodedId, null, "application/json", caller));
         if (outcome.response().status() >= 400) {
             return html(pageStatus(outcome), renderer.drawer("Could not delete",
                     HtmlRenderer.outcome(outcome, deleteAction), null, deleteAction.noun(), null));
         }
-        return html(200, renderer.drawerEmpty(refreshedTable(section)));
+        return html(200, renderer.drawerEmpty(refreshedTable(section, caller)));
     }
 
-    private WebResponse methodNotAllowed(String allow) {
+    private WebResponse methodNotAllowed(String allow, Program.Principal caller) {
         var headers = new LinkedHashMap<>(HTML_HEADERS);
         headers.put("Allow", allow);
         return new WebResponse(405, WebResponse.Content.HTML, headers,
-                renderer.message("This page can't do that", "Go back and use the form on the page."));
+                renderer.message("This page can't do that", "Go back and use the form on the page.", caller));
     }
 
     private static String loadAsset(String name) {

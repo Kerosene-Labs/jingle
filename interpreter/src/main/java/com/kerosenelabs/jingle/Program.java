@@ -57,8 +57,53 @@ public final class Program {
 
     public enum Method { GET, POST, PUT, PATCH, DELETE }
 
+    /**
+     * Authenticated caller identity for access-rule enforcement and audit attribution.
+     * Direct in-process/CLI calls use {@link #CLI}; HTTP requests pass {@link #ANONYMOUS} or an authenticated user.
+     */
+    public record Principal(String id, String email, String role, boolean bypassAccess) {
+        public static final Principal CLI = new Principal(null, null, null, true);
+        public static final Principal ANONYMOUS = new Principal(null, null, null, false);
+
+        public Principal(String id, String email, String role) {
+            this(id, email, role == null ? null : role.strip().toLowerCase(java.util.Locale.ROOT), false);
+        }
+
+        public boolean isAuthenticated() {
+            return (id != null && !id.isBlank()) || (email != null && !email.isBlank());
+        }
+
+        public String actor() {
+            if (email != null && !email.isBlank()) return email;
+            if (id != null && !id.isBlank()) return id;
+            return null;
+        }
+
+        public boolean allows(String required) {
+            if (bypassAccess || required == null || required.equals("public")) return true;
+            if (!isAuthenticated()) return false;
+            if (required.equals("authenticated")) return true;
+            if (required.startsWith("role:")) {
+                return required.substring("role:".length()).equals(role);
+            }
+            return false;
+        }
+    }
+
     /** Body and content type are null when absent. */
-    public record Input(Method method, String target, String body, String contentType) {}
+    public record Input(Method method, String target, String body, String contentType, Principal principal) {
+        public Input {
+            principal = principal == null ? Principal.CLI : principal;
+        }
+
+        public Input(Method method, String target, String body, String contentType) {
+            this(method, target, body, contentType, Principal.CLI);
+        }
+
+        public Input withPrincipal(Principal principal) {
+            return new Input(method, target, body, contentType, principal == null ? Principal.ANONYMOUS : principal);
+        }
+    }
 
     /** A runtime failure code and, for input failures, the declared input name. Neither contains request values. */
     public record Failure(String code, String field) {}
@@ -194,6 +239,11 @@ public final class Program {
                     continue;
                 }
                 matched = endpoint.name();
+                if (!input.principal().allows(endpoint.access())) {
+                    return !input.principal().isAuthenticated()
+                            ? failed(matched, 401, new Failure("authentication_required", null))
+                            : failed(matched, 403, new Failure("forbidden", null));
+                }
                 if (input.body() != null && !input.body().isEmpty()) {
                     if (input.body().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 1_048_576) {
                         return failed(matched, 413, new Failure("payload_too_large", null));
@@ -203,7 +253,7 @@ public final class Program {
                     }
                     if (input.method() == Method.GET) throw new Request.BadInput("unexpected_body");
                 }
-                return execute(endpoint, captures, request.query(), input.body());
+                return execute(endpoint, captures, request.query(), input.body(), input.principal());
             }
             if (!allowed.isEmpty()) {
                 var error = failed(null, 405, new Failure("method_not_allowed", null));
@@ -230,7 +280,8 @@ public final class Program {
         return new Outcome(endpoint, failure, new Response(status, body));
     }
 
-    private Outcome execute(Endpoint endpoint, Map<String, String> captures, Map<String, String> query, String body) {
+    private Outcome execute(Endpoint endpoint, Map<String, String> captures, Map<String, String> query, String body,
+                            Principal principal) {
         var locals = JsonBody.bind(endpoint.inputs(), body);
         int queryCount = 0;
         for (Binding binding : endpoint.inputs()) {
@@ -243,13 +294,13 @@ public final class Program {
             locals.put(name, Request.convert((Scalar) binding.type(), name, value));
         }
         if (queryCount != query.size()) throw new Request.BadInput("unknown_query");
-        if (endpoint.storage() != null) return stored(endpoint, locals);
+        if (endpoint.storage() != null) return stored(endpoint, locals, principal.actor());
         if (constants == null) initializeConstants();
         return new Outcome(endpoint.name(), null, new Evaluation(constants, false).execute(endpoint.block(), locals));
     }
 
-    private Outcome stored(Endpoint endpoint, Map<String, Object> locals) {
-        var call = Persistence.bind(storedEndpoints.get(endpoint), endpoint.storage(), locals);
+    private Outcome stored(Endpoint endpoint, Map<String, Object> locals, String actor) {
+        var call = Persistence.bind(storedEndpoints.get(endpoint), endpoint.storage(), locals, actor);
         if (storage == null) return failed(endpoint.name(), 503, new Failure("storage_unavailable", null));
         return switch (storage.execute(call)) {
             case Storage.Result.Row row -> new Outcome(endpoint.name(), null,
@@ -519,6 +570,11 @@ public final class Program {
                     }
                     // No control flow in a shared expression depends on a comparison result.
                     if (lengthsOnly) yield false;
+                    if (comparison.left().type() == Scalar.DECIMAL) {
+                        boolean same = new java.math.BigDecimal((String) a)
+                                .compareTo(new java.math.BigDecimal((String) b)) == 0;
+                        yield comparison.operator() == Operator.EQUAL ? same : !same;
+                    }
                     yield switch (comparison.operator()) {
                         case EQUAL -> a.equals(b);
                         case NOT_EQUAL -> !a.equals(b);

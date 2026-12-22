@@ -1,0 +1,33 @@
+{% extends "layout.peb" %}
+{% block content %}
+<div class="jingle-collection-header">
+<h1 class="text-4xl font-bold">Audit log</h1>
+{% if filterResource is not null %}<a href="{{ webPrefix }}/_audit" class="jingle-id-link">Clear filter</a>{% endif %}
+</div>
+<div class="jingle-glass-table">
+{% if entries is empty %}
+<div class="jingle-glass-table-empty">No recorded changes yet.</div>
+{% else %}
+<div class="jingle-audit-feed">
+{% for entry in entries %}
+<div class="jingle-audit-row">
+<div class="jingle-audit-meta">
+<span class="{{ entry.opClass }}">{{ entry.operation }}</span>
+<span class="jingle-audit-resource">{{ entry.resource }}</span>
+<span class="jingle-id-link">{{ entry.shortRecordId }}</span>
+<span class="jingle-audit-by">by {{ entry.actor }}</span>
+<span class="jingle-audit-time">{{ entry.createdAt }}</span>
+</div>
+{% if entry.changes is not empty %}
+<div class="jingle-audit-chips">
+{% for change in entry.changes %}
+<span class="jingle-audit-chip"><span class="jingle-audit-chip-key">{{ change.label }}</span> {{ change.value }}</span>
+{% endfor %}
+</div>
+{% endif %}
+</div>
+{% endfor %}
+</div>
+{% endif %}
+</div>
+{% endblock %}

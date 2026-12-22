@@ -31,6 +31,7 @@ jobs:
       - name: Verify the interpreter, packaged CLI, LSP and HTTPS server
         run: |
           ./mvnw -B -ntp clean verify
+          ./coverage
           ./jingle check docs/examples/greeting
           ./jingle eval docs/examples/greeting '/api/greetings/Ada?visits=2'
 

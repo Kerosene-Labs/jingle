@@ -507,3 +507,6 @@ dd {
 .jingle-sub-links a:hover{color:var(--color-ink);border-color:var(--color-mark)}
 @keyframes jingle-slide-in{from{transform:translateX(24px);opacity:0}to{transform:translateX(0);opacity:1}}
 @keyframes jingle-fade-in{from{opacity:0}to{opacity:1}}
+.jingle-nav-logout-form{background:transparent;border:none;border-radius:0;padding:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.jingle-nav-logout-btn{display:flex;align-items:center;width:100%;font-size:.9rem;font-weight:500;padding:.45rem .65rem;border-radius:6px;border:none;background:transparent;color:var(--color-soft);cursor:pointer;text-align:left;transition:background-color .12s ease,color .12s ease}
+.jingle-nav-logout-btn:hover{background-color:var(--color-tint);color:var(--color-ink)}

@@ -8,129 +8,320 @@ import com.kerosenelabs.kindling.HttpResponse;
 import com.kerosenelabs.kindling.constant.HttpStatus;
 import com.kerosenelabs.kindling.constant.MimeType;
 
-import java.net.URLDecoder;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /** Handles {@code /api/auth/*} and {@code /web/login|logout} routes plus session token extraction. */
 final class AuthHandler {
     private static final Duration SESSION_TTL = Duration.ofHours(24);
-    private static final String SESSION_COOKIE = "jingle_session";
+    static final String SESSION_COOKIE = "jingle_session";
+    private static final int MAX_CONCURRENT_LOGINS = 8;
+    private static final int MAX_FAILED_ATTEMPTS = 10;
+    private static final long LOCKOUT_WINDOW_NANOS = Duration.ofSeconds(60).toNanos();
+    private static final int MAX_TRACKED_ACCOUNTS = 4_096;
+    private static final Pattern FORM_CONTENT_TYPE = Pattern.compile(
+            "(?i)application/x-www-form-urlencoded(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|\"utf-8\"))?");
 
-    private final AuthStore auth;
+    private record FailureWindow(int count, long windowStartNanos) {}
+
+    private final Supplier<AuthStore> authSupplier;
     private final ObjectMapper json;
     private final ServerLog log;
-    private final boolean noStore;
+    private final boolean sharedMode;
+    private final Semaphore loginPermits = new Semaphore(MAX_CONCURRENT_LOGINS);
+    private final ConcurrentHashMap<String, FailureWindow> failedLogins = new ConcurrentHashMap<>();
 
-    AuthHandler(AuthStore auth, ObjectMapper json, ServerLog log, boolean noStore) {
-        this.auth = auth;
-        this.json = json;
-        this.log = log;
-        this.noStore = noStore;
+    AuthHandler(AuthStore auth, ObjectMapper json, ServerLog log, boolean sharedMode) {
+        this(() -> auth, json, log, sharedMode);
     }
 
-    HttpResponse handleApi(String id, String method, String target, HttpRequest request, long started) {
+    AuthHandler(Supplier<AuthStore> authSupplier, ObjectMapper json, ServerLog log, boolean sharedMode) {
+        this.authSupplier = authSupplier;
+        this.json = json;
+        this.log = log;
+        this.sharedMode = sharedMode;
+    }
+
+    HttpResponse handleApi(String id, String method, String action, HttpRequest request, long started, boolean hsts) {
+        String route = switch (action) {
+            case "login" -> "/api/auth/login";
+            case "logout" -> "/api/auth/logout";
+            case "me" -> "/api/auth/me";
+            default -> null;
+        };
+        AuthStore auth = authSupplier.get();
+        if (auth == null || route == null) {
+            log.webRequest(id, method, null, 404, System.nanoTime() - started);
+            return LocalServer.failure(id, HttpStatus.NOT_FOUND, "not_found", true, false, hsts);
+        }
         try {
-            if (method.equals("POST") && target.equals("/api/auth/login")) {
+            if (!method.equals("GET") && !SharedAccess.allowsWrite(
+                    request.getHeader("Sec-Fetch-Site"), request.getHeader("Origin"), request.getHeader("Host"))) {
+                log.webRequest(id, method, route, 403, System.nanoTime() - started);
+                return LocalServer.failure(id, HttpStatus.FORBIDDEN, "cross_origin_request", true, false, hsts);
+            }
+            if (action.equals("login")) {
+                if (!method.equals("POST")) {
+                    return methodNotAllowed(id, method, route, "POST", started, hsts);
+                }
+                if (!JsonBody.supports(request.getHeader("Content-Type"))) {
+                    log.webRequest(id, method, route, 415, System.nanoTime() - started);
+                    return LocalServer.failure(id, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", true, false, hsts);
+                }
                 var body = json.readTree(request.getContent() == null ? "{}" : request.getContent());
                 String email = body.has("email") && body.get("email").isTextual() ? body.get("email").asText() : null;
                 String password = body.has("password") && body.get("password").isTextual() ? body.get("password").asText() : null;
-                var user = auth.authenticate(email, password);
-                if (user.isEmpty()) {
-                    log.webRequest(id, method, target, 401, System.nanoTime() - started);
-                    return LocalServer.failure(id, HttpStatus.UNAUTHORIZED, "invalid_credentials", noStore);
+                String rateKey = rateLimitKey(email);
+                if (isRateLimited(rateKey)) {
+                    log.webRequest(id, method, route, 503, System.nanoTime() - started);
+                    return LocalServer.failure(id, HttpStatus.SERVICE_UNAVAILABLE, "too_many_attempts", true, false, hsts);
                 }
+                Optional<AuthStore.User> user = authenticateBounded(auth, email, password);
+                if (user == null) {
+                    log.webRequest(id, method, route, 503, System.nanoTime() - started);
+                    return LocalServer.failure(id, HttpStatus.SERVICE_UNAVAILABLE, "too_many_attempts", true, false, hsts);
+                }
+                if (user.isEmpty()) {
+                    recordFailure(rateKey);
+                    log.webRequest(id, method, route, 401, System.nanoTime() - started);
+                    return LocalServer.failure(id, HttpStatus.UNAUTHORIZED, "invalid_credentials", true, false, hsts);
+                }
+                clearFailures(rateKey);
                 String token = auth.createSession(user.get(), SESSION_TTL);
-                var headers = LocalServer.responseHeaders(id, noStore);
-                headers.put("Cache-Control", "no-store");
+                var headers = LocalServer.responseHeaders(id, true, hsts);
                 headers.put("Set-Cookie", sessionCookie(token));
                 var payload = Map.of("token", token, "user", Map.of(
                         "id", user.get().id(), "email", user.get().email(), "role", user.get().role()));
-                log.webRequest(id, method, target, 200, System.nanoTime() - started);
+                log.webRequest(id, method, route, 200, System.nanoTime() - started);
                 return new HttpResponse.Builder().headers(headers).status(HttpStatus.OK)
                         .contentType(MimeType.APPLICATION_JSON).content(json.writeValueAsString(payload)).build();
             }
-            if (method.equals("POST") && target.equals("/api/auth/logout")) {
+            if (action.equals("logout")) {
+                if (!method.equals("POST")) {
+                    return methodNotAllowed(id, method, route, "POST", started, hsts);
+                }
+                if ((sharedMode || usesCookieOnly(request))
+                        && !hasBrowserOrigin(request)
+                        && !JsonBody.supports(request.getHeader("Content-Type"))) {
+                    log.webRequest(id, method, route, 415, System.nanoTime() - started);
+                    return LocalServer.failure(id, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", true, false, hsts);
+                }
                 String token = extractToken(request);
                 if (token != null) auth.deleteSession(token);
-                var headers = LocalServer.responseHeaders(id, noStore);
+                var headers = LocalServer.responseHeaders(id, true, hsts);
                 headers.put("Set-Cookie", clearedSessionCookie());
-                log.webRequest(id, method, target, 204, System.nanoTime() - started);
+                log.webRequest(id, method, route, 204, System.nanoTime() - started);
                 return new HttpResponse.Builder().headers(headers).status(HttpStatus.NO_CONTENT).build();
             }
-            if (method.equals("GET") && target.equals("/api/auth/me")) {
-                String token = extractToken(request);
-                var user = auth.findSession(token);
-                if (user.isEmpty()) {
-                    log.webRequest(id, method, target, 401, System.nanoTime() - started);
-                    return LocalServer.failure(id, HttpStatus.UNAUTHORIZED, "authentication_required", noStore);
-                }
-                var headers = LocalServer.responseHeaders(id, noStore);
-                headers.put("Cache-Control", "no-store");
-                var payload = Map.of("id", user.get().id(), "email", user.get().email(), "role", user.get().role());
-                log.webRequest(id, method, target, 200, System.nanoTime() - started);
-                return new HttpResponse.Builder().headers(headers).status(HttpStatus.OK)
-                        .contentType(MimeType.APPLICATION_JSON).content(json.writeValueAsString(payload)).build();
+            if (!method.equals("GET")) {
+                return methodNotAllowed(id, method, route, "GET", started, hsts);
             }
-            return LocalServer.failure(id, HttpStatus.NOT_FOUND, "not_found", noStore);
+            String token = extractToken(request);
+            var user = auth.findSession(token);
+            if (user.isEmpty()) {
+                log.webRequest(id, method, route, 401, System.nanoTime() - started);
+                return LocalServer.failure(id, HttpStatus.UNAUTHORIZED, "authentication_required", true, false, hsts);
+            }
+            var headers = LocalServer.responseHeaders(id, true, hsts);
+            var payload = Map.of("id", user.get().id(), "email", user.get().email(), "role", user.get().role());
+            log.webRequest(id, method, route, 200, System.nanoTime() - started);
+            return new HttpResponse.Builder().headers(headers).status(HttpStatus.OK)
+                    .contentType(MimeType.APPLICATION_JSON).content(json.writeValueAsString(payload)).build();
         } catch (IllegalArgumentException invalid) {
-            log.webRequest(id, method, target, 400, System.nanoTime() - started);
-            return LocalServer.failure(id, HttpStatus.BAD_REQUEST, "invalid_request", noStore);
+            log.webRequest(id, method, route, 400, System.nanoTime() - started);
+            return LocalServer.failure(id, HttpStatus.BAD_REQUEST, "invalid_request", true, false, hsts);
         } catch (Exception error) {
-            log.requestFailed(id, method, target, error, System.nanoTime() - started);
-            return LocalServer.failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", noStore);
+            log.requestFailed(id, method, route, error, System.nanoTime() - started);
+            return LocalServer.failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", true, false, hsts);
         }
     }
 
-    HttpResponse handleWeb(WebUi activeUi, String id, String method, String target, HttpRequest request, long started) {
+    HttpResponse handleWeb(WebUi activeUi, String id, String method, String action, HttpRequest request, long started, boolean hsts) {
+        String route = action.equals("login") ? "/web/login" : "/web/logout";
+        boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
+        AuthStore auth = authSupplier.get();
+        if (auth == null) {
+            var page = activeUi.failure(404, hxRequest);
+            var headers = new HashMap<>(page.headers());
+            headers.put(LocalServer.REQUEST_ID, id);
+            if (hsts) headers.put("Strict-Transport-Security", "max-age=31536000");
+            log.webRequest(id, method, route, 404, System.nanoTime() - started);
+            return new HttpResponse.Builder().headers(headers).status(HttpStatus.NOT_FOUND)
+                    .contentType(MimeType.TEXT_HTML).content(page.body()).build();
+        }
         try {
-            if (target.equals(Program.WEB_PREFIX + "/login")) {
+            if (!method.equals("GET")) {
+                boolean allowedOrigin = SharedAccess.allowsWrite(
+                        request.getHeader("Sec-Fetch-Site"), request.getHeader("Origin"), request.getHeader("Host"));
+                if (!allowedOrigin || (sharedMode && !hasBrowserOrigin(request))) {
+                    var page = activeUi.failure(403, hxRequest);
+                    var headers = new HashMap<>(page.headers());
+                    headers.put(LocalServer.REQUEST_ID, id);
+                    if (hsts) headers.put("Strict-Transport-Security", "max-age=31536000");
+                    log.webRequest(id, method, route, 403, System.nanoTime() - started);
+                    return new HttpResponse.Builder().headers(headers).status(HttpStatus.FORBIDDEN)
+                            .contentType(MimeType.TEXT_HTML).content(page.body()).build();
+                }
+            }
+            if (action.equals("login")) {
                 if (method.equals("GET")) {
                     var page = activeUi.loginPage(200, null);
-                    var headers = LocalServer.responseHeaders(id, noStore);
+                    var headers = LocalServer.responseHeaders(id, true, hsts);
                     headers.putAll(page.headers());
-                    log.webRequest(id, method, target, 200, System.nanoTime() - started);
+                    log.webRequest(id, method, route, 200, System.nanoTime() - started);
                     return new HttpResponse.Builder().headers(headers).status(HttpStatus.OK)
                             .contentType(MimeType.TEXT_HTML).content(page.body()).build();
                 }
                 if (method.equals("POST")) {
-                    var form = parseForm(request.getContent());
-                    var user = auth.authenticate(form.get("email"), form.get("password"));
-                    if (user.isEmpty()) {
-                        var page = activeUi.loginPage(401, "Invalid email or password.");
-                        var headers = LocalServer.responseHeaders(id, noStore);
+                    String contentType = request.getHeader("Content-Type");
+                    if (contentType == null || !FORM_CONTENT_TYPE.matcher(contentType.strip()).matches()) {
+                        var page = activeUi.loginPage(415, "Expected form submission.");
+                        var headers = LocalServer.responseHeaders(id, true, hsts);
                         headers.putAll(page.headers());
-                        log.webRequest(id, method, target, 401, System.nanoTime() - started);
+                        log.webRequest(id, method, route, 415, System.nanoTime() - started);
+                        return new HttpResponse.Builder().headers(headers).status(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+                                .contentType(MimeType.TEXT_HTML).content(page.body()).build();
+                    }
+                    Map<String, String> form;
+                    try {
+                        form = parseForm(request.getContent());
+                    } catch (IllegalArgumentException malformed) {
+                        var page = activeUi.loginPage(400, "We couldn't read that sign-in form.");
+                        var headers = LocalServer.responseHeaders(id, true, hsts);
+                        headers.putAll(page.headers());
+                        log.webRequest(id, method, route, 400, System.nanoTime() - started);
+                        return new HttpResponse.Builder().headers(headers).status(HttpStatus.BAD_REQUEST)
+                                .contentType(MimeType.TEXT_HTML).content(page.body()).build();
+                    }
+                    String email = form.get("email");
+                    String password = form.get("password");
+                    String rateKey = rateLimitKey(email);
+                    if (isRateLimited(rateKey)) {
+                        var page = activeUi.loginPage(503, "Too many sign-in attempts. Please wait a minute and try again.");
+                        var headers = LocalServer.responseHeaders(id, true, hsts);
+                        headers.putAll(page.headers());
+                        log.webRequest(id, method, route, 503, System.nanoTime() - started);
+                        return new HttpResponse.Builder().headers(headers).status(HttpStatus.SERVICE_UNAVAILABLE)
+                                .contentType(MimeType.TEXT_HTML).content(page.body()).build();
+                    }
+                    Optional<AuthStore.User> user = authenticateBounded(auth, email, password);
+                    if (user == null) {
+                        var page = activeUi.loginPage(503, "Sign-in is busy right now. Try again in a moment.");
+                        var headers = LocalServer.responseHeaders(id, true, hsts);
+                        headers.putAll(page.headers());
+                        log.webRequest(id, method, route, 503, System.nanoTime() - started);
+                        return new HttpResponse.Builder().headers(headers).status(HttpStatus.SERVICE_UNAVAILABLE)
+                                .contentType(MimeType.TEXT_HTML).content(page.body()).build();
+                    }
+                    if (user.isEmpty()) {
+                        recordFailure(rateKey);
+                        var page = activeUi.loginPage(401, "Invalid email or password.");
+                        var headers = LocalServer.responseHeaders(id, true, hsts);
+                        headers.putAll(page.headers());
+                        log.webRequest(id, method, route, 401, System.nanoTime() - started);
                         return new HttpResponse.Builder().headers(headers).status(HttpStatus.UNAUTHORIZED)
                                 .contentType(MimeType.TEXT_HTML).content(page.body()).build();
                     }
+                    clearFailures(rateKey);
                     String token = auth.createSession(user.get(), SESSION_TTL);
-                    var headers = LocalServer.responseHeaders(id, noStore);
+                    var headers = LocalServer.responseHeaders(id, true, hsts);
                     headers.put("Location", Program.WEB_PREFIX);
-                    headers.put("Cache-Control", "no-store");
                     headers.put("Set-Cookie", sessionCookie(token));
-                    log.webRequest(id, method, target, 302, System.nanoTime() - started);
+                    log.webRequest(id, method, route, 302, System.nanoTime() - started);
                     return new HttpResponse.Builder().headers(headers).status(HttpStatus.FOUND).content("").build();
                 }
-                return LocalServer.failure(id, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", noStore);
+                return methodNotAllowed(id, method, route, "GET, POST", started, hsts);
             }
             if (method.equals("POST")) {
                 String token = extractToken(request);
                 if (token != null) auth.deleteSession(token);
-                var headers = LocalServer.responseHeaders(id, noStore);
+                var headers = LocalServer.responseHeaders(id, true, hsts);
                 headers.put("Location", Program.WEB_PREFIX + "/login");
-                headers.put("Cache-Control", "no-store");
                 headers.put("Set-Cookie", clearedSessionCookie());
-                log.webRequest(id, method, target, 302, System.nanoTime() - started);
+                log.webRequest(id, method, route, 302, System.nanoTime() - started);
                 return new HttpResponse.Builder().headers(headers).status(HttpStatus.FOUND).content("").build();
             }
-            return LocalServer.failure(id, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", noStore);
+            return methodNotAllowed(id, method, route, "POST", started, hsts);
         } catch (Exception error) {
-            log.requestFailed(id, method, target, error, System.nanoTime() - started);
-            return LocalServer.failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", noStore);
+            log.requestFailed(id, method, route, error, System.nanoTime() - started);
+            return LocalServer.failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", true, false, hsts);
         }
+    }
+
+    private HttpResponse methodNotAllowed(String id, String method, String route, String allow, long started, boolean hsts) {
+        var headers = LocalServer.responseHeaders(id, true, hsts);
+        headers.put("Allow", allow);
+        log.webRequest(id, method, route, 405, System.nanoTime() - started);
+        return new HttpResponse.Builder().headers(headers).status(HttpStatus.METHOD_NOT_ALLOWED)
+                .contentType(MimeType.APPLICATION_JSON)
+                .content("{\"code\":\"method_not_allowed\",\"requestId\":\"" + id + "\"}").build();
+    }
+
+    private Optional<AuthStore.User> authenticateBounded(AuthStore auth, String email, String password) throws Exception {
+        if (!loginPermits.tryAcquire()) return null;
+        try {
+            return auth.authenticate(email, password);
+        } finally {
+            loginPermits.release();
+        }
+    }
+
+    private static String rateLimitKey(String email) {
+        if (email == null || email.isBlank() || email.length() > 254) return "_anonymous_";
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean isRateLimited(String key) {
+        FailureWindow window = failedLogins.get(key);
+        if (window == null) return false;
+        if (System.nanoTime() - window.windowStartNanos() > LOCKOUT_WINDOW_NANOS) {
+            failedLogins.remove(key, window);
+            return false;
+        }
+        return window.count() >= MAX_FAILED_ATTEMPTS;
+    }
+
+    private void recordFailure(String key) {
+        if (failedLogins.size() >= MAX_TRACKED_ACCOUNTS && !failedLogins.containsKey(key)) {
+            long now = System.nanoTime();
+            failedLogins.entrySet().removeIf(e -> now - e.getValue().windowStartNanos() > LOCKOUT_WINDOW_NANOS);
+            if (failedLogins.size() >= MAX_TRACKED_ACCOUNTS) return;
+        }
+        long now = System.nanoTime();
+        failedLogins.compute(key, (ignored, prev) -> {
+            if (prev == null || now - prev.windowStartNanos() > LOCKOUT_WINDOW_NANOS) {
+                return new FailureWindow(1, now);
+            }
+            return new FailureWindow(prev.count() + 1, prev.windowStartNanos());
+        });
+    }
+
+    private void clearFailures(String key) {
+        failedLogins.remove(key);
+    }
+
+    static boolean usesCookieOnly(HttpRequest request) {
+        String header = request.getHeader("Authorization");
+        if (header != null && header.startsWith("Bearer ") && !header.substring("Bearer ".length()).strip().isEmpty()) {
+            return false;
+        }
+        return extractCookieToken(request) != null;
+    }
+
+    private static boolean hasBrowserOrigin(HttpRequest request) {
+        return request.getHeader("Origin") != null || "same-origin".equals(request.getHeader("Sec-Fetch-Site"));
     }
 
     static String extractToken(HttpRequest request) {
@@ -139,6 +330,10 @@ final class AuthHandler {
             String token = header.substring("Bearer ".length()).strip();
             if (!token.isEmpty()) return token;
         }
+        return extractCookieToken(request);
+    }
+
+    private static String extractCookieToken(HttpRequest request) {
         String cookie = request.getHeader("Cookie");
         if (cookie != null) {
             for (String part : cookie.split(";")) {
@@ -160,16 +355,63 @@ final class AuthHandler {
         return SESSION_COOKIE + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure";
     }
 
-    private static Map<String, String> parseForm(String body) {
+    static Map<String, String> parseForm(String body) {
         var result = new HashMap<String, String>();
         if (body == null || body.isEmpty()) return result;
-        for (String pair : body.split("&")) {
+        if (body.getBytes(StandardCharsets.UTF_8).length > 16_384) {
+            throw new IllegalArgumentException("Form body too large.");
+        }
+        for (String pair : body.split("&", -1)) {
+            if (pair.isEmpty()) continue;
             int eq = pair.indexOf('=');
-            if (eq < 0) continue;
-            String key = URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8);
-            String value = URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+            String rawKey = eq < 0 ? pair : pair.substring(0, eq);
+            String rawValue = eq < 0 ? "" : pair.substring(eq + 1);
+            String key = decodePercent(rawKey, true);
+            String value = decodePercent(rawValue, true);
             result.put(key, value);
         }
         return result;
+    }
+
+    private static String decodePercent(String raw, boolean plusAsSpace) {
+        if (raw.isEmpty()) return "";
+        if (!raw.contains("%") && (!plusAsSpace || !raw.contains("+"))) return raw;
+        var bytes = new ByteArrayOutputStream(raw.length());
+        for (int i = 0; i < raw.length();) {
+            char ch = raw.charAt(i);
+            if (plusAsSpace && ch == '+') {
+                bytes.write(' ');
+                i++;
+            } else if (ch == '%') {
+                if (i + 2 >= raw.length()) throw new IllegalArgumentException("Invalid percent-encoding.");
+                int hi = Character.digit(raw.charAt(i + 1), 16);
+                int lo = Character.digit(raw.charAt(i + 2), 16);
+                if (hi < 0 || lo < 0 || raw.charAt(i + 1) > 127 || raw.charAt(i + 2) > 127) {
+                    throw new IllegalArgumentException("Invalid percent-encoding.");
+                }
+                bytes.write((hi << 4) | lo);
+                i += 3;
+            } else {
+                int next = i + 1;
+                while (next < raw.length()) {
+                    char n = raw.charAt(next);
+                    if (n == '%' || (plusAsSpace && n == '+')) break;
+                    next++;
+                }
+                bytes.writeBytes(raw.substring(i, next).getBytes(StandardCharsets.UTF_8));
+                i = next;
+            }
+        }
+        try {
+            String decoded = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes.toByteArray()))
+                    .toString();
+            if (decoded.indexOf('\0') >= 0) throw new IllegalArgumentException("NUL character forbidden.");
+            return decoded;
+        } catch (CharacterCodingException badUtf8) {
+            throw new IllegalArgumentException("Invalid UTF-8 sequence.", badUtf8);
+        }
     }
 }

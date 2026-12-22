@@ -3,6 +3,7 @@ package com.kerosenelabs.jingle.orm;
 import org.jooq.DSLContext;
 import org.jooq.Field;
 import org.jooq.Table;
+import org.jooq.exception.DataAccessException;
 import org.jooq.impl.SQLDataType;
 
 import javax.crypto.SecretKeyFactory;
@@ -16,6 +17,7 @@ import java.security.SecureRandom;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -31,10 +33,14 @@ import static org.jooq.impl.DSL.*;
  * opaque session tokens—no external dependencies required.
  */
 public final class AuthStore {
-    private static final int ITERATIONS = 120_000;
+    static final int ITERATIONS = 600_000;
+    private static final int MIN_ITERATIONS = 100_000;
+    private static final int MAX_ITERATIONS = 1_000_000;
+    private static final int MAX_SESSIONS_PER_USER = 32;
     private static final int KEY_BITS = 256;
     private static final int SALT_BYTES = 16;
     private static final int TOKEN_BYTES = 32;
+    public static final int MAX_PASSWORD_LENGTH = 256;
     private static final String HASH_PREFIX = "pbkdf2";
 
     private static final Table<?> USERS = table(name("_jingle_users"));
@@ -50,6 +56,13 @@ public final class AuthStore {
     private static final Field<String> SESSION_EXPIRES_AT = field(name("expires_at"), String.class);
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final byte[] DUMMY_SALT = new byte[SALT_BYTES];
+    private static final byte[] DUMMY_HASH = new byte[KEY_BITS / 8];
+
+    static {
+        RANDOM.nextBytes(DUMMY_SALT);
+        RANDOM.nextBytes(DUMMY_HASH);
+    }
 
     private final JdbcStorage storage;
 
@@ -63,26 +76,29 @@ public final class AuthStore {
     /** Create {@code _jingle_users} and {@code _jingle_sessions} if they do not already exist. */
     public void initialize() throws IOException {
         try (var db = storage.openConnection(true)) {
-            var sql = storage.dsl(db);
-            sql.createTableIfNotExists(USERS)
-                    .column(USER_ID.getName(), SQLDataType.VARCHAR.nullable(false))
-                    .column(USER_EMAIL.getName(), SQLDataType.VARCHAR.nullable(false))
-                    .column(USER_PASSWORD_HASH.getName(), SQLDataType.VARCHAR.nullable(false))
-                    .column(USER_ROLE.getName(), SQLDataType.VARCHAR.nullable(false))
-                    .column(USER_CREATED_AT.getName(), SQLDataType.VARCHAR.nullable(false))
-                    .primaryKey(USER_ID)
-                    .unique(USER_EMAIL)
-                    .execute();
-            sql.createTableIfNotExists(SESSIONS)
-                    .column(SESSION_TOKEN_HASH.getName(), SQLDataType.VARCHAR.nullable(false))
-                    .column(SESSION_USER_ID.getName(), SQLDataType.VARCHAR.nullable(false))
-                    .column(SESSION_EXPIRES_AT.getName(), SQLDataType.VARCHAR.nullable(false))
-                    .primaryKey(SESSION_TOKEN_HASH)
-                    .constraint(foreignKey(SESSION_USER_ID).references(USERS, USER_ID).onDeleteCascade())
-                    .execute();
-        } catch (SQLException failure) {
+            ensureTables(storage.dsl(db));
+        } catch (DataAccessException | SQLException failure) {
             throw new IOException("Could not initialize auth tables.", failure);
         }
+    }
+
+    static void ensureTables(DSLContext sql) {
+        sql.createTableIfNotExists(USERS)
+                .column(USER_ID.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(USER_EMAIL.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(USER_PASSWORD_HASH.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(USER_ROLE.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(USER_CREATED_AT.getName(), SQLDataType.VARCHAR.nullable(false))
+                .primaryKey(USER_ID)
+                .unique(USER_EMAIL)
+                .execute();
+        sql.createTableIfNotExists(SESSIONS)
+                .column(SESSION_TOKEN_HASH.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(SESSION_USER_ID.getName(), SQLDataType.VARCHAR.nullable(false))
+                .column(SESSION_EXPIRES_AT.getName(), SQLDataType.VARCHAR.nullable(false))
+                .primaryKey(SESSION_TOKEN_HASH)
+                .constraint(foreignKey(SESSION_USER_ID).references(USERS, USER_ID).onDeleteCascade())
+                .execute();
     }
 
     public boolean hasUsers() throws IOException {
@@ -99,12 +115,16 @@ public final class AuthStore {
         if (password == null || password.isEmpty()) {
             throw new IllegalArgumentException("Password must not be empty.");
         }
+        if (password.length() > MAX_PASSWORD_LENGTH) {
+            throw new IllegalArgumentException("Password must not exceed " + MAX_PASSWORD_LENGTH + " characters.");
+        }
         String normalizedRole = (role == null || role.isBlank()) ? "user" : role.strip().toLowerCase(Locale.ROOT);
         String id = UUID.randomUUID().toString();
         String hash = hashPassword(password);
         String createdAt = Instant.now().toString();
         try (var db = storage.openConnection(true)) {
             var sql = storage.dsl(db);
+            ensureTables(sql);
             sql.insertInto(USERS)
                     .set(USER_ID, id)
                     .set(USER_EMAIL, normalizedEmail)
@@ -125,7 +145,7 @@ public final class AuthStore {
                     .from(USERS)
                     .orderBy(USER_EMAIL)
                     .fetch(row -> new User(row.get(USER_ID), row.get(USER_EMAIL), row.get(USER_ROLE)));
-        } catch (SQLException failure) {
+        } catch (DataAccessException | SQLException failure) {
             throw new IOException("Could not list users.", failure);
         }
     }
@@ -135,31 +155,44 @@ public final class AuthStore {
         try (var db = storage.openConnection(false)) {
             var sql = storage.dsl(db);
             return sql.transactionResult(tx -> {
-                var inner = storage.dsl(db);
+                var inner = using(tx);
                 String id = inner.select(USER_ID).from(USERS).where(USER_EMAIL.eq(normalizedEmail)).fetchOne(USER_ID);
                 if (id == null) return false;
                 inner.deleteFrom(SESSIONS).where(SESSION_USER_ID.eq(id)).execute();
                 return inner.deleteFrom(USERS).where(USER_ID.eq(id)).execute() > 0;
             });
-        } catch (SQLException failure) {
+        } catch (DataAccessException | SQLException failure) {
             throw new IOException("Could not remove user " + normalizedEmail + ".", failure);
         }
     }
 
     public Optional<User> authenticate(String email, String password) throws IOException {
-        if (email == null || password == null) return Optional.empty();
-        String normalizedEmail = normalizeEmail(email);
+        if (email == null || password == null || password.isEmpty() || password.length() > MAX_PASSWORD_LENGTH) {
+            return Optional.empty();
+        }
+        String normalizedEmail = tryNormalizeEmail(email);
+        if (normalizedEmail == null) {
+            dummyVerify(password);
+            return Optional.empty();
+        }
         try (var db = storage.openConnection(false)) {
             var sql = storage.dsl(db);
             var row = sql.select(USER_ID, USER_EMAIL, USER_PASSWORD_HASH, USER_ROLE)
                     .from(USERS)
                     .where(USER_EMAIL.eq(normalizedEmail))
                     .fetchOptional();
-            if (row.isEmpty()) return Optional.empty();
+            if (row.isEmpty()) {
+                dummyVerify(password);
+                return Optional.empty();
+            }
             var record = row.get();
             if (!verifyPassword(password, record.get(USER_PASSWORD_HASH))) return Optional.empty();
             return Optional.of(new User(record.get(USER_ID), record.get(USER_EMAIL), record.get(USER_ROLE)));
-        } catch (SQLException failure) {
+        } catch (DataAccessException | SQLException failure) {
+            if (isMissingAuthTable(failure)) {
+                dummyVerify(password);
+                return Optional.empty();
+            }
             throw new IOException("Could not authenticate user.", failure);
         }
     }
@@ -169,22 +202,33 @@ public final class AuthStore {
         RANDOM.nextBytes(bytes);
         String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         String tokenHash = sha256(rawToken);
-        String expiresAt = Instant.now().plus(ttl).toString();
+        Instant now = Instant.now();
+        String expiresAt = now.plus(ttl).toString();
         try (var db = storage.openConnection(false)) {
             var sql = storage.dsl(db);
+            sql.deleteFrom(SESSIONS).where(SESSION_EXPIRES_AT.lt(now.toString())).execute();
+            var existing = sql.select(SESSION_TOKEN_HASH)
+                    .from(SESSIONS)
+                    .where(SESSION_USER_ID.eq(user.id()))
+                    .orderBy(SESSION_EXPIRES_AT.asc())
+                    .fetch(SESSION_TOKEN_HASH);
+            if (existing.size() >= MAX_SESSIONS_PER_USER) {
+                var toEvict = existing.subList(0, existing.size() - MAX_SESSIONS_PER_USER + 1);
+                sql.deleteFrom(SESSIONS).where(SESSION_TOKEN_HASH.in(toEvict)).execute();
+            }
             sql.insertInto(SESSIONS)
                     .set(SESSION_TOKEN_HASH, tokenHash)
                     .set(SESSION_USER_ID, user.id())
                     .set(SESSION_EXPIRES_AT, expiresAt)
                     .execute();
             return rawToken;
-        } catch (SQLException failure) {
+        } catch (DataAccessException | SQLException failure) {
             throw new IOException("Could not create session.", failure);
         }
     }
 
     public Optional<User> findSession(String rawToken) throws IOException {
-        if (rawToken == null || rawToken.isBlank()) return Optional.empty();
+        if (rawToken == null || rawToken.isBlank() || rawToken.length() > MAX_PASSWORD_LENGTH) return Optional.empty();
         String tokenHash = sha256(rawToken);
         try (var db = storage.openConnection(false)) {
             var sql = storage.dsl(db);
@@ -200,30 +244,59 @@ public final class AuthStore {
                 return Optional.empty();
             }
             return Optional.of(new User(record.get(USER_ID), record.get(USER_EMAIL), record.get(USER_ROLE)));
-        } catch (SQLException failure) {
+        } catch (DataAccessException | SQLException failure) {
+            if (isMissingAuthTable(failure)) return Optional.empty();
             throw new IOException("Could not verify session.", failure);
         }
     }
 
     public void deleteSession(String rawToken) throws IOException {
-        if (rawToken == null || rawToken.isBlank()) return;
+        if (rawToken == null || rawToken.isBlank() || rawToken.length() > MAX_PASSWORD_LENGTH) return;
         String tokenHash = sha256(rawToken);
         try (var db = storage.openConnection(false)) {
             deleteSessionRow(storage.dsl(db), tokenHash);
-        } catch (SQLException failure) {
+        } catch (DataAccessException | SQLException failure) {
+            if (isMissingAuthTable(failure)) return;
             throw new IOException("Could not delete session.", failure);
         }
+    }
+
+    private static boolean isMissingAuthTable(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            String msg = cause.getMessage();
+            if (msg != null && (msg.contains("_jingle_users") || msg.contains("_jingle_sessions")
+                    || msg.toLowerCase(Locale.ROOT).contains("does not exist")
+                    || msg.toLowerCase(Locale.ROOT).contains("no such table")
+                    || msg.toLowerCase(Locale.ROOT).contains("cannot open")
+                    || msg.toLowerCase(Locale.ROOT).contains("unable to open")
+                    || msg.toLowerCase(Locale.ROOT).contains("sqlite_cantopen"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void deleteSessionRow(DSLContext sql, String tokenHash) {
         sql.deleteFrom(SESSIONS).where(SESSION_TOKEN_HASH.eq(tokenHash)).execute();
     }
 
+    private static String tryNormalizeEmail(String email) {
+        if (email == null || email.isBlank() || email.length() > 254 || !email.contains("@")) return null;
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
+
     private static String normalizeEmail(String email) {
-        if (email == null || email.isBlank() || !email.contains("@")) {
+        String normalized = tryNormalizeEmail(email);
+        if (normalized == null) {
             throw new IllegalArgumentException("Enter a valid email address.");
         }
-        return email.strip().toLowerCase(Locale.ROOT);
+        return normalized;
+    }
+
+    private static void dummyVerify(String password) {
+        byte[] derived = pbkdf2(password, DUMMY_SALT, ITERATIONS, KEY_BITS);
+        MessageDigest.isEqual(DUMMY_HASH, derived);
+        Arrays.fill(derived, (byte) 0);
     }
 
     static String hashPassword(String password) {
@@ -231,31 +304,43 @@ public final class AuthStore {
         RANDOM.nextBytes(salt);
         byte[] derived = pbkdf2(password, salt, ITERATIONS, KEY_BITS);
         var enc = Base64.getEncoder();
-        return HASH_PREFIX + "$" + ITERATIONS + "$" + enc.encodeToString(salt) + "$" + enc.encodeToString(derived);
+        String encoded = HASH_PREFIX + "$" + ITERATIONS + "$" + enc.encodeToString(salt) + "$" + enc.encodeToString(derived);
+        Arrays.fill(derived, (byte) 0);
+        return encoded;
     }
 
     static boolean verifyPassword(String password, String stored) {
-        if (stored == null) return false;
+        if (stored == null || password == null || password.length() > MAX_PASSWORD_LENGTH) return false;
         String[] parts = stored.split("\\$");
         if (parts.length != 4 || !parts[0].equals(HASH_PREFIX)) return false;
         try {
             int iterations = Integer.parseInt(parts[1]);
+            if (iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) return false;
             var dec = Base64.getDecoder();
             byte[] salt = dec.decode(parts[2]);
             byte[] expected = dec.decode(parts[3]);
+            if (salt.length < 8 || expected.length < 16) return false;
             byte[] actual = pbkdf2(password, salt, iterations, expected.length * 8);
-            return MessageDigest.isEqual(expected, actual);
+            try {
+                return MessageDigest.isEqual(expected, actual);
+            } finally {
+                Arrays.fill(actual, (byte) 0);
+            }
         } catch (IllegalArgumentException invalid) {
             return false;
         }
     }
 
     private static byte[] pbkdf2(String password, byte[] salt, int iterations, int keyBits) {
+        char[] chars = password.toCharArray();
+        var spec = new PBEKeySpec(chars, salt, iterations, keyBits);
         try {
-            var spec = new PBEKeySpec(password.toCharArray(), salt, iterations, keyBits);
             return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
         } catch (GeneralSecurityException impossible) {
             throw new IllegalStateException("PBKDF2WithHmacSHA256 unavailable.", impossible);
+        } finally {
+            spec.clearPassword();
+            Arrays.fill(chars, '\0');
         }
     }
 

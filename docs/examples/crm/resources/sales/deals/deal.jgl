@@ -1,8 +1,8 @@
 persistent web resource Deal
     has companyId as UUID references Company
     has name as Text
-    has stage as one of "qualified", "discovery", "proposal", "negotiation", "won", "lost" default "qualified"
-    has priority as one of "low", "medium", "high", "critical" default "medium"
+    has stage as DealStage default "qualified"
+    has priority as Priority default "medium"
     has source as one of "inbound", "outbound", "referral", "partner", "event" default "inbound"
     has amountCents as Number
     has annualRecurringValue as Decimal optional
@@ -13,6 +13,7 @@ persistent web resource Deal
     allow public to create
     allow public to find
     allow public to list
+    allow public to update
     allow public to replace
     allow public to delete
 

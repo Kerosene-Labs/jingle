@@ -1,0 +1,6 @@
+choice TicketStatus
+    "open"
+    "waiting"
+    "escalated"
+    "resolved"
+    "closed"

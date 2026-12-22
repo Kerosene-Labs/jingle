@@ -1,0 +1,15 @@
+persistent web resource Payment
+    has invoiceId as UUID references Invoice
+    has reference as Text unique
+    has method as one of "ach", "wire", "card", "check" default "ach"
+    has status as one of "pending", "settled", "failed", "refunded" default "pending"
+    has amount as Decimal
+    has currency as Currency default "USD"
+    has paidAt as Timestamp
+
+    allow public to create
+    allow public to find
+    allow public to list
+    allow public to update
+    allow public to replace
+    allow public to delete

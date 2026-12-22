@@ -40,6 +40,18 @@
 <a href="{{ section.href }}"{% if section.current %} aria-current="page"{% endif %}>{{ section.label }}</a>
 {% endfor %}
 {% endif %}
+{% if hasAudit %}
+<div class="jingle-nav-group">
+<div class="jingle-nav-group-label">System</div>
+<a href="{{ webPrefix }}/_audit"{% if auditCurrent %} aria-current="page"{% endif %}>Audit log</a>
+</div>
+{% endif %}
+{% if currentUserEmail is not null %}
+<div class="jingle-nav-group">
+<div class="jingle-nav-group-label">{{ currentUserEmail }}</div>
+<form method="post" action="{{ webPrefix }}/logout" class="jingle-nav-logout-form"><button type="submit" class="jingle-nav-logout-btn">Sign out</button></form>
+</div>
+{% endif %}
 </nav>
 </aside>
 <main class="mx-auto max-w-5xl px-5 py-10">

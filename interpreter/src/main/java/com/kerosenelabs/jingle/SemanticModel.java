@@ -11,12 +11,28 @@ import java.util.Objects;
 
 /** Immutable source facts projected from the checked tree, without request data or literal values. */
 public record SemanticModel(List<Symbol> symbols, List<Reference> references, List<CallSite> calls,
-                            List<ResponseValue> responses) {
+                            List<ResponseValue> responses, Map<Span, String> endpointAccess,
+                            Map<Span, String> payloadVariants) {
     public SemanticModel {
         symbols = List.copyOf(symbols);
         references = List.copyOf(references);
         calls = List.copyOf(calls);
         responses = List.copyOf(responses);
+        endpointAccess = endpointAccess == null ? Map.of() : Map.copyOf(endpointAccess);
+        payloadVariants = payloadVariants == null ? Map.of() : Map.copyOf(payloadVariants);
+    }
+
+    public SemanticModel(List<Symbol> symbols, List<Reference> references, List<CallSite> calls,
+                         List<ResponseValue> responses) {
+        this(symbols, references, calls, responses, Map.of(), Map.of());
+    }
+
+    public String accessOf(Span endpointSpan) {
+        return endpointAccess.getOrDefault(endpointSpan, "public");
+    }
+
+    public String payloadVariantOf(Span payloadSpan) {
+        return payloadVariants.getOrDefault(payloadSpan, "success");
     }
 
     public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL, ITERATOR, PAYLOAD }
@@ -114,7 +130,8 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         index.references.sort(Comparator.comparing(Reference::at, order));
         index.calls.sort(Comparator.comparing(c -> c.call().at(), order));
         index.responses.sort(Comparator.comparing(r -> r.field().at(), order));
-        return new SemanticModel(index.symbols, index.references, index.calls, index.responses);
+        return new SemanticModel(index.symbols, index.references, index.calls, index.responses,
+                index.endpointAccess, index.payloadVariants);
     }
 
     static Span at(Token token) {
@@ -136,6 +153,8 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         private final List<CallSite> calls = new ArrayList<>();
         private final List<ResponseValue> responses = new ArrayList<>();
         private final List<Guard> guards = new ArrayList<>();
+        private final Map<Span, String> endpointAccess = new java.util.HashMap<>();
+        private final Map<Span, String> payloadVariants = new java.util.HashMap<>();
 
         private void declare(Token name, Kind kind, String type, Token end, Span owner, Span visibility) {
             symbols.add(new Symbol(name.text(), kind, type, at(name), through(name, end), owner, visibility, List.of()));
@@ -185,6 +204,14 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                 }
             }
             for (var endpoint : scope.endpoints()) endpoint(endpoint, owner);
+            for (var job : scope.jobs()) {
+                for (var definition : scope.definitions()) {
+                    if (definition.name().text().equals(job.target().text())) {
+                        references.add(new Reference(owner, at(job.target()), at(definition.name()), Relation.CALL));
+                        break;
+                    }
+                }
+            }
         }
 
         private void endpoint(Endpoint endpoint, Span owner) {
@@ -213,6 +240,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             effects.add(Effect.RESPOND);
             String path = endpoint.name();
             Token result = endpoint.returns();
+            endpointAccess.put(origin, endpoint.access());
             symbols.add(new Symbol(path, Kind.ENDPOINT, result == null ? "JSON" : result.text(), origin,
                     through(endpoint.origin(), endpoint.end()), owner, null, effects));
             if (result != null) {
@@ -249,15 +277,17 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             switch (block.result()) {
                 case Match match -> {
                     var payload = match.payload();
-                    var primaryArm = match.arms().containsKey("success")
-                            ? match.arms().get("success") : match.arms().get("present");
+                    boolean isPresent = !match.arms().containsKey("success");
+                    var primaryArm = isPresent ? match.arms().get("present") : match.arms().get("success");
                     var visibility = new Span(owner.file(), at(payload.name()).end(), at(primaryArm.boundary()).start());
                     declare(payload.name(), Kind.PAYLOAD, payload.type().spelling(), payload.name(), owner, visibility);
+                    payloadVariants.put(at(payload.name()), isPresent ? "present" : "success");
                     if (match.failurePayload() != null) {
                         var errPayload = match.failurePayload();
                         var failureArm = match.arms().get("failure");
                         var errVis = new Span(owner.file(), at(errPayload.name()).end(), at(failureArm.boundary()).start());
                         declare(errPayload.name(), Kind.PAYLOAD, errPayload.type().spelling(), errPayload.name(), owner, errVis);
+                        payloadVariants.put(at(errPayload.name()), "failure");
                     }
                     expression(at(payload.name()), match.call());
                     var condition = through(match.call().first(), match.call().last());

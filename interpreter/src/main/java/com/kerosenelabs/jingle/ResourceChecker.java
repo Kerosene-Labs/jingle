@@ -133,7 +133,7 @@ public final class ResourceChecker {
                 failures.add(collision);
             }
             return new Ast.Scope(scope.resource(), scope.web(), scope.end(), scope.imports(), scope.definitions(),
-                    List.copyOf(endpoints), s.persistence);
+                    List.copyOf(endpoints), s.persistence, scope.jobs());
         }).toList();
         failures.addAll(scopes.stream().flatMap(s -> s.symbols.unusedImports(failures).stream()).toList());
         SourceError.reject(failures, linked, shapes.values());

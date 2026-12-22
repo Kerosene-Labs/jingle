@@ -47,7 +47,7 @@ my-app/
   "org.apache.commons:commons-lang3" = "3.17.0"
   ```
   - Without `[database]`, persistent resources default to local SQLite at `PROJECT/jingle.sqlite`.
-  - With `[database]`, Jingle connects via JDBC + **HikariCP** connection pooling (add the matching JDBC driver JAR under `[dependencies]`).
+  - With `[database]`, Jingle connects via JDBC + **HikariCP** connection pooling (add the matching JDBC driver JAR under `[dependencies]`, and prefer `JINGLE_DATABASE_URL` / `JINGLE_DATABASE_USER` / `JINGLE_DATABASE_PASSWORD` env vars over committing plaintext passwords).
 
 ## 2. Language syntax & types
 
@@ -61,6 +61,7 @@ my-app/
   - `URL` (validated `http://` / `https://` URL)
   - `Timestamp` (validated ISO-8601 UTC timestamp, e.g. `2026-12-20T12:00:00Z`)
   - `Decimal` (exact monetary/decimal string, up to 15 whole digits and 4 decimal places)
+  - Inline `one of "a", "b"` on persistent fields, or reusable `choice Name` declarations under `types/` (1 choice per file, one quoted string per line)
 - **Container & wrapper types:**
   - `List of T` (immutable list; iterate with bounded `for each` blocks)
   - `Optional of T` (`present <value>` / `absent`)
@@ -88,10 +89,13 @@ persistent web resource Note
     has authorEmail as Email
     has amount as Decimal optional
     has pinned as Boolean default false
+    has status as one of "open", "archived" default "open"
+    has priority as Priority default "medium"
     has companyId as UUID references Company
     allow public to list
     allow public to find
     allow authenticated to create
+    allow authenticated to update
     allow authenticated to replace
     allow role "admin" to delete
 ```
@@ -99,7 +103,10 @@ persistent web resource Note
 - Every record automatically gets a generated UUID `id` (omit `id` from write bodies).
 - Modifiers (in order): `optional`, `unique`, `default <literal>` or `references <Resource>`.
 - Pagination on `list`: `?limit=1..100` (default `25`), pass returned `next` as `?after=CURSOR`.
+- `update` (`PATCH /{id}`) updates only the fields present in the body; omitted fields keep their existing values.
 - `replace` (`PUT /{id}`) is a whole-record write; omitted optional fields with defaults reapply their default.
+- Choice fields (`one of` or reusable `choice Name`) enforce SQL `CHECK` constraints, emit OpenAPI `enum`, and render `<select>` dropdowns in `/web`.
+- Every successful `create`, `update`, `replace`, or `delete` records a transactional entry (with authenticated `actor`) in `_jingle_audit_log`, viewable via `jingle audit` and, for `admin` users, `GET /api/_audit`, `/web/_audit`, and the **History** section in record drawers.
 - Errors: `400` invalid input, `401` unauthenticated, `403` forbidden, `404` missing ID, `409` `storage_conflict`, `503` `storage_unavailable`, `500` `storage_failure`.
 
 ## 4. Built-in auth & users
@@ -134,8 +141,14 @@ jingle fmt PROJECT --check           # Exit 1 if unformatted without rewriting
 jingle inspect PROJECT               # Routes, access rules, types, and models JSON
 jingle analyze PROJECT --at FILE:L:C # Impact graph (1-based line & column)
 
-# Database & users
-jingle db-init PROJECT [--database FILE_OR_JDBC_URL]
+# Database, audit log & users
+jingle db init PROJECT [--database FILE_OR_JDBC_URL]
+jingle db status PROJECT [--database FILE_OR_JDBC_URL]
+jingle db sync PROJECT [--plan] [--database FILE_OR_JDBC_URL]
+jingle db backup PROJECT [--out FILE] [--database FILE_OR_JDBC_URL]
+jingle db backups PROJECT [--database FILE_OR_JDBC_URL]
+jingle db restore PROJECT --file BACKUP [--database FILE_OR_JDBC_URL]
+jingle audit PROJECT [--resource NAME] [--record ID] [--limit N] [--database FILE_OR_JDBC_URL]
 
 # Test one endpoint without starting the server
 jingle eval PROJECT '/api/items?limit=10'

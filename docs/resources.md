@@ -126,7 +126,7 @@ In pinned mode, `project` is omitted from tool schemas. The examples below assum
 
 ### Available tools
 
-Protocol revision: `2025-11-25` (10 read-only tools):
+Protocol revision: `2025-11-25` (11 read-only tools):
 
 | Tool | Example arguments | What it returns |
 | --- | --- | --- |

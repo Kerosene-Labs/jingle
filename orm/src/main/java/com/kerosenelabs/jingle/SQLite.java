@@ -1,13 +1,28 @@
 package com.kerosenelabs.jingle;
 
+import org.sqlite.SQLiteConfig;
+
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 
 /** Text storage for explicit Java imports. Each call owns one connection and one atomic operation. */
 public final class SQLite {
+    private static final Set<Path> INITIALIZED = Collections.synchronizedSet(
+            Collections.newSetFromMap(new LinkedHashMap<Path, Boolean>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Path, Boolean> eldest) {
+                    return size() > 64;
+                }
+            }));
+
     private SQLite() {}
 
     public static String put(String key, String value) {
@@ -52,16 +67,24 @@ public final class SQLite {
     private static <T> T execute(Operation<T> operation) {
         String file = System.getenv("JINGLE_SQLITE");
         if (file == null || file.isBlank()) throw new IllegalStateException("Set JINGLE_SQLITE to a database file.");
-        try (var db = DriverManager.getConnection("jdbc:sqlite:" + Path.of(file).toUri().toASCIIString())) {
-            try (var schema = db.createStatement()) {
-                schema.executeUpdate("""
-                        CREATE TABLE IF NOT EXISTS jingle_entries (
-                            key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL
-                        )
-                        """);
+        Path normalized = Path.of(file).toAbsolutePath().normalize();
+        boolean existed = Files.exists(normalized);
+        var config = new SQLiteConfig();
+        config.setBusyTimeout(5000);
+        try (var db = DriverManager.getConnection("jdbc:sqlite:" + normalized.toUri().toASCIIString(), config.toProperties())) {
+            if (!existed || !INITIALIZED.contains(normalized)) {
+                try (var schema = db.createStatement()) {
+                    schema.executeUpdate("""
+                            CREATE TABLE IF NOT EXISTS jingle_entries (
+                                key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL
+                            )
+                            """);
+                }
+                INITIALIZED.add(normalized);
             }
             return operation.run(db);
         } catch (SQLException e) {
+            INITIALIZED.remove(normalized);
             throw new IllegalStateException("SQLite operation failed.", e);
         }
     }

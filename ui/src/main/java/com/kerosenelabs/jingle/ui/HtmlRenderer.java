@@ -31,6 +31,11 @@ final class HtmlRenderer {
     private final Console console;
     private final Program program;
     private final Map<String, Storage.Model> models;
+    private volatile boolean hasAudit;
+
+    void setHasAudit(boolean hasAudit) {
+        this.hasAudit = hasAudit;
+    }
 
     HtmlRenderer(Console console) {
         this(console, null);
@@ -57,12 +62,20 @@ final class HtmlRenderer {
     }
 
     String home() {
-        return render("home.peb", baseModel(console.name(), null));
+        return home(Program.Principal.CLI);
+    }
+
+    String home(Program.Principal principal) {
+        return render("home.peb", baseModel(console.name(), null, principal));
     }
 
     /** The whole page for one action. The panel is what a submitted form replaces. */
     String action(Console.Section section, Console.Action action, String panel) {
-        var model = baseModel(action.label() + " | " + console.name(), section);
+        return action(section, action, panel, Program.Principal.CLI);
+    }
+
+    String action(Console.Section section, Console.Action action, String panel, Program.Principal principal) {
+        var model = baseModel(action.label() + " | " + console.name(), section, principal);
         model.put("sectionLabel", section.label());
         model.put("tabs", section.actions().stream()
                 .map(other -> Map.<String, Object>of(
@@ -83,6 +96,11 @@ final class HtmlRenderer {
 
     String form(Console.Section section, Console.Action action, Map<String, String> values,
                 Map<String, String> errors, String outcome) {
+        return form(section, action, values, errors, outcome, Program.Principal.CLI);
+    }
+
+    String form(Console.Section section, Console.Action action, Map<String, String> values,
+                Map<String, String> errors, String outcome, Program.Principal principal) {
         var fields = new ArrayList<Map<String, Object>>();
         boolean focus = true;
         for (var input : action.operation().inputs()) {
@@ -122,7 +140,7 @@ final class HtmlRenderer {
             field.put("error", error);
             field.put("describedBy", described);
             field.put("isBoolean", type.equals(RequestBuilder.BOOLEAN));
-            var selectOptions = referenceOptions(action, input.name(), values.getOrDefault(input.name(), ""));
+            var selectOptions = referenceOptions(action, input.name(), values.getOrDefault(input.name(), ""), principal);
             field.put("isSelect", selectOptions != null);
             field.put("options", selectOptions);
             field.put("selectPrompt", selectOptions == null ? null : "Choose " + Wording.label(input.name().replaceFirst("Id$", "")));
@@ -145,20 +163,29 @@ final class HtmlRenderer {
     }
 
     String message(String heading, String detail) {
-        var model = baseModel(heading, null);
+        return message(heading, detail, Program.Principal.CLI);
+    }
+
+    String message(String heading, String detail, Program.Principal principal) {
+        var model = baseModel(heading, null, principal);
         model.put("heading", heading);
         model.put("detail", detail);
         return render("message.peb", model);
     }
 
     String login(String error) {
-        var model = baseModel("Sign in | " + console.name(), null);
+        var model = baseModel("Sign in | " + console.name(), null, Program.Principal.ANONYMOUS);
         model.put("error", error);
         return render("login.peb", model);
     }
 
     String collection(Console.Section section, String tableHtml, Console.Action createAction, List<Map<String, Object>> extraLinks) {
-        var model = baseModel(section.label() + " | " + console.name(), section);
+        return collection(section, tableHtml, createAction, extraLinks, Program.Principal.CLI);
+    }
+
+    String collection(Console.Section section, String tableHtml, Console.Action createAction,
+                      List<Map<String, Object>> extraLinks, Program.Principal principal) {
+        var model = baseModel(section.label() + " | " + console.name(), section, principal);
         model.put("sectionLabel", section.label());
         model.put("tableHtml", tableHtml);
         model.put("createHref", createAction == null ? null : section.href() + "/_create");
@@ -194,7 +221,7 @@ final class HtmlRenderer {
                 if ("id".equals(col) && val != null) {
                     String idStr = String.valueOf(val);
                     String shortId = idStr.length() > 8 ? idStr.substring(0, 8) : idStr;
-                    cells.add(Map.of("isId", true, "href", section.href() + "/_record/" + idStr, "shortText", shortId));
+                    cells.add(Map.of("isId", true, "href", section.href() + "/_record/" + FormDecoder.encodeComponent(idStr), "shortText", shortId));
                 } else {
                     cells.add(Map.of("isId", false, "node", valueNode(val)));
                 }
@@ -225,6 +252,12 @@ final class HtmlRenderer {
 
     String drawerForm(Console.Action action, String postHref, String submitLabel,
                       Map<String, String> values, Map<String, String> errors, String errorBanner) {
+        return drawerForm(action, postHref, submitLabel, values, errors, errorBanner, Program.Principal.CLI);
+    }
+
+    String drawerForm(Console.Action action, String postHref, String submitLabel,
+                      Map<String, String> values, Map<String, String> errors, String errorBanner,
+                      Program.Principal principal) {
         var fields = new ArrayList<Map<String, Object>>();
         for (var input : action.operation().inputs()) {
             if (input.source().equals("PATH")) continue;
@@ -254,7 +287,7 @@ final class HtmlRenderer {
             field.put("value", values.getOrDefault(input.name(), ""));
             field.put("error", errors.get(input.name()));
             field.put("isBoolean", type.equals(RequestBuilder.BOOLEAN));
-            var selectOptions = referenceOptions(action, input.name(), values.getOrDefault(input.name(), ""));
+            var selectOptions = referenceOptions(action, input.name(), values.getOrDefault(input.name(), ""), principal);
             field.put("isSelect", selectOptions != null);
             field.put("options", selectOptions);
             field.put("selectPrompt", selectOptions == null ? null : "Choose " + Wording.label(input.name().replaceFirst("Id$", "")));
@@ -304,13 +337,134 @@ final class HtmlRenderer {
         return render("outcome.peb", model);
     }
 
-    private Map<String, Object> baseModel(String title, Console.Section current) {
+    String audit(List<Storage.AuditEntry> entries, String filterResource) {
+        return audit(entries, filterResource, Program.Principal.CLI);
+    }
+
+    String audit(List<Storage.AuditEntry> entries, String filterResource, Program.Principal principal) {
+        var model = baseModel("Audit log | " + console.name(), null, principal);
+        model.put("auditCurrent", true);
+        model.put("filterResource", filterResource);
+        model.put("entries", entries.stream().map(e -> {
+            String rec = e.recordId() == null ? "" : e.recordId();
+            String shortId = rec.length() > 8 ? rec.substring(0, 8) : rec;
+            String opKey = e.operation().toLowerCase(java.util.Locale.ROOT);
+            return Map.<String, Object>of(
+                    "createdAt", formatTimestamp(e.createdAt()),
+                    "operation", actionPastTense(opKey),
+                    "opClass", "jingle-audit-badge jingle-audit-badge-" + opKey,
+                    "resource", e.resource(),
+                    "shortRecordId", shortId,
+                    "actor", e.actor() == null || e.actor().isBlank() ? "System" : e.actor(),
+                    "changes", parseChanges(e.changesJson()));
+        }).toList());
+        return render("audit.peb", model);
+    }
+
+    String auditHistory(List<Storage.AuditEntry> entries) {
+        var sb = new StringBuilder();
+        sb.append("<section class=\"jingle-audit-history\">");
+        sb.append("<h3 class=\"jingle-audit-heading\">History</h3>");
+        sb.append("<ul class=\"jingle-audit-list\">");
+        for (var e : entries) {
+            String opKey = e.operation().toLowerCase(java.util.Locale.ROOT);
+            String op = escape(actionPastTense(opKey));
+            String actor = escape(e.actor() == null || e.actor().isBlank() ? "System" : e.actor());
+            String when = escape(formatTimestamp(e.createdAt()));
+            sb.append("<li class=\"jingle-audit-item\">");
+            sb.append("<div class=\"jingle-audit-meta\">");
+            sb.append("<span class=\"jingle-audit-badge jingle-audit-badge-").append(escape(opKey)).append("\">")
+                    .append(op).append("</span>");
+            sb.append("<span class=\"jingle-audit-by\">by ").append(actor).append("</span>");
+            sb.append("<span class=\"jingle-audit-time\">").append(when).append("</span>");
+            sb.append("</div>");
+            var changes = parseChanges(e.changesJson());
+            if (!changes.isEmpty()) {
+                sb.append("<div class=\"jingle-audit-chips\">");
+                for (var change : changes) {
+                    sb.append("<span class=\"jingle-audit-chip\"><span class=\"jingle-audit-chip-key\">")
+                            .append(escape(change.get("label"))).append("</span> ")
+                            .append(escape(change.get("value"))).append("</span>");
+                }
+                sb.append("</div>");
+            }
+            sb.append("</li>");
+        }
+        sb.append("</ul></section>");
+        return sb.toString();
+    }
+
+    private static String actionPastTense(String op) {
+        return switch (op) {
+            case "create" -> "Created";
+            case "update" -> "Updated";
+            case "replace" -> "Replaced";
+            case "delete" -> "Deleted";
+            default -> Wording.sentence(op);
+        };
+    }
+
+    private static final java.time.format.DateTimeFormatter AUDIT_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm")
+                    .withZone(java.time.ZoneOffset.UTC);
+
+    private static String formatTimestamp(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        try {
+            return AUDIT_TIME.format(java.time.Instant.parse(raw)) + " UTC";
+        } catch (Exception ignored) {
+            return raw;
+        }
+    }
+
+    private static final com.fasterxml.jackson.core.JsonFactory AUDIT_JSON = new com.fasterxml.jackson.core.JsonFactory();
+
+    private static List<Map<String, String>> parseChanges(String json) {
+        if (json == null || json.isBlank() || json.trim().equals("{}")) return List.of();
+        var items = new ArrayList<Map<String, String>>();
+        try (var parser = AUDIT_JSON.createParser(json)) {
+            if (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.START_OBJECT) return List.of();
+            while (parser.nextToken() == com.fasterxml.jackson.core.JsonToken.FIELD_NAME) {
+                String key = parser.currentName();
+                var token = parser.nextToken();
+                if (token == null) break;
+                String display = switch (token) {
+                    case VALUE_TRUE -> "Yes";
+                    case VALUE_FALSE -> "No";
+                    case VALUE_NULL -> "None";
+                    default -> {
+                        String val = parser.getValueAsString("");
+                        if (val.matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) {
+                            yield val.substring(0, 8);
+                        }
+                        yield val.length() > 64 ? val.substring(0, 61) + "…" : val;
+                    }
+                };
+                items.add(Map.of("label", Wording.label(key), "value", display));
+            }
+        } catch (Exception ignored) {
+            return List.of();
+        }
+        return items;
+    }
+
+    private static String escape(String text) {
+        if (text == null) return "";
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    private Map<String, Object> baseModel(String title, Console.Section current, Program.Principal principal) {
+        Program.Principal caller = principal == null ? Program.Principal.CLI : principal;
         var model = new HashMap<String, Object>();
         model.put("title", title);
         model.put("appName", console.name());
         model.put("webPrefix", Program.WEB_PREFIX);
         model.put("assetVersion", WebUi.ASSET_VERSION);
         model.put("htmxConfig", HTMX_CONFIG);
+        model.put("hasAudit", hasAudit && caller.allows("role:admin"));
+        model.put("auditCurrent", false);
+        model.put("currentUserEmail", !caller.bypassAccess() && caller.email() != null && !caller.email().isBlank()
+                ? caller.email() : null);
         model.put("sections", console.sections().stream()
                 .map(s -> Map.<String, Object>of(
                         "href", s.href(),
@@ -354,6 +508,8 @@ final class HtmlRenderer {
     private static String refusal(int status, boolean runtime, Map<String, Object> body, Console.Action action) {
         String noun = action.noun() == null ? "that" : "that " + action.noun();
         String heading = switch (status) {
+            case 401 -> "Please sign in first";
+            case 403 -> "You don't have permission to do that";
             case 404 -> "We couldn't find " + noun;
             case 409 -> "This clashes with something already there";
             case 413 -> "That's too much to send at once";
@@ -361,8 +517,13 @@ final class HtmlRenderer {
             default -> "That didn't work";
         };
         if (runtime) {
-            return problem(heading, status == 500 ? "Nothing you entered caused this. Try again in a moment."
-                    : "Check what you entered and try again.", "");
+            String detail = switch (status) {
+                case 401 -> "Sign in and try again.";
+                case 403 -> "Ask an administrator if you need access.";
+                case 500 -> "Nothing you entered caused this. Try again in a moment.";
+                default -> "Check what you entered and try again.";
+            };
+            return problem(heading, detail, "");
         }
         String detail = null;
         var rest = new LinkedHashMap<>(body);
@@ -427,7 +588,8 @@ final class HtmlRenderer {
         return RequestBuilder.lineType(type) == null && ScalarType.parse(type).isEmpty();
     }
 
-    private List<Map<String, Object>> referenceOptions(Console.Action action, String inputName, String currentValue) {
+    private List<Map<String, Object>> referenceOptions(Console.Action action, String inputName,
+                                                        String currentValue, Program.Principal principal) {
         if (program == null || action.operation().resource() == null) return null;
         var model = models.get(action.operation().resource());
         if (model == null) return null;
@@ -453,7 +615,8 @@ final class HtmlRenderer {
                 .findFirst().orElse(Program.API_PREFIX + "/" + target.table());
         try {
             var outcome = program.evaluate(new Program.Input(
-                    Program.Method.GET, listPath + "?limit=100", null, "application/json"));
+                    Program.Method.GET, listPath + "?limit=100", null, "application/json",
+                    principal == null ? Program.Principal.CLI : principal));
             if (outcome.response().status() != 200) return null;
             Object rawItems = outcome.response().body().get("items");
             if (!(rawItems instanceof List<?> items)) return null;

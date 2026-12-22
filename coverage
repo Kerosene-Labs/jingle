@@ -1,5 +1,5 @@
 #!/bin/sh
-# Summarise JaCoCo line coverage across the ten Jingle modules and enforce a floor.
+# Summarise JaCoCo line coverage across all twelve Jingle modules and enforce a floor.
 # Run ./mvnw clean verify first; it writes each module's target/site/jacoco/jacoco.xml.
 # Usage: ./coverage [threshold]   default threshold: 80 percent
 
@@ -7,7 +7,7 @@ threshold=${1:-80}
 total_covered=0
 total_lines=0
 
-for module in analysis cli dependencies interpreter jsonrpc lsp mcp orm project ui; do
+for module in analysis cli dependencies formatter interpreter jsonrpc lsp mcp orm project runtime ui; do
     report=$module/target/site/jacoco/jacoco.xml
     if [ ! -f "$report" ]; then
         echo "Missing report: $report"
@@ -29,10 +29,10 @@ for module in analysis cli dependencies interpreter jsonrpc lsp mcp orm project 
     total_covered=$((total_covered + covered))
     total_lines=$((total_lines + lines))
     printf '%-13s %6d/%-6d %5s%%\n' "$module" "$covered" "$lines" \
-        "$(awk -v c="$covered" -v l="$lines" 'BEGIN { printf "%.1f", 100 * c / l }')"
+        "$(awk -v c="$covered" -v l="$lines" 'BEGIN { printf "%.1f", (l == 0 ? 100.0 : 100 * c / l) }')"
 done
 
-global=$(awk -v c="$total_covered" -v t="$total_lines" 'BEGIN { printf "%.1f", 100 * c / t }')
+global=$(awk -v c="$total_covered" -v t="$total_lines" 'BEGIN { printf "%.1f", (t == 0 ? 100.0 : 100 * c / t) }')
 printf '%-13s %6d/%-6d %5s%%  floor %s%%\n' global "$total_covered" "$total_lines" "$global" "$threshold"
 if [ "$(awk -v p="$global" -v t="$threshold" 'BEGIN { print (p + 0 < t + 0) ? 1 : 0 }')" = 1 ]; then
     echo "Below floor: global line coverage $global% is under ${threshold}%."

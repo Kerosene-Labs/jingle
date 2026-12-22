@@ -124,6 +124,21 @@ class WebUiTest {
     }
 
     @Test
+    void rendersAuditLogPageWhenReaderConfigured() {
+        var audited = new WebUi(shop(), "Corner store").withAuditReader((resource, recordId, limit) ->
+                java.util.List.of(new com.kerosenelabs.jingle.Storage.AuditEntry(
+                        "a1", "Item", "12345678-1234-1234-1234-1234567890ab", "UPDATE", "alice",
+                        "{\"unit_price\":9}", "2026-12-21T12:00:00Z")));
+        var response = get(audited, "/web/_audit");
+        assertEquals(200, response.status());
+        assertTrue(response.body().contains("Audit log"), response.body());
+        assertTrue(response.body().contains("alice"), response.body());
+        assertTrue(response.body().contains("12345678"), response.body());
+        assertTrue(response.body().contains("/web/_audit"), response.body());
+        assertEquals(WebUi.CSP, response.headers().get("Content-Security-Policy"));
+    }
+
+    @Test
     void invalidInputIsExplainedBesideTheFieldAndKept() {
         var wrong = run(writes, "items/add-item", "in.title=Desk+%26+chair&in.quantity=three");
         assertEquals(400, wrong.status());

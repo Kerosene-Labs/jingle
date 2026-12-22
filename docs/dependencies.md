@@ -1,6 +1,6 @@
 # Build & Maven Dependencies
 
-Jingle is a 10-module Java 21 Maven build packaged into a single executable JAR (`cli/target/jingle.jar`). Running `.jgl` files requires no package credentials.
+Jingle is a 12-module Java 21 Maven build packaged into a single executable JAR (`cli/target/jingle.jar`). Running `.jgl` files requires no package credentials.
 
 ## Pinned framework dependencies
 
@@ -47,7 +47,7 @@ Once Arg and Kindling are cached locally, run `./mvnw clean verify`. Keep tokens
 | [`lsp`](../lsp/) | Language server over stdio (overlays unsaved buffers, formatting) | `analysis`, `project`, `interpreter`, `formatter`, `jsonrpc` |
 | [`mcp`](../mcp/) | Read-only MCP server over stdio (including `format_source`) | `analysis`, `project`, `interpreter`, `formatter`, `jsonrpc` |
 | [`orm`](../orm/) | JDBC schema init, validation, CRUD via jOOQ (`JdbcStorage`, `SQLite`) | `interpreter`, `project` |
-| [`runtime`](../runtime/) | HTTP/TLS listener, shared auth, live reload, OpenAPI 3.1, logging | `interpreter`, `project`, `ui` |
+| [`runtime`](../runtime/) | HTTP/TLS listener, shared & user auth, live reload, OpenAPI 3.1, logging | `interpreter`, `project`, `ui`, `orm` |
 | [`cli`](../cli/) | Arg command entrypoint (`Main.java`) and shaded fat JAR | All except `jsonrpc` directly |
 
 Build individual modules quickly with Maven Central only:

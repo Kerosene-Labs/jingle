@@ -13,15 +13,20 @@ impl zed::Extension for Jingle {
         worktree: &zed::Worktree,
     ) -> zed::Result<zed::Command> {
         let binary = LspSettings::for_worktree(id.as_ref(), worktree)?.binary;
+        let args = binary
+            .as_ref()
+            .and_then(|b| b.arguments.clone())
+            .unwrap_or_else(|| vec!["lsp".into()]);
+        let env: Vec<(String, String)> = binary
+            .as_ref()
+            .and_then(|b| b.env.clone())
+            .map(|vars| vars.into_iter().collect())
+            .unwrap_or_default();
         let command = binary
-            .and_then(|binary| binary.path)
+            .and_then(|b| b.path)
             .or_else(|| worktree.which("jingle"))
             .ok_or("Install jingle on PATH or set lsp.jingle.binary.path in Zed settings")?;
-        Ok(zed::Command {
-            command,
-            args: vec!["lsp".into()],
-            env: Default::default(),
-        })
+        Ok(zed::Command { command, args, env })
     }
 }
 

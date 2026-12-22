@@ -58,10 +58,16 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
     public Resource resource(String name) {
         if (!resources.contains(name)) return null;
         var operations = routes.stream().filter(r -> name.equals(r.resource())).toList();
-        String folder = "resources/" + ResourceNames.directory(ResourceNames.stem(name)) + "/types/";
+        String defaultFolder = "resources/" + ResourceNames.directory(ResourceNames.stem(name)) + "/types/";
+        String folder = operations.stream()
+                .map(op -> op.source().file())
+                .filter(f -> f != null && f.contains("/"))
+                .map(f -> f.substring(0, f.lastIndexOf('/') + 1) + "types/")
+                .findFirst()
+                .orElse(defaultFolder);
         var model = models.stream().filter(m -> m.name().equals(name)).findFirst();
         return new Resource(name, model.map(Storage.Model::web).orElseGet(() -> operations.getFirst().web()),
                 model.isPresent(), operations, types.stream()
-                .filter(t -> t.source().file().startsWith(folder)).toList());
+                .filter(t -> t.source().file() != null && t.source().file().startsWith(folder)).toList());
     }
 }

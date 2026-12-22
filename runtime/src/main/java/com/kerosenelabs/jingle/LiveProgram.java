@@ -1,11 +1,11 @@
 package com.kerosenelabs.jingle;
 
-import com.kerosenelabs.jingle.project.Sources;
 import com.kerosenelabs.jingle.ui.WebUi;
 
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.TreeMap;
@@ -108,14 +108,15 @@ final class LiveProgram implements Closeable {
 
     static Map<Path, String> scan(Path root) {
         var result = new TreeMap<Path, String>();
+        Path normalizedRoot = root.toAbsolutePath().normalize();
         for (String dir : new String[]{"resources", "types"}) {
-            Path folder = root.resolve(dir);
-            if (!Files.isDirectory(folder)) continue;
+            Path folder = normalizedRoot.resolve(dir);
+            if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) continue;
             try (Stream<Path> paths = Files.walk(folder)) {
-                paths.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".jgl"))
+                paths.filter(p -> p.toString().endsWith(".jgl") && isSafeFile(normalizedRoot, p))
                         .forEach(p -> {
                             try {
-                                var mtime = Files.getLastModifiedTime(p).toMillis();
+                                var mtime = Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS).toMillis();
                                 var size = Files.size(p);
                                 result.put(p, mtime + ":" + size);
                             } catch (IOException ignored) {
@@ -129,10 +130,23 @@ final class LiveProgram implements Closeable {
         return result;
     }
 
-    /** Convenience check so callers can discover all .jgl files in a project. */
+    private static boolean isSafeFile(Path root, Path candidate) {
+        Path normalized = candidate.toAbsolutePath().normalize();
+        if (!normalized.startsWith(root)) return false;
+        if (!Files.isRegularFile(normalized, LinkOption.NOFOLLOW_LINKS)) return false;
+        for (Path current = normalized; current != null && !current.equals(root); current = current.getParent()) {
+            if (Files.isSymbolicLink(current)) return false;
+        }
+        return true;
+    }
+
+    /** Convenience check so callers can discover all .jgl files in a project without following symlinks. */
     static java.util.List<Path> sourceFiles(Path target) throws IOException {
-        if (Files.isRegularFile(target)) return java.util.List.of(target);
-        if (!Files.isDirectory(target)) {
+        if (Files.isSymbolicLink(target)) {
+            throw new IOException("Refusing to follow symbolic link: " + target + ".");
+        }
+        if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) return java.util.List.of(target);
+        if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Expected a .jgl file or project directory, not " + target + ".");
         }
         return scan(target.toAbsolutePath().normalize()).keySet().stream().sorted().toList();

@@ -89,6 +89,10 @@ final class Persistence {
     }
 
     static Storage.Call bind(Storage.Model model, Storage.Operation operation, Map<String, Object> input) {
+        return bind(model, operation, input, null);
+    }
+
+    static Storage.Call bind(Storage.Model model, Storage.Operation operation, Map<String, Object> input, String actor) {
         UUID id = uuid(input.get("id"), "id");
         UUID after = operation == Storage.Operation.LIST ? uuid(input.get("after"), "after") : null;
         long limit = operation == Storage.Operation.LIST ? (Long) input.getOrDefault("limit", 25L) : 0;
@@ -120,7 +124,7 @@ final class Persistence {
                 fields.put(name, value);
             }
         }
-        return new Storage.Call(model, operation, id, fields, after, (int) limit);
+        return new Storage.Call(model, operation, id, fields, after, (int) limit, actor);
     }
 
     private static UUID uuid(Object value, String field) {
