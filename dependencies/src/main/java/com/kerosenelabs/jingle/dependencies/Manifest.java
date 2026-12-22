@@ -26,6 +26,12 @@ final class Manifest {
     private boolean hasDatabase;
     private String name;
 
+    /**
+     * Parses a {@code jingle.toml} manifest while preserving original lines and comments for editing.
+     *
+     * @param text raw contents of {@code jingle.toml}
+     * @throws IOException if syntax, sections, or dependency coordinates are invalid
+     */
     Manifest(String text) throws IOException {
         lines = new ArrayList<>(text.lines().toList());
         Section section = Section.TOP;
@@ -85,6 +91,12 @@ final class Manifest {
         }
     }
 
+    /**
+     * Adds a new dependency or updates the version of an existing one in the manifest.
+     *
+     * @param coordinate Maven coordinate in {@code group:artifact:version} form
+     * @throws IOException if the coordinate or version is invalid
+     */
     void add(String coordinate) throws IOException {
         int colon = coordinate.lastIndexOf(':');
         if (colon < 0) throw new IOException("Expected group:artifact:version.");
@@ -118,6 +130,12 @@ final class Manifest {
         versions.put(key, version);
     }
 
+    /**
+     * Removes a direct dependency entry from the manifest.
+     *
+     * @param key dependency key in {@code group:artifact} form
+     * @throws IOException if {@code key} is not declared in {@code jingle.toml}
+     */
     void remove(String key) throws IOException {
         Integer index = positions.get(key);
         if (index == null) throw new IOException("No direct dependency " + key + " in jingle.toml.");
@@ -136,14 +154,30 @@ final class Manifest {
         return new Dependencies.Database(database.get("url"), database.get("username"), database.get("password"));
     }
 
+    /**
+     * Returns direct dependency coordinates in declaration order.
+     *
+     * @return immutable list of {@code group:artifact:version} strings
+     */
     List<String> coordinates() {
         return versions.entrySet().stream().map(e -> e.getKey() + ":" + e.getValue()).toList();
     }
 
+    /**
+     * Renders the modified manifest back to text with a trailing newline.
+     *
+     * @return rendered {@code jingle.toml} contents
+     */
     String render() {
         return String.join("\n", lines) + "\n";
     }
 
+    /**
+     * Validates that a locked coordinate refers to an exact release JAR artifact.
+     *
+     * @param coordinate Aether artifact coordinate from {@code jingle.lock}
+     * @throws IOException if the coordinate is not a release JAR
+     */
     static void validateLocked(String coordinate) throws IOException {
         String[] parts = coordinate.split(":", -1);
         if ((parts.length != 4 && parts.length != 5) || !parts[2].equals("jar")

@@ -31,6 +31,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
+/**
+ * Command-line entry point for the {@code jingle} tool, registering project, formatting, analysis,
+ * database lifecycle, audit, user management, evaluation, LSP, MCP, and HTTPS server commands.
+ */
 public final class Main {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String VERSION = Objects.toString(
@@ -116,10 +120,22 @@ public final class Main {
         register("--help", "Show this help", input -> help(System.out));
     }
 
+    /**
+     * Creates a CLI instance configured for in-process test execution.
+     *
+     * @return configured {@link Main} instance
+     * @throws DuplicateCommandException if command registration encounters a duplicate command
+     */
     static Main createForTesting() throws DuplicateCommandException {
         return new Main(false);
     }
 
+    /**
+     * Parses and executes CLI arguments and returns the resulting exit status code.
+     *
+     * @param args command-line arguments
+     * @return exit status ({@code 0} on success, non-zero on validation, source, or usage errors)
+     */
     int runArgs(String... args) {
         this.exitCode = 0;
         try {
@@ -132,6 +148,12 @@ public final class Main {
         return exitCode;
     }
 
+    /**
+     * Application entry point for the {@code jingle} CLI.
+     *
+     * @param args command-line arguments
+     * @throws DuplicateCommandException if command registration fails
+     */
     public static void main(String[] args) throws DuplicateCommandException {
         var cli = new Main(args.length == 1 && args[0].equals("install"));
         System.exit(cli.runArgs(args));
@@ -198,10 +220,24 @@ public final class Main {
         DiagnosticFormatter.print(failure, console);
     }
 
+    /**
+     * Sanitizes untrusted text for terminal output by replacing control characters.
+     *
+     * @param raw possibly untrusted text
+     * @return sanitized string safe for terminal output
+     */
     static String sanitizeTerminalText(String raw) {
         return DiagnosticFormatter.sanitize(raw);
     }
 
+    /**
+     * Formats a single {@link SourceError} diagnostic with optional source line context.
+     *
+     * @param failure    diagnostic error to render
+     * @param sourceLine offending line text, or {@code null}
+     * @param console    terminal styling helper
+     * @return formatted diagnostic text
+     */
     static String formatDiagnostic(SourceError failure, String sourceLine, Console console) {
         return DiagnosticFormatter.format(failure, sourceLine, console);
     }

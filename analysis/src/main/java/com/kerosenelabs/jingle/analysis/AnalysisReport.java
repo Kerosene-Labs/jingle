@@ -11,42 +11,189 @@ import java.util.Optional;
 
 /** Shared CLI and MCP projection. Match the one-based source coordinates used by check --json. */
 public final class AnalysisReport {
+    /**
+     * One-based source span coordinates matching {@code check --json} output.
+     *
+     * @param file   project-relative or source file path
+     * @param line   one-based start line
+     * @param column one-based start column
+     * @param length character length on the starting line
+     */
     public record Location(String file, int line, int column, int length) {
+        /**
+         * Converts a zero-based compiler {@link Span} into one-based {@link Location} coordinates.
+         *
+         * @param span source span to convert
+         */
         Location(Span span) {
             this(span.file(), span.start().line() + 1, span.start().character() + 1,
                     span.end().character() - span.start().character());
         }
     }
+
+    /**
+     * Summary of a declared symbol in the analyzed program.
+     *
+     * @param id     stable declaration identifier ({@code file:line:column})
+     * @param name   declared identifier name
+     * @param kind   semantic symbol kind
+     * @param type   resolved Jingle type name, if applicable
+     * @param source declaration source location
+     */
     public record Declaration(String id, String name, Kind kind, String type, Location source) {
+        /**
+         * Creates a declaration summary from a {@link Symbol}.
+         *
+         * @param symbol semantic symbol to project
+         */
         Declaration(Symbol symbol) {
             this(identifier(symbol), symbol.name(), symbol.kind(), symbol.type(), new Location(symbol.at()));
         }
     }
+
     /** From is null for an import in sources without a resource. */
     public record Use(Relation relation, Location source, Declaration from, Declaration target) {}
+
+    /**
+     * Details of a response or contract field mismatch reported by static checking.
+     *
+     * @param endpoint    endpoint signature or route label
+     * @param type        declared response or record type
+     * @param name        field name involved in the mismatch
+     * @param reason      mismatch classification
+     * @param expected    expected type or shape description
+     * @param actual      actual type or shape description
+     * @param declaration location of the type field declaration
+     */
     public record FieldMismatch(String endpoint, String type, String name, SourceError.Mismatch reason,
                                 String expected, String actual, Location declaration) {}
+
+    /**
+     * Non-fatal static analysis warning.
+     *
+     * @param code    diagnostic warning code
+     * @param message human-readable explanation
+     * @param source  location where the warning was raised
+     */
     public record Warning(String code, String message, Location source) {}
+
+    /**
+     * Detailed symbol metadata including signature, effects, execution mode, and captured constants.
+     *
+     * @param definition declaration metadata
+     * @param signature  human-readable signature string
+     * @param effects    transitive side effects
+     * @param execution  execution purity classification
+     * @param captures   shared constants transitively read by this symbol
+     */
     public record Detail(Declaration definition, String signature, List<Effect> effects,
                   StaticAnalysis.Execution execution, List<Declaration> captures) {}
+
+    /**
+     * Call argument expression together with its parameter and prerequisites.
+     *
+     * @param parameter     target parameter declaration
+     * @param expression    source span of the argument expression
+     * @param reads         bindings read while evaluating the argument
+     * @param requiredCalls call sites required to evaluate the argument
+     */
     public record ArgumentInfo(Declaration parameter, Location expression, List<Declaration> reads,
                                List<Location> requiredCalls) {}
+
+    /**
+     * Branch guard condition controlling whether a call or response executes.
+     *
+     * @param condition     source location of the guard expression
+     * @param expected      expected branch truth value or outcome
+     * @param variant       optional match variant name
+     * @param reads         bindings read by the guard condition
+     * @param requiredCalls call sites required to evaluate the guard condition
+     */
     public record GuardInfo(Location condition, boolean expected, String variant, List<Declaration> reads, List<Location> requiredCalls) {}
+
+    /**
+     * Call site projection linking caller, callee, argument dependencies, and enclosing guards.
+     *
+     * @param source    call site location
+     * @param from      enclosing caller declaration
+     * @param target    called function declaration
+     * @param arguments argument details in parameter order
+     * @param guards    enclosing branch guards
+     */
     public record Invocation(Location source, Declaration from, Declaration target,
                              List<ArgumentInfo> arguments, List<GuardInfo> guards) {}
+
+    /**
+     * Typed endpoint response field construction together with its data dependencies and guards.
+     *
+     * @param endpoint   enclosing endpoint declaration
+     * @param field      target response field declaration
+     * @param source     location of the field assignment
+     * @param expression location of the assigned value expression
+     * @param reads      bindings read to compute the value
+     * @param calls      calls made to compute the value
+     * @param guards     enclosing branch guards
+     */
     public record Response(Declaration endpoint, Declaration field, Location source, Location expression,
                            List<Declaration> reads, List<Use> calls, List<GuardInfo> guards) {}
+
+    /**
+     * Complete project-wide static analysis inventory.
+     *
+     * @param symbols    all declared symbols with details
+     * @param references all symbol references
+     * @param calls      all call sites
+     * @param responses  all typed endpoint response assignments
+     * @param warnings   all static analysis warnings
+     */
     public record Inventory(List<Detail> symbols, List<Use> references, List<Invocation> calls,
                             List<Response> responses, List<Warning> warnings) {}
+
+    /**
+     * Change-impact view for a single declaration.
+     *
+     * @param symbol     inspected symbol details
+     * @param references direct references to the symbol
+     * @param affected   transitively affected declarations
+     * @param calls      outgoing calls from the symbol
+     * @param responses  endpoint response values affected by the symbol
+     */
     public record Impact(Detail symbol, List<Use> references, List<Declaration> affected,
                          List<Invocation> calls, List<Response> responses) {}
+
+    /**
+     * Direct incoming and outgoing call hierarchy for a symbol.
+     *
+     * @param symbol   root symbol of the hierarchy
+     * @param incoming call sites targeting this symbol
+     * @param outgoing call sites originating from this symbol
+     */
     public record Hierarchy(Declaration symbol, List<Invocation> incoming, List<Invocation> outgoing) {}
+
+    /**
+     * Single source text replacement for a rename preview.
+     *
+     * @param source  location to replace
+     * @param newText replacement identifier text
+     */
     public record Change(Location source, String newText) {}
+
+    /**
+     * Preview of all edits needed to rename a symbol.
+     *
+     * @param symbol target declaration being renamed
+     * @param edits  source changes across the project
+     */
     public record Preview(Declaration symbol, List<Change> edits) {}
 
     private final StaticAnalysis analysis;
     private final SemanticTools tools;
 
+    /**
+     * Creates a report projection backed by a checked {@link StaticAnalysis}.
+     *
+     * @param analysis static analysis snapshot to project
+     */
     public AnalysisReport(StaticAnalysis analysis) {
         this.analysis = analysis;
         tools = new SemanticTools(analysis);
@@ -79,6 +226,11 @@ public final class AnalysisReport {
         return failure;
     }
 
+    /**
+     * Returns the full project inventory of symbols, references, calls, responses, and warnings.
+     *
+     * @return project-wide analysis inventory
+     */
     public Inventory inventory() {
         return new Inventory(analysis.model().symbols().stream().map(this::detail).toList(),
                 analysis.model().references().stream().map(this::use).toList(),
@@ -86,23 +238,53 @@ public final class AnalysisReport {
                 analysis.model().responses().stream().map(this::response).toList(), warnings());
     }
 
+    /**
+     * Returns all static analysis warnings converted to one-based report locations.
+     *
+     * @return immutable list of warnings
+     */
     public List<Warning> warnings() {
         return analysis.warnings().stream().map(w -> new Warning(w.code(), w.message(), new Location(w.at()))).toList();
     }
 
+    /**
+     * Formats the canonical {@code file:line:column} identifier for a symbol declaration.
+     *
+     * @param symbol declared symbol
+     * @return one-based source identifier
+     */
     public static String identifier(Symbol symbol) {
         var at = symbol.at();
         return at.file() + ":" + (at.start().line() + 1) + ":" + (at.start().character() + 1);
     }
 
+    /**
+     * Finds declared symbols whose names contain the given substring.
+     *
+     * @param query case-sensitive substring to match
+     * @return matching symbol declarations
+     */
     public List<Declaration> symbols(String query) {
         return analysis.model().symbols().stream().filter(s -> s.name().contains(query)).map(Declaration::new).toList();
     }
 
+    /**
+     * Computes the impact report for the symbol at the given zero-based source position.
+     *
+     * @param file  project-relative file path
+     * @param point zero-based cursor position
+     * @return impact report if a symbol exists at {@code point}
+     */
     public Optional<Impact> impactAt(String file, Position point) {
         return tools.at(file, point).map(selected -> impact(selected.declaration()));
     }
 
+    /**
+     * Computes direct references, transitive dependents, outgoing calls, and affected responses for {@code symbol}.
+     *
+     * @param symbol target declaration
+     * @return impact report for {@code symbol}
+     */
     public Impact impact(Symbol symbol) {
         return new Impact(detail(symbol), analysis.references(symbol).stream().map(this::use).toList(),
                 analysis.affectedBy(symbol).stream().map(Declaration::new).toList(),
@@ -110,12 +292,26 @@ public final class AnalysisReport {
                 analysis.responsesFor(symbol).stream().map(this::response).toList());
     }
 
+    /**
+     * Returns the direct incoming and outgoing call hierarchy for {@code symbol}.
+     *
+     * @param symbol target declaration
+     * @return call hierarchy for {@code symbol}
+     */
     public Hierarchy hierarchy(Symbol symbol) {
         return new Hierarchy(new Declaration(symbol),
                 analysis.incomingCalls(symbol).stream().map(this::invocation).toList(),
                 analysis.outgoingCalls(symbol).stream().map(this::invocation).toList());
     }
 
+    /**
+     * Previews a validated in-memory rename of {@code symbol} to {@code name}.
+     *
+     * @param snapshot checked source snapshot
+     * @param symbol   target symbol to rename
+     * @param name     proposed new identifier
+     * @return preview containing the symbol and proposed source edits
+     */
     public Preview preview(Sources.Snapshot snapshot, Symbol symbol, String name) {
         var edits = Rename.preview(snapshot, tools, symbol, name);
         return new Preview(new Declaration(symbol), edits.stream()

@@ -23,6 +23,13 @@ public final class CronSchedule {
         this.daysOfWeek = daysOfWeek;
     }
 
+    /**
+     * Parses a 5-field cron expression ({@code min hour dom month dow}).
+     *
+     * @param expression non-empty 5-field cron expression
+     * @return compiled cron schedule
+     * @throws IllegalArgumentException if the expression is blank, has the wrong field count, or contains invalid values
+     */
     public static CronSchedule parseCron(String expression) {
         if (expression == null || expression.isBlank()) {
             throw new IllegalArgumentException("Expected a non-empty 5-field cron expression.");
@@ -39,6 +46,13 @@ public final class CronSchedule {
                 parseField(fields[4], 0, 7));
     }
 
+    /**
+     * Parses an {@code every N second(s)|minute(s)|hour(s)} interval schedule.
+     *
+     * @param schedule schedule string to inspect
+     * @return parsed interval duration, or {@code null} if {@code schedule} is not an interval expression
+     * @throws IllegalArgumentException if the interval syntax, count, or unit is invalid
+     */
     public static Duration parseInterval(String schedule) {
         String s = schedule.strip();
         if (!s.startsWith("every ") || s.startsWith("every day at ")) return null;
@@ -54,6 +68,13 @@ public final class CronSchedule {
         };
     }
 
+    /**
+     * Parses either {@code every day at HH:MM} or a standard 5-field cron expression.
+     *
+     * @param schedule schedule string to parse
+     * @return compiled cron schedule
+     * @throws IllegalArgumentException if the time or cron expression is invalid
+     */
     public static CronSchedule parseSchedule(String schedule) {
         String s = schedule.strip();
         if (s.startsWith("every day at ")) {
@@ -67,6 +88,12 @@ public final class CronSchedule {
         return parseCron(s);
     }
 
+    /**
+     * Reports whether the given zoned timestamp satisfies all five cron fields.
+     *
+     * @param time zoned date-time to test
+     * @return {@code true} if the schedule matches {@code time}
+     */
     public boolean matches(ZonedDateTime time) {
         int dow = time.getDayOfWeek().getValue() % 7; // Sunday = 0, Monday = 1 ... Saturday = 6
         boolean dowMatch = daysOfWeek.get(dow) || (dow == 0 && daysOfWeek.get(7));

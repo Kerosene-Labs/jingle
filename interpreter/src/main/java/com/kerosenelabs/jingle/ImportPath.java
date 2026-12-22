@@ -31,6 +31,13 @@ public final class ImportPath {
         return key.endsWith(EXTENSION) ? key : key + EXTENSION;
     }
 
+    /**
+     * Computes the canonical import path spelling from {@code from} to {@code target}.
+     *
+     * @param from   source key of the importing file
+     * @param target source key of the target file
+     * @return relative {@code ./} path when in the same subtree, or project-root path otherwise
+     */
     static String spelling(String from, String target) {
         String directory = directory(from);
         String path = target.endsWith(EXTENSION) ? target.substring(0, target.length() - EXTENSION.length()) : target;

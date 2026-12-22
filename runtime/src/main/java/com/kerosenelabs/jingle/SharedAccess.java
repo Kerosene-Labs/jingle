@@ -13,6 +13,12 @@ final class SharedAccess {
     private static final String USERNAME = "jingle";
     private final byte[] credentials;
 
+    /**
+     * Creates a shared-access guard for the given deployment password.
+     *
+     * @param password 24 to 256 printable non-whitespace ASCII characters
+     * @throws IOException if {@code password} does not satisfy strength/format requirements
+     */
     SharedAccess(String password) throws IOException {
         if (!password.matches("[!-~]{24,256}")) {
             throw new IOException("JINGLE_SHARED_PASSWORD must contain 24 to 256 printable ASCII characters without spaces.");
@@ -20,6 +26,12 @@ final class SharedAccess {
         credentials = (USERNAME + ":" + password).getBytes(StandardCharsets.US_ASCII);
     }
 
+    /**
+     * Verifies an {@code Authorization: Basic ...} header against the configured credentials in constant time.
+     *
+     * @param header raw {@code Authorization} header value
+     * @return {@code true} if the credentials match
+     */
     boolean accepts(String header) {
         if (header == null || header.length() > 512 || !header.regionMatches(true, 0, "Basic ", 0, 6)) {
             return false;

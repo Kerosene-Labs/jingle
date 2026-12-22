@@ -88,11 +88,46 @@ public final class JdbcStorage implements Storage, AutoCloseable {
     private volatile HikariDataSource pool;
     private volatile boolean auditReady;
 
+    /**
+     * Inspection status for a single declared resource table.
+     *
+     * @param name           resource model name
+     * @param table          backing SQL table name
+     * @param rows           current row count ({@code 0} when missing)
+     * @param missing        {@code true} if the table does not yet exist
+     * @param missingColumns declared columns absent from the physical table
+     * @param retiredColumns physical columns no longer declared on the model
+     */
     public record TableStatus(String name, String table, long rows, boolean missing,
                               List<String> missingColumns, List<String> retiredColumns) {}
+
+    /**
+     * Metadata describing a saved portable JSON backup file.
+     *
+     * @param file       backup file path
+     * @param bytes      file size in bytes
+     * @param modifiedAt ISO-8601 last-modified timestamp
+     */
     public record BackupInfo(Path file, long bytes, String modifiedAt) {}
+
+    /**
+     * Overall schema and backup status returned by {@link #status()}.
+     *
+     * @param activeTables   status of every declared resource table
+     * @param retiredTables  existing tables no longer declared in the project
+     * @param pendingActions human-readable schema additions required to match the program
+     * @param backups        available backups sorted newest-first
+     */
     public record DbStatus(List<TableStatus> activeTables, List<String> retiredTables,
                            List<String> pendingActions, List<BackupInfo> backups) {}
+
+    /**
+     * Summary of a {@link #sync(boolean)} operation.
+     *
+     * @param dryRun     {@code true} if no schema changes were applied
+     * @param backupFile safety backup created prior to syncing, or {@code null}
+     * @param actions    applied or planned DDL actions
+     */
     public record SyncResult(boolean dryRun, Path backupFile, List<String> actions) {}
 
     private record Mapping(Model model, Table<Record> table, List<Field<?>> fields) {}
@@ -170,6 +205,12 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return JdbcStorage.class.getClassLoader();
     }
 
+    /**
+     * Validates that {@code url} is a {@code jdbc:} URL free of known unsafe driver parameters.
+     *
+     * @param url JDBC connection string
+     * @throws IOException if the URL is null, malformed, or contains a disallowed parameter
+     */
     public static void validateJdbcUrl(String url) throws IOException {
         if (url == null || !url.startsWith("jdbc:") || url.length() <= "jdbc:".length()) {
             throw new IOException("Expected a valid jdbc: connection URL.");
@@ -228,18 +269,41 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return new AuthStore(this);
     }
 
+    /**
+     * Returns whether the backing database exists (always {@code true} for non-SQLite URLs).
+     *
+     * @return {@code true} if the storage target exists
+     */
     public boolean exists() {
         return sqliteFile == null || Files.isRegularFile(sqliteFile);
     }
 
+    /**
+     * Opens a JDBC connection for internal store collaborators.
+     *
+     * @param create whether to allow creating a missing SQLite database file
+     * @return open JDBC connection
+     * @throws SQLException if connecting fails
+     */
     Connection openConnection(boolean create) throws SQLException {
         return open(create);
     }
 
+    /**
+     * Wraps {@code db} in a jOOQ {@link DSLContext} configured for this storage dialect.
+     *
+     * @param db active JDBC connection
+     * @return jOOQ context
+     */
     DSLContext dsl(Connection db) {
         return context(db);
     }
 
+    /**
+     * Returns the detected jOOQ SQL dialect for this storage backend.
+     *
+     * @return SQL dialect
+     */
     public SQLDialect dialect() {
         return dialect;
     }
@@ -426,6 +490,12 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return ddl;
     }
 
+    /**
+     * Executes a storage {@link Call} (read, list page, or transactional mutation with audit logging).
+     *
+     * @param call storage operation descriptor
+     * @return operation outcome or failure status
+     */
     @Override
     public Result execute(Call call) {
         var mapping = mappings.get(call.model().name());
@@ -650,6 +720,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         @Override public boolean isWrapperFor(Class<?> iface) { return iface.isInstance(this); }
     }
 
+    /** Closes the underlying Hikari connection pool, if initialized. */
     @Override
     public void close() {
         HikariDataSource current;

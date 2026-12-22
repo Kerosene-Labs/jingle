@@ -12,6 +12,13 @@ import java.util.Map;
 final class OpenApi {
     private OpenApi() {}
 
+    /**
+     * Builds an OpenAPI 3.1.0 specification map for all routes and types in {@code program}.
+     *
+     * @param program checked Jingle program
+     * @param title   API title (defaults to {@code "Jingle API"} if {@code null})
+     * @return JSON-serializable OpenAPI document map
+     */
     static Map<String, Object> spec(Program program, String title) {
         var inspection = Inspection.of(program);
         var modelChoices = new LinkedHashMap<String, Map<String, List<String>>>();

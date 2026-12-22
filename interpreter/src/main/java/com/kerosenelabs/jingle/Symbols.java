@@ -30,15 +30,36 @@ final class Symbols {
     private final Set<String> resolving = new HashSet<>();
     private int depth;
 
+    /**
+     * Records a scheduled background job declaration to be linked against resource definitions.
+     *
+     * @param job parsed job declaration
+     */
     void addJob(Job job) {
         pendingJobs.add(job);
     }
 
+    /**
+     * Registers a top-level constant or function declaration for deferred dependency-ordered checking.
+     *
+     * @param name     declaration name token
+     * @param parameters ordered parameter map (empty for shared constants)
+     * @param function {@code true} for a function, {@code false} for a shared constant
+     * @param result   declared return or value type
+     * @param body     parser positioned at the start of the declaration body
+     * @throws SourceError with {@code JGL110} if the name is already declared in this scope
+     */
     void declare(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {
         register(name);
         declarations.put(name.text(), new Declaration(name, parameters, function, result, body));
     }
 
+    /**
+     * Registers an already-resolved Java import binding in this scope.
+     *
+     * @param definition resolved Java binding definition
+     * @throws SourceError with {@code JGL110} if the name is already declared in this scope
+     */
     void declareImport(Definition definition) {
         register(definition.name());
         resolved.put(definition.name().text(), definition);
@@ -54,6 +75,12 @@ final class Symbols {
                 + "' was already declared at " + previous.location() + ".");
     }
 
+    /**
+     * Queues a file import statement to be resolved once all project files are parsed.
+     *
+     * @param statement parsed import AST node
+     * @param path      decoded import path string
+     */
     void requestImport(Import statement, String path) {
         requests.add(new RequestedImport(statement, path));
     }
@@ -152,10 +179,25 @@ final class Symbols {
                 + replacement.file() + ". Use '" + line + "'.", line);
     }
 
+    /**
+     * Type-checks and resolves all declared constants and functions in dependency order.
+     */
     void checkAll() {
         for (var declaration : declarations.values()) resolve(declaration.name(), Set.of());
     }
 
+    /**
+     * Parses and links all pending endpoints and scheduled jobs into a {@link Scope}.
+     *
+     * @param resource resource declaration token, or {@code null} for standalone programs
+     * @param web      whether the resource is marked {@code web}
+     * @param end      last real token of the resource header
+     * @param pending  parsers positioned at each endpoint declaration
+     * @param routes   route table updated to detect overlapping endpoints
+     * @param shapes   project-wide declared response and choice shapes
+     * @param failures collector for recoverable endpoint, response, and job errors
+     * @return linked {@link Scope}
+     */
     Scope link(Token resource, boolean web, Token end, List<Parser> pending, Map<Route, Token> routes,
                Map<String, Shape> shapes, List<SourceError> failures) {
         var endpoints = new ArrayList<Endpoint>();
@@ -205,6 +247,13 @@ final class Symbols {
         return visible;
     }
 
+    /**
+     * Returns all type names declared in or imported into {@code file}.
+     *
+     * @param shapes project-wide declared shapes
+     * @param file   source key of the referencing file
+     * @return sorted set of visible type names
+     */
     Set<String> visibleTypes(Map<String, Shape> shapes, String file) {
         var visible = new TreeSet<String>();
         for (var shape : shapes.values()) if (isVisible(shape.name(), file)) visible.add(shape.name().text());
@@ -222,6 +271,14 @@ final class Symbols {
         if (linked != null) used.add(linked.name());
     }
 
+    /**
+     * Resolves a response type token against project shapes visible to its file.
+     *
+     * @param reference response type token
+     * @param shapes    project-wide declared shapes
+     * @return resolved {@link Shape}
+     * @throws SourceError with {@code JGL203} if the type is missing or not imported
+     */
     Shape responseType(Token reference, Map<String, Shape> shapes) {
         String file = reference.file();
         var shape = shapes.get(reference.text());
@@ -234,6 +291,14 @@ final class Symbols {
                 blocking(type, file));
     }
 
+    /**
+     * Resolves a helper or shared-value reference, recursively checking its declaration if not yet resolved.
+     *
+     * @param reference identifier token at the call or read site
+     * @param locals    local names currently in scope for error suggestions
+     * @return resolved {@link Definition}
+     * @throws SourceError with {@code JGL108}, {@code JGL111}, or {@code JGL112} on missing, circular, or overly nested references
+     */
     Definition resolve(Token reference, Set<String> locals) {
         String name = reference.text();
         String file = reference.file();
@@ -259,10 +324,19 @@ final class Symbols {
         return definition;
     }
 
+    /**
+     * Increments the compile-time reference/call nesting depth and rejects excessive recursion.
+     *
+     * @param token source token used for error reporting
+     * @throws SourceError with {@code JGL112} if nesting depth exceeds 64
+     */
     void enter(Token token) {
         if (++depth > 64) throw new SourceError(token, "JGL112", "Too many nested calls or references.");
     }
 
+    /**
+     * Decrements the compile-time reference/call nesting depth on exit.
+     */
     void leave() {
         depth--;
     }

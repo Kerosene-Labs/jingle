@@ -20,19 +20,39 @@ final class FormDecoder {
 
     private FormDecoder() {}
 
+    /** Runtime failure carrying the HTTP status code for malformed, oversized, or unsupported form inputs. */
     static final class FormException extends RuntimeException {
         private final int status;
 
+        /**
+         * Creates a form decoding exception with an HTTP status code and user-facing message.
+         *
+         * @param status  HTTP status code (e.g. {@code 400}, {@code 413}, {@code 415})
+         * @param message error description
+         */
         FormException(int status, String message) {
             super(message);
             this.status = status;
         }
 
+        /**
+         * Returns the HTTP status code associated with this decoding failure.
+         *
+         * @return HTTP status code
+         */
         int status() {
             return status;
         }
     }
 
+    /**
+     * Decodes a URL-encoded form body into an unmodifiable map of field names to value lists.
+     *
+     * @param body        raw request body
+     * @param contentType request {@code Content-Type} header
+     * @return decoded form parameters
+     * @throws FormException if the body exceeds {@link #MAX_BYTES}, uses an unsupported media type, or is malformed
+     */
     static Map<String, List<String>> decode(String body, String contentType) {
         if (body == null || body.isEmpty()) {
             return Map.of();
@@ -68,6 +88,13 @@ final class FormDecoder {
         return Collections.unmodifiableMap(frozen);
     }
 
+    /**
+     * Percent-decodes a single URL path segment as strict UTF-8 without treating {@code '+'} as a space.
+     *
+     * @param raw raw path segment
+     * @return decoded segment text
+     * @throws FormException if percent-encoding or UTF-8 bytes are invalid
+     */
     static String decodePathSegment(String raw) {
         return decodeComponent(raw, false);
     }

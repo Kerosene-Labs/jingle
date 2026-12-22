@@ -28,14 +28,32 @@ final class Wording {
         return out.isEmpty() ? name : out.toString();
     }
 
+    /**
+     * Formats an identifier into a capitalized UI label.
+     *
+     * @param name source identifier
+     * @return capitalized label
+     */
     static String label(String name) {
         return sentence(words(name));
     }
 
+    /**
+     * Capitalizes the first character of {@code words}.
+     *
+     * @param words phrase to capitalize
+     * @return sentence-cased string
+     */
     static String sentence(String words) {
         return words.isEmpty() ? words : Character.toUpperCase(words.charAt(0)) + words.substring(1);
     }
 
+    /**
+     * Converts {@code words} into a lowercase hyphenated URL slug.
+     *
+     * @param words phrase to slugify
+     * @return URL-safe slug
+     */
     static String slug(String words) {
         return words.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-");
     }

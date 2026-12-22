@@ -132,7 +132,9 @@
 
         const hadDrawer = Boolean(target.querySelector(".jingle-drawer"));
         const response = String(evt.detail.serverResponse || "");
-        const hasIncomingDrawer = response.includes("jingle-drawer");
+        const parsed = document.createElement("template");
+        parsed.innerHTML = response;
+        const hasIncomingDrawer = Boolean(parsed.content.querySelector(".jingle-drawer"));
 
         if (hadDrawer && hasIncomingDrawer) {
             target.classList.add("jingle-drawer-no-enter");

@@ -14,13 +14,44 @@ import java.util.stream.Collectors;
 
 /** Resolve names by source identity, including shadowing, private helpers and response fields. */
 public final class SemanticTools {
+    /**
+     * Selected declaration and the exact occurrence span under a cursor position.
+     *
+     * @param declaration resolved symbol declaration
+     * @param site        occurrence span containing the cursor
+     */
     public record Selection(Symbol declaration, Span site) {}
+
+    /**
+     * Completion item returned for editor autocomplete.
+     *
+     * @param name   identifier to insert
+     * @param kind   semantic symbol kind
+     * @param detail signature or type detail string
+     */
     public record Completion(String name, Kind kind, String detail) {}
+
+    /**
+     * Active call signature and zero-based parameter index for signature help.
+     *
+     * @param function        resolved function signature
+     * @param activeParameter zero-based index of the active parameter
+     */
     public record SignatureHelp(Signature function, int activeParameter) {
+        /**
+         * Formats each parameter as {@code name as Type}.
+         *
+         * @return formatted parameter labels in declaration order
+         */
         public List<String> labels() {
             return function.parameters().stream().map(p -> p.name() + " as " + p.type()).toList();
         }
 
+        /**
+         * Formats the full function signature header.
+         *
+         * @return display label for the function signature
+         */
         public String label() {
             return "function " + function.name() + "(" + String.join(", ", labels()) + ") returns " + function.resultType();
         }
@@ -30,6 +61,11 @@ public final class SemanticTools {
     private final Map<String, List<Selection>> occurrences = new HashMap<>();
     private final Map<Span, List<Symbol>> members = new HashMap<>();
 
+    /**
+     * Indexes declarations, members, and references from {@code analysis} for position-based queries.
+     *
+     * @param analysis checked static analysis snapshot
+     */
     public SemanticTools(StaticAnalysis analysis) {
         this.analysis = analysis;
         for (var symbol : analysis.model().symbols()) {
@@ -39,12 +75,24 @@ public final class SemanticTools {
         for (var ref : analysis.model().references()) index(analysis.declaration(ref.target()), ref.at());
     }
 
+    /**
+     * Returns the underlying semantic model.
+     *
+     * @return semantic model from the backed analysis
+     */
     SemanticModel model() { return analysis.model(); }
 
     private void index(Symbol symbol, Span site) {
         occurrences.computeIfAbsent(site.file(), ignored -> new ArrayList<>()).add(new Selection(symbol, site));
     }
 
+    /**
+     * Finds the innermost symbol occurrence at {@code position} in {@code file}.
+     *
+     * @param file     project-relative file path
+     * @param position zero-based cursor position
+     * @return matching selection if present
+     */
     public Optional<Selection> at(String file, Position position) {
         // A path placeholder lies inside the larger endpoint template.
         Selection result = null;
@@ -55,6 +103,12 @@ public final class SemanticTools {
         return Optional.ofNullable(result);
     }
 
+    /**
+     * Formats a concise Jingle-syntax declaration signature for {@code symbol}.
+     *
+     * @param symbol declared symbol
+     * @return formatted signature text
+     */
     public String signature(Symbol symbol) {
         String name = symbol.name();
         return switch (symbol.kind()) {
@@ -89,6 +143,14 @@ public final class SemanticTools {
         return Optional.of(help(function, current.positions(), point));
     }
 
+    /**
+     * Resolves signature help from diagnostic call metadata when full semantic analysis failed.
+     *
+     * @param errors source errors from a failed check
+     * @param file   project-relative file path
+     * @param point  zero-based cursor position
+     * @return signature help if {@code point} is inside a recorded call's argument list
+     */
     public static Optional<SignatureHelp> signatureAt(List<SourceError> errors, String file, Position point) {
         for (var error : errors) {
             var call = error.call();
@@ -109,6 +171,13 @@ public final class SemanticTools {
         return new SignatureHelp(signature, Math.min(active, signature.parameters().size() - 1));
     }
 
+    /**
+     * Formats multi-line hover documentation for {@code symbol}, including effects, purity,
+     * captured constants, and endpoint access details.
+     *
+     * @param symbol declared symbol
+     * @return plain-text hover description
+     */
     public String hover(Symbol symbol) {
         String text = signature(symbol);
         if (symbol.kind() == Kind.FUNCTION) {
@@ -159,6 +228,13 @@ public final class SemanticTools {
         return List.copyOf(visible.values());
     }
 
+    /**
+     * Collects all source spans referencing {@code symbol}.
+     *
+     * @param symbol             target declaration
+     * @param includeDeclaration whether to include {@code symbol}'s declaration span
+     * @return immutable list of matching source spans
+     */
     public List<Span> references(Symbol symbol, boolean includeDeclaration) {
         var result = new ArrayList<Span>();
         if (includeDeclaration) result.add(symbol.at());

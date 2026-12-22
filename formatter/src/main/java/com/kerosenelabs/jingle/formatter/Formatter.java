@@ -29,6 +29,13 @@ public final class Formatter {
 
     private Formatter() {}
 
+    /**
+     * Formats Jingle source text canonically with 4-space indentation, LF line endings,
+     * normalized token spacing, and no trailing blank lines.
+     *
+     * @param source raw Jingle source text, or {@code null}
+     * @return canonically formatted source text, or an empty string if {@code source} is blank
+     */
     public static String format(String source) {
         if (source == null || source.isEmpty()) return "";
         String[] rawLines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n", -1);

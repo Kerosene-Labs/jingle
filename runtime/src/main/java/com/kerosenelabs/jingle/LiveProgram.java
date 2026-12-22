@@ -20,8 +20,15 @@ import java.util.stream.Stream;
  * rejected without taking down the last good running version.
  */
 final class LiveProgram implements Closeable {
+    /** Callback used to recompile and load a {@link Program} from project sources. */
     @FunctionalInterface
     interface Loader {
+        /**
+         * Compiles and returns the updated {@link Program}.
+         *
+         * @return newly loaded program
+         * @throws IOException if loading or checking fails
+         */
         Program load() throws IOException;
     }
 
@@ -36,6 +43,16 @@ final class LiveProgram implements Closeable {
     private volatile Thread watcher;
     private volatile Map<Path, String> lastState;
 
+    /**
+     * Creates a live-reloading program holder for {@code project}.
+     *
+     * @param project   project root directory
+     * @param initial   initial checked program
+     * @param initialUi initial web UI built from {@code initial}
+     * @param loader    loader invoked on detected source changes
+     * @param uiFactory factory creating a new {@link WebUi} on successful reload
+     * @param log       structured server logger
+     */
     LiveProgram(Path project, Program initial, WebUi initialUi, Loader loader,
                 Function<Program, WebUi> uiFactory, ServerLog log) {
         this.project = project.toAbsolutePath().normalize();
@@ -46,18 +63,39 @@ final class LiveProgram implements Closeable {
         this.lastState = scan(this.project);
     }
 
+    /**
+     * Evaluates an API input against the currently active {@link Program} snapshot.
+     *
+     * @param input request input
+     * @return evaluation outcome
+     */
     Program.Outcome evaluate(Program.Input input) {
         return current.get().program().evaluate(input);
     }
 
+    /**
+     * Returns the currently active {@link WebUi} snapshot.
+     *
+     * @return active web UI
+     */
     WebUi webUi() {
         return current.get().webUi();
     }
 
+    /**
+     * Returns the currently active {@link Program} snapshot.
+     *
+     * @return active program
+     */
     Program program() {
         return current.get().program();
     }
 
+    /**
+     * Starts the virtual-thread file polling loop if not already running.
+     *
+     * @param pollMillis interval between filesystem scans in milliseconds
+     */
     void start(long pollMillis) {
         if (!running.compareAndSet(false, true)) return;
         watcher = Thread.ofVirtual().name("jingle-watch").start(() -> {
@@ -99,6 +137,7 @@ final class LiveProgram implements Closeable {
         }
     }
 
+    /** Stops the background file watcher thread. */
     @Override
     public void close() {
         running.set(false);
@@ -106,6 +145,12 @@ final class LiveProgram implements Closeable {
         if (thread != null) thread.interrupt();
     }
 
+    /**
+     * Scans {@code resources/} and {@code types/} under {@code root} for {@code .jgl} files without following symlinks.
+     *
+     * @param root project root directory
+     * @return sorted map of file path to {@code mtime:size} fingerprint
+     */
     static Map<Path, String> scan(Path root) {
         var result = new TreeMap<Path, String>();
         Path normalizedRoot = root.toAbsolutePath().normalize();

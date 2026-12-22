@@ -49,41 +49,121 @@ final class LocalServer extends RequestHandler {
     private volatile WebUi.AuditReader auditReader;
     private volatile boolean hsts;
 
+    /**
+     * Attaches an {@link WebUi.AuditReader} to enable the {@code /api/_audit} endpoint.
+     *
+     * @param reader audit log reader
+     * @return this server instance
+     */
     public LocalServer withAuditReader(WebUi.AuditReader reader) {
         this.auditReader = reader;
         return this;
     }
 
+    /**
+     * Creates a server without a web UI, OpenAPI spec, shared access, or user auth store.
+     *
+     * @param service program evaluator
+     * @param json    JSON mapper
+     * @param log     structured server logger
+     */
     LocalServer(Function<Program.Input, Program.Outcome> service, ObjectMapper json, ServerLog log) {
         this(service, new Console(false), () -> null, () -> null, json, log, null, () -> null, null);
     }
 
+    /**
+     * Creates a server with a static {@link WebUi} and no shared access or user auth store.
+     *
+     * @param service program evaluator
+     * @param webUi   web console UI
+     * @param json    JSON mapper
+     * @param log     structured server logger
+     */
     LocalServer(Function<Program.Input, Program.Outcome> service, WebUi webUi, ObjectMapper json, ServerLog log) {
         this(service, new Console(false), () -> webUi, () -> null, json, log, null, () -> null, null);
     }
 
+    /**
+     * Creates a server with a static {@link WebUi} and optional {@link SharedAccess}.
+     *
+     * @param service program evaluator
+     * @param console terminal color helper
+     * @param webUi   web console UI
+     * @param json    JSON mapper
+     * @param log     structured server logger
+     * @param access  optional shared password guard
+     */
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, WebUi webUi, ObjectMapper json,
                 ServerLog log, SharedAccess access) {
         this(service, console, () -> webUi, () -> null, json, log, access, () -> null, null);
     }
 
+    /**
+     * Creates a server with dynamic {@link WebUi} and OpenAPI suppliers.
+     *
+     * @param service program evaluator
+     * @param console terminal color helper
+     * @param webUi   supplier for the active web UI
+     * @param openApi supplier for the OpenAPI specification map
+     * @param json    JSON mapper
+     * @param log     structured server logger
+     * @param access  optional shared password guard
+     */
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
                 Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access) {
         this(service, console, webUi, openApi, json, log, access, () -> null, null);
     }
 
+    /**
+     * Creates a server with a fixed {@link AuthStore}.
+     *
+     * @param service program evaluator
+     * @param console terminal color helper
+     * @param webUi   supplier for the active web UI
+     * @param openApi supplier for the OpenAPI specification map
+     * @param json    JSON mapper
+     * @param log     structured server logger
+     * @param access  optional shared password guard
+     * @param auth    user and session store
+     */
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
                 Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access,
                 AuthStore auth) {
         this(service, console, webUi, openApi, json, log, access, () -> auth, null);
     }
 
+    /**
+     * Creates a server with a fixed {@link AuthStore} and {@link Program} supplier.
+     *
+     * @param service         program evaluator
+     * @param console         terminal color helper
+     * @param webUi           supplier for the active web UI
+     * @param openApi         supplier for the OpenAPI specification map
+     * @param json            JSON mapper
+     * @param log             structured server logger
+     * @param access          optional shared password guard
+     * @param auth            user and session store
+     * @param programSupplier supplier for the active {@link Program}
+     */
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
                 Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access,
                 AuthStore auth, Supplier<Program> programSupplier) {
         this(service, console, webUi, openApi, json, log, access, () -> auth, programSupplier);
     }
 
+    /**
+     * Creates a server with suppliers for {@link WebUi}, OpenAPI, {@link AuthStore}, and {@link Program}.
+     *
+     * @param service         program evaluator
+     * @param console         terminal color helper
+     * @param webUi           supplier for the active web UI
+     * @param openApi         supplier for the OpenAPI specification map
+     * @param json            JSON mapper
+     * @param log             structured server logger
+     * @param access          optional shared password guard
+     * @param authSupplier    supplier for the active {@link AuthStore}
+     * @param programSupplier supplier for the active {@link Program}
+     */
     LocalServer(Function<Program.Input, Program.Outcome> service, Console console, Supplier<WebUi> webUi,
                 Supplier<Map<String, Object>> openApi, ObjectMapper json, ServerLog log, SharedAccess access,
                 Supplier<AuthStore> authSupplier, Supplier<Program> programSupplier) {
@@ -100,10 +180,29 @@ final class LocalServer extends RequestHandler {
         this.accessPolicy = new AccessPolicy(log);
     }
 
+    /**
+     * Binds an HTTPS listener on {@code address:port} with {@code "dev"} banner version and serves requests until stopped.
+     *
+     * @param address bind address
+     * @param port    TCP port ({@code 0} for ephemeral)
+     * @param tls     TLS identity
+     * @param out     startup banner stream
+     * @throws IOException if binding or installing the Kindling handler fails
+     */
     void serve(InetAddress address, int port, LocalTls tls, PrintStream out) throws IOException {
         serve(address, port, tls, out, "dev");
     }
 
+    /**
+     * Binds an HTTPS listener on {@code address:port} and serves requests until stopped.
+     *
+     * @param address bind address
+     * @param port    TCP port ({@code 0} for ephemeral)
+     * @param tls     TLS identity
+     * @param out     startup banner stream
+     * @param version version label printed in the startup banner
+     * @throws IOException if validation, binding, or installing the Kindling handler fails
+     */
     void serve(InetAddress address, int port, LocalTls tls, PrintStream out, String version) throws IOException {
         if (!address.isLoopbackAddress() && (tls.certificate() != null || access == null)) {
             throw new IOException("A non-loopback listener requires a configured TLS identity and shared access.");
@@ -141,6 +240,12 @@ final class LocalServer extends RequestHandler {
         }
     }
 
+    /**
+     * Accepts all incoming HTTP requests for dispatch.
+     *
+     * @param request incoming Kindling HTTP request
+     * @return always {@code true}
+     */
     @Override
     public boolean accepts(HttpRequest request) {
         return true;
@@ -184,6 +289,12 @@ final class LocalServer extends RequestHandler {
         return name.startsWith("req:") ? name.substring(4) : name;
     }
 
+    /**
+     * Handles an incoming HTTP request under the inflight concurrency bound.
+     *
+     * @param request incoming Kindling HTTP request
+     * @return HTTP response to send to the client
+     */
     @Override
     public HttpResponse handle(HttpRequest request) {
         long started = System.nanoTime();
@@ -383,13 +494,13 @@ final class LocalServer extends RequestHandler {
             // HTML forms can post across sites without a CORS preflight; always verify Sec-Fetch-Site and Origin/Host.
             boolean refused = !method.equals("GET")
                     && (!allowsSharedWrite(request) || (access != null && !hasBrowserOrigin(request)));
-            var response = webResponse(id, refused ? activeUi.failure(403, hxRequest)
+            var response = webResponse(id, refused ? activeUi.failure(403, hxRequest, principal)
                     : activeUi.handle(method, target, request.getContent(), request.getHeader("Content-Type"), hxRequest, principal));
             log.webRequest(id, method, route, response.status(), System.nanoTime() - started);
             return response.http();
         } catch (Exception e) {
             log.requestFailed(id, method, route, e, System.nanoTime() - started);
-            return webResponse(id, activeUi.failure(500, hxRequest)).http();
+            return webResponse(id, activeUi.failure(500, hxRequest, principal)).http();
         }
     }
 
@@ -477,10 +588,25 @@ final class LocalServer extends RequestHandler {
         return responseHeaders(id, true, hsts);
     }
 
+    /**
+     * Builds standard security and request-tracking response headers without HSTS.
+     *
+     * @param id      request ID
+     * @param noStore {@code true} to include {@code Cache-Control: no-store}
+     * @return mutable header map
+     */
     static HashMap<String, String> responseHeaders(String id, boolean noStore) {
         return responseHeaders(id, noStore, false);
     }
 
+    /**
+     * Builds standard security and request-tracking response headers.
+     *
+     * @param id      request ID
+     * @param noStore {@code true} to include {@code Cache-Control: no-store}
+     * @param hsts    {@code true} to include {@code Strict-Transport-Security}
+     * @return mutable header map
+     */
     static HashMap<String, String> responseHeaders(String id, boolean noStore, boolean hsts) {
         var headers = new HashMap<String, String>();
         headers.put(REQUEST_ID, id);
@@ -494,6 +620,17 @@ final class LocalServer extends RequestHandler {
         return failure(id, status, code, true, basicChallenge, hsts);
     }
 
+    /**
+     * Builds a structured JSON error response with standard security headers.
+     *
+     * @param id             request ID
+     * @param status         HTTP error status
+     * @param code           machine-readable error code
+     * @param noStore        {@code true} to include {@code Cache-Control: no-store}
+     * @param basicChallenge {@code true} to emit {@code WWW-Authenticate} on 401 responses
+     * @param hsts           {@code true} to include {@code Strict-Transport-Security}
+     * @return JSON error response
+     */
     static HttpResponse failure(String id, HttpStatus status, String code, boolean noStore,
                                 boolean basicChallenge, boolean hsts) {
         var headers = responseHeaders(id, noStore, hsts);

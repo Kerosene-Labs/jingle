@@ -11,6 +11,14 @@ import java.util.List;
 final class ResponseChecker {
     private ResponseChecker() {}
 
+    /**
+     * Recursively verifies that all typed success returns in {@code block} match the endpoint's
+     * declared response shape, appending any mismatches to {@code failures}.
+     *
+     * @param endpoint endpoint declaring the expected response shape
+     * @param block    response block to inspect
+     * @param failures collector for field mismatch diagnostics
+     */
     static void check(Endpoint endpoint, Block block, List<SourceError> failures) {
         switch (block.result()) {
             case Match match -> match.arms().values().forEach(arm -> check(endpoint, arm, failures));

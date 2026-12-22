@@ -29,10 +29,22 @@ final class JobScheduler implements Closeable {
             this.delegate = delegate;
         }
 
+        /**
+         * Parses a 5-field cron expression.
+         *
+         * @param expression cron expression string
+         * @return parsed cron schedule
+         */
         static Cron parse(String expression) {
             return new Cron(CronSchedule.parseCron(expression));
         }
 
+        /**
+         * Checks whether {@code time} matches this cron expression.
+         *
+         * @param time UTC timestamp to test
+         * @return {@code true} if the job should trigger at {@code time}
+         */
         boolean matches(ZonedDateTime time) {
             return delegate.matches(time);
         }
@@ -48,6 +60,13 @@ final class JobScheduler implements Closeable {
     private final List<ScheduledFuture<?>> futures = new ArrayList<>();
     private volatile boolean closed;
 
+    /**
+     * Creates a scheduler for the declared {@code jobs}, resolving the active {@link Program} per run.
+     *
+     * @param jobs            inspected scheduled jobs
+     * @param programSupplier supplier returning the current {@link Program}
+     * @param err             stream for job failure diagnostics
+     */
     JobScheduler(List<Inspection.Job> jobs, Supplier<Program> programSupplier, PrintStream err) {
         this.programSupplier = programSupplier;
         this.err = err;
@@ -64,14 +83,27 @@ final class JobScheduler implements Closeable {
         }
     }
 
+    /**
+     * Parses a fixed-interval schedule string (for example {@code "every 5m"}), or {@code null} for cron schedules.
+     *
+     * @param schedule schedule declaration
+     * @return interval duration, or {@code null} if not an interval
+     */
     static Duration parseInterval(String schedule) {
         return CronSchedule.parseInterval(schedule);
     }
 
+    /**
+     * Parses a cron schedule declaration into a {@link Cron} matcher.
+     *
+     * @param schedule schedule declaration
+     * @return parsed cron schedule
+     */
     static Cron parseCronSchedule(String schedule) {
         return new Cron(CronSchedule.parseSchedule(schedule));
     }
 
+    /** Starts fixed-rate interval timers and minute-aligned cron ticks unless already closed. */
     void start() {
         if (closed || entries.isEmpty()) return;
         for (var entry : entries) {
@@ -87,10 +119,16 @@ final class JobScheduler implements Closeable {
         }
     }
 
+    /** Evaluates all cron-scheduled jobs against the current UTC minute. */
     void tickCron() {
         tickCronAt(ZonedDateTime.now(ZoneOffset.UTC));
     }
 
+    /**
+     * Evaluates all cron-scheduled jobs against {@code now} and dispatches matches.
+     *
+     * @param now timestamp to evaluate
+     */
     void tickCronAt(ZonedDateTime now) {
         for (var entry : entries) {
             if (entry.cron() != null && entry.cron().matches(now)) {
@@ -141,22 +179,46 @@ final class JobScheduler implements Closeable {
         }
     }
 
+    /**
+     * Returns the number of completed runs for {@code job}.
+     *
+     * @param job scheduled job descriptor
+     * @return completed run count
+     */
     long runs(Inspection.Job job) {
         return entries.stream().filter(e -> e.job().equals(job)).findFirst().orElseThrow().runs().get();
     }
 
+    /**
+     * Returns the number of failed runs for {@code job}.
+     *
+     * @param job scheduled job descriptor
+     * @return failed run count
+     */
     long failures(Inspection.Job job) {
         return entries.stream().filter(e -> e.job().equals(job)).findFirst().orElseThrow().failures().get();
     }
 
+    /**
+     * Returns the number of runs skipped due to overlap for {@code job}.
+     *
+     * @param job scheduled job descriptor
+     * @return skipped run count
+     */
     long skipped(Inspection.Job job) {
         return entries.stream().filter(e -> e.job().equals(job)).findFirst().orElseThrow().skipped().get();
     }
 
+    /**
+     * Returns the number of registered jobs in this scheduler.
+     *
+     * @return registered job count
+     */
     int size() {
         return entries.size();
     }
 
+    /** Cancels pending scheduled triggers and shuts down the scheduler timer thread. */
     @Override
     public void close() {
         closed = true;

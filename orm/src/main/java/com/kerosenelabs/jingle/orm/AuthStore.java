@@ -69,6 +69,11 @@ public final class AuthStore {
     /** Public user projection—never contains a password hash. */
     public record User(String id, String email, String role) {}
 
+    /**
+     * Creates an {@link AuthStore} backed by {@code storage}.
+     *
+     * @param storage JDBC storage instance owning the auth tables
+     */
     AuthStore(JdbcStorage storage) {
         this.storage = storage;
     }
@@ -82,6 +87,11 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Ensures {@code _jingle_users} and {@code _jingle_sessions} tables exist in the database.
+     *
+     * @param sql active jOOQ context
+     */
     static void ensureTables(DSLContext sql) {
         sql.createTableIfNotExists(USERS)
                 .column(USER_ID.getName(), SQLDataType.VARCHAR.nullable(false))
@@ -101,6 +111,12 @@ public final class AuthStore {
                 .execute();
     }
 
+    /**
+     * Checks whether at least one user exists in {@code _jingle_users}.
+     *
+     * @return {@code true} if one or more users exist, {@code false} if empty or unavailable
+     * @throws IOException if the underlying check unexpectedly fails
+     */
     public boolean hasUsers() throws IOException {
         try (var db = storage.openConnection(false)) {
             var sql = storage.dsl(db);
@@ -110,6 +126,16 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Registers a new user with a normalized email, hashed password, and role.
+     *
+     * @param email    user email address
+     * @param password plaintext password (1 to {@link #MAX_PASSWORD_LENGTH} characters)
+     * @param role     user role (defaults to {@code "user"} when blank)
+     * @return the newly created public user projection
+     * @throws IOException              if the user already exists or cannot be persisted
+     * @throws IllegalArgumentException if email or password validation fails
+     */
     public User addUser(String email, String password, String role) throws IOException {
         String normalizedEmail = normalizeEmail(email);
         if (password == null || password.isEmpty()) {
@@ -138,6 +164,12 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Lists all registered users ordered alphabetically by email.
+     *
+     * @return immutable list of public user projections
+     * @throws IOException if the user table cannot be queried
+     */
     public List<User> listUsers() throws IOException {
         try (var db = storage.openConnection(false)) {
             var sql = storage.dsl(db);
@@ -150,6 +182,13 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Deletes a user by email along with all of their active sessions.
+     *
+     * @param email user email address
+     * @return {@code true} if the user existed and was removed
+     * @throws IOException if the deletion fails
+     */
     public boolean removeUser(String email) throws IOException {
         String normalizedEmail = normalizeEmail(email);
         try (var db = storage.openConnection(false)) {
@@ -166,6 +205,14 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Verifies credentials against stored PBKDF2 password hashes using constant-time work on misses.
+     *
+     * @param email    user email address
+     * @param password plaintext password
+     * @return matching {@link User} if credentials are valid, otherwise empty
+     * @throws IOException if the database query fails
+     */
     public Optional<User> authenticate(String email, String password) throws IOException {
         if (email == null || password == null || password.isEmpty() || password.length() > MAX_PASSWORD_LENGTH) {
             return Optional.empty();
@@ -197,6 +244,14 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Creates a new opaque session token for {@code user}, evicting expired or oldest excess sessions.
+     *
+     * @param user authenticated user
+     * @param ttl  session lifetime duration
+     * @return raw URL-safe Base64 session token to present to the client
+     * @throws IOException if the session cannot be persisted
+     */
     public String createSession(User user, Duration ttl) throws IOException {
         byte[] bytes = new byte[TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
@@ -227,6 +282,13 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Looks up a valid, non-expired session by its raw token, deleting it if expired.
+     *
+     * @param rawToken raw session token
+     * @return the owning {@link User}, or empty if missing or expired
+     * @throws IOException if the database query fails
+     */
     public Optional<User> findSession(String rawToken) throws IOException {
         if (rawToken == null || rawToken.isBlank() || rawToken.length() > MAX_PASSWORD_LENGTH) return Optional.empty();
         String tokenHash = sha256(rawToken);
@@ -250,6 +312,12 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Revokes the session matching {@code rawToken}, if present.
+     *
+     * @param rawToken raw session token
+     * @throws IOException if the deletion fails
+     */
     public void deleteSession(String rawToken) throws IOException {
         if (rawToken == null || rawToken.isBlank() || rawToken.length() > MAX_PASSWORD_LENGTH) return;
         String tokenHash = sha256(rawToken);
@@ -299,6 +367,12 @@ public final class AuthStore {
         Arrays.fill(derived, (byte) 0);
     }
 
+    /**
+     * Hashes {@code password} using PBKDF2-HMAC-SHA256 with a random 16-byte salt.
+     *
+     * @param password plaintext password
+     * @return encoded {@code pbkdf2$iterations$salt$hash} string
+     */
     static String hashPassword(String password) {
         byte[] salt = new byte[SALT_BYTES];
         RANDOM.nextBytes(salt);
@@ -309,6 +383,13 @@ public final class AuthStore {
         return encoded;
     }
 
+    /**
+     * Verifies {@code password} against an encoded PBKDF2 hash string in constant time.
+     *
+     * @param password plaintext password
+     * @param stored   encoded hash string produced by {@link #hashPassword(String)}
+     * @return {@code true} if the password matches
+     */
     static boolean verifyPassword(String password, String stored) {
         if (stored == null || password == null || password.length() > MAX_PASSWORD_LENGTH) return false;
         String[] parts = stored.split("\\$");

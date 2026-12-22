@@ -41,8 +41,17 @@ public final class WebUi {
     static final String ASSET_VERSION = Integer.toHexString(
             31 * (31 * HTMX_JS.hashCode() + CONSOLE_JS.hashCode()) + STYLES_CSS.hashCode());
 
+    /** Callback for reading persisted audit log entries into the web console. */
     @FunctionalInterface
     public interface AuditReader {
+        /**
+         * Reads recent audit entries newest-first, optionally filtered by resource and/or record ID.
+         *
+         * @param resource optional resource name filter
+         * @param recordId optional record ID filter
+         * @param limit    maximum number of entries to return
+         * @return matching audit entries
+         */
         List<com.kerosenelabs.jingle.Storage.AuditEntry> read(String resource, String recordId, int limit);
     }
 
@@ -67,6 +76,12 @@ public final class WebUi {
                 .anyMatch(a -> "public".equals(a.operation().access()));
     }
 
+    /**
+     * Attaches an {@link AuditReader} to enable the {@code /web/_audit} feed and drawer history panels.
+     *
+     * @param reader audit log reader, or {@code null} to disable audit views
+     * @return this {@link WebUi} instance
+     */
     public WebUi withAuditReader(AuditReader reader) {
         this.auditReader = reader;
         this.renderer.setHasAudit(reader != null);
@@ -92,7 +107,11 @@ public final class WebUi {
         var segments = parseSegments(target);
         if (segments == null || segments.isEmpty() || !segments.getFirst().equals("web")) return "public";
         if (segments.size() == 1 || (segments.size() == 2 && segments.get(1).isEmpty())) {
-            if (console.sections().size() == 1) return "public";
+            if (console.sections().size() == 1) {
+                var sole = console.sections().getFirst();
+                var entry = isCollection(sole) ? findAction(sole, "GET", false) : sole.first();
+                return entry == null ? "public" : entry.operation().access();
+            }
             return hasAnyPublicAction ? "public" : "authenticated";
         }
         if (segments.size() == 3 && segments.get(1).equals("_assets")) return "public";
@@ -133,10 +152,31 @@ public final class WebUi {
         return action == null ? "public" : action.operation().access();
     }
 
+    /**
+     * Handles a {@code /web} console request using the default CLI principal.
+     *
+     * @param method      HTTP method
+     * @param target      request target path and optional query string
+     * @param body        request body, or {@code null}
+     * @param contentType request {@code Content-Type} header, or {@code null}
+     * @param hxRequest   {@code true} when handling an HTMX partial request
+     * @return rendered {@link WebResponse}
+     */
     public WebResponse handle(String method, String target, String body, String contentType, boolean hxRequest) {
         return handle(method, target, body, contentType, hxRequest, Program.Principal.CLI);
     }
 
+    /**
+     * Handles a {@code /web} console request on behalf of {@code principal}.
+     *
+     * @param method      HTTP method
+     * @param target      request target path and optional query string
+     * @param body        request body, or {@code null}
+     * @param contentType request {@code Content-Type} header, or {@code null}
+     * @param hxRequest   {@code true} when handling an HTMX partial request
+     * @param principal   authenticated caller, or {@code null} to default to CLI
+     * @return rendered {@link WebResponse}
+     */
     public WebResponse handle(String method, String target, String body, String contentType, boolean hxRequest,
                               Program.Principal principal) {
         Program.Principal caller = principal == null ? Program.Principal.CLI : principal;
@@ -231,17 +271,33 @@ public final class WebUi {
 
     /** The answer when the transport refuses or fails a console request before this class can respond. */
     public WebResponse failure(int status, boolean hxRequest) {
+        return failure(status, hxRequest, Program.Principal.ANONYMOUS);
+    }
+
+    /**
+     * Renders an HTML error page (or HTMX fragment) scoped to the caller's principal so navigation
+     * never leaks unauthorized sections or the admin Audit log link.
+     *
+     * @param status    HTTP status code ({@code 401}, {@code 403}, {@code 404}, or {@code 500})
+     * @param hxRequest {@code true} when responding to an HTMX partial request
+     * @param principal authenticated caller, or {@code null} for anonymous
+     * @return formatted HTML error response
+     */
+    public WebResponse failure(int status, boolean hxRequest, Program.Principal principal) {
+        Program.Principal caller = principal == null ? Program.Principal.ANONYMOUS : principal;
         String heading = switch (status) {
             case 401 -> "Please sign in first";
-            case 403 -> "This form was sent from another site";
+            case 403 -> caller.isAuthenticated() ? "You don't have permission to do that" : "This form was sent from another site";
+            case 404 -> "We couldn't find that page";
             default -> "Something went wrong on our side";
         };
         String detail = switch (status) {
             case 401 -> "Sign in to continue.";
-            case 403 -> "Open the page here and fill it in again.";
+            case 403 -> caller.isAuthenticated() ? "Ask an administrator if you need access." : "Open the page here and fill it in again.";
+            case 404 -> "Check the address and try again.";
             default -> "Reload the page and try again.";
         };
-        return html(status, hxRequest ? HtmlRenderer.problemPanel(heading, detail) : renderer.message(heading, detail));
+        return html(status, hxRequest ? HtmlRenderer.problemPanel(heading, detail) : renderer.message(heading, detail, caller));
     }
 
     private WebResponse authFailure(Program.Principal caller, boolean hxRequest) {
@@ -404,6 +460,14 @@ public final class WebUi {
         return replace != null ? replace : findAction(section, "PATCH", true);
     }
 
+    private static Console.Action findEditAction(Console.Section section, Program.Principal caller) {
+        var replace = findAction(section, "PUT", true);
+        if (replace != null && caller.allows(replace.operation().access())) return replace;
+        var update = findAction(section, "PATCH", true);
+        if (update != null && caller.allows(update.operation().access())) return update;
+        return replace != null ? replace : update;
+    }
+
     private WebResponse openCollection(Console.Section section, Program.Principal caller, boolean hxRequest) {
         var listAction = findAction(section, "GET", false);
         if (!caller.allows(listAction.operation().access())) return authFailure(caller, hxRequest);
@@ -418,9 +482,11 @@ public final class WebUi {
                 extraLinks.add(Map.of("href", action.href(section), "label", action.label()));
             }
         }
+        var findAction = findAction(section, "GET", true);
+        boolean canFind = findAction != null && caller.allows(findAction.operation().access());
         var outcome = program.evaluate(new Program.Input(
                 Program.Method.GET, listAction.operation().path() + "?limit=100", null, "application/json", caller));
-        String tableHtml = renderer.collectionTable(section, outcome, false);
+        String tableHtml = renderer.collectionTable(section, outcome, false, canFind);
         return html(pageStatus(outcome), renderer.collection(section, tableHtml, createAction, extraLinks, caller));
     }
 
@@ -435,7 +501,7 @@ public final class WebUi {
 
     private WebResponse openRecordDrawer(Console.Section section, String recordId, Program.Principal caller, boolean hxRequest) {
         var findAction = findAction(section, "GET", true);
-        var editAction = findEditAction(section);
+        var editAction = findEditAction(section, caller);
         var deleteAction = findAction(section, "DELETE", true);
         if (findAction == null) return notFound(caller);
         if (!caller.allows(findAction.operation().access())) return authFailure(caller, hxRequest);
@@ -443,8 +509,11 @@ public final class WebUi {
         var outcome = program.evaluate(new Program.Input(
                 Program.Method.GET, Program.API_PREFIX + "/" + section.slug() + "/" + encodedId, null, "application/json", caller));
         if (outcome.response().status() >= 400) {
-            return html(pageStatus(outcome), renderer.drawer("Record not found",
-                    HtmlRenderer.problem("We couldn't find that record", "It may have been deleted.", ""), null, null, null));
+            int st = pageStatus(outcome);
+            String title = st == 404 ? "Record not found" : "Couldn't load record";
+            String heading = st == 404 ? "We couldn't find that record" : "We couldn't load that record";
+            String detail = st == 404 ? "It may have been deleted." : (st == 403 ? "Ask an administrator if you need access." : "Try again in a moment.");
+            return html(st, renderer.drawer(title, HtmlRenderer.problem(heading, detail, ""), null, null, null));
         }
         var record = outcome.response().body();
         String title = (findAction.noun() == null ? "Record" : Wording.sentence(findAction.noun()))

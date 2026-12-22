@@ -26,6 +26,15 @@ final class MavenResolver {
             "central", "default", "https://repo.maven.apache.org/maven2/")
             .setSnapshotPolicy(new RepositoryPolicy(false, "never", "fail")).build();
 
+    /**
+     * Resolves Maven artifacts from Maven Central into {@code cache}.
+     *
+     * @param cache       local Maven repository directory
+     * @param coordinates artifact coordinates to resolve
+     * @param locked      when {@code true}, resolves exact pinned coordinates without POM traversal
+     * @return resolved artifacts with local file paths
+     * @throws IOException if resolution or checksum verification fails
+     */
     static List<Artifact> resolve(Path cache, List<String> coordinates, boolean locked) throws IOException {
         if (coordinates.isEmpty()) return List.of();
         try (var system = new RepositorySystemSupplier().get();

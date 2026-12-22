@@ -9,23 +9,55 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Canonicalized HTTP request target consisting of percent-decoded path segments and query parameters.
+ *
+ * @param segments decoded non-empty path segments (no {@code .}, {@code ..}, slashes, or NUL bytes)
+ * @param query    decoded query parameters (rejecting duplicate keys)
+ */
 public record Request(List<String> segments, Map<String, String> query) {
+    /**
+     * Unchecked request validation exception carrying a safe {@link Program.Failure} code and optional field name.
+     */
     public static final class BadInput extends RuntimeException {
         private final Program.Failure failure;
 
+        /**
+         * Creates an input failure without a field name.
+         *
+         * @param code machine-readable failure code
+         */
         BadInput(String code) {
             this(code, null);
         }
 
+        /**
+         * Creates an input failure identifying a specific declared input field.
+         *
+         * @param code  machine-readable failure code
+         * @param field declared input name, or {@code null}
+         */
         BadInput(String code, String field) {
             failure = new Program.Failure(code, field);
         }
 
+        /**
+         * Returns the structured failure payload for this exception.
+         *
+         * @return failure code and optional field
+         */
         Program.Failure failure() {
             return failure;
         }
     }
 
+    /**
+     * Parses and validates a raw HTTP request target (path and optional query string).
+     *
+     * @param target raw request target starting with {@code /}
+     * @return canonicalized {@link Request} with decoded segments and query parameters
+     * @throws BadInput if the target, percent-encoding, path segments, or query parameters are invalid
+     */
     public static Request parse(String target) {
         if (target == null || target.length() > 8192 || !target.startsWith("/") || target.contains("#")
                 || target.chars().anyMatch(c -> c <= ' ' || c == 127)) {
@@ -97,6 +129,15 @@ public record Request(List<String> segments, Map<String, String> query) {
         }
     }
 
+    /**
+     * Converts and validates a raw path or query parameter string into the declared scalar runtime type.
+     *
+     * @param type expected scalar type
+     * @param name declared input parameter name
+     * @param raw  raw decoded parameter value, or {@code null} if missing
+     * @return converted runtime value ({@code String}, {@code Long}, or {@code Boolean})
+     * @throws BadInput if {@code raw} is {@code null} or fails scalar conversion/validation
+     */
     static Object convert(Ast.Scalar type, String name, String raw) {
         if (raw == null) {
             throw new BadInput("missing_input", name);

@@ -32,6 +32,13 @@ public final class Sources {
         return new ResourceProject(project, Map.of()).load();
     }
 
+    /**
+     * Loads and inspects a Jingle project directory, returning its resources, types, and routes.
+     *
+     * @param project path to the project directory
+     * @return structured project inspection summary
+     * @throws IOException if the project cannot be read or checked
+     */
     public static Inspection inspect(Path project) throws IOException {
         return Inspection.of(load(project));
     }
@@ -54,15 +61,38 @@ public final class Sources {
         return Optional.empty();
     }
 
+    /**
+     * Checked snapshot of a project or standalone set of Jingle buffers.
+     *
+     * @param root    project root directory, or {@code null} for standalone buffers
+     * @param program checked program
+     * @param texts   immutable map of project-relative source texts
+     */
     public record Snapshot(Path root, Program program, Map<String, String> texts) {
+        /**
+         * Defensively copies {@code texts} to ensure the snapshot remains immutable.
+         */
         public Snapshot {
             texts = Map.copyOf(texts);
         }
 
+        /**
+         * Parses and checks standalone in-memory {@code .jgl} buffers without a project root.
+         *
+         * @param buffers map of file keys to source text
+         * @return checked standalone snapshot
+         */
         public static Snapshot standalone(Map<String, String> buffers) {
             return new Snapshot(null, Program.parseFiles(buffers), buffers);
         }
 
+        /**
+         * Rechecks the project or standalone buffers with updated file contents.
+         *
+         * @param updated complete updated source map
+         * @return newly checked {@link Program}
+         * @throws IOException if project files cannot be read
+         */
         public Program recheck(Map<String, String> updated) throws IOException {
             return root == null ? Program.parseFiles(updated) : loadProject(root, updated).program();
         }
@@ -159,6 +189,14 @@ public final class Sources {
         return Optional.ofNullable(project);
     }
 
+    /**
+     * Scaffolds a new resource directory and starter {@code .jgl} file under {@code resources/}.
+     *
+     * @param project path to the Jingle project root
+     * @param name    singular PascalCase resource name
+     * @return path to the newly created resource definition file
+     * @throws IOException if the project layout is invalid or the resource already exists
+     */
     public static Path addResource(Path project, String name) throws IOException {
         String stem = ResourceNames.checkedStem(name);
         Path root = project.resolve("resources");
@@ -175,10 +213,23 @@ public final class Sources {
         return file;
     }
 
+    /**
+     * Normalizes a path to use forward-slash separators.
+     *
+     * @param file path to normalize
+     * @return slash-normalized path string
+     */
     static String name(Path file) {
         return file.toString().replace(java.io.File.separatorChar, '/');
     }
 
+    /**
+     * Reads a UTF-8 file into a string, reporting non-UTF-8 files with a clear error message.
+     *
+     * @param file file path to read
+     * @return file contents
+     * @throws IOException if reading fails or the file is not valid UTF-8
+     */
     static String read(Path file) throws IOException {
         try {
             return Files.readString(file);

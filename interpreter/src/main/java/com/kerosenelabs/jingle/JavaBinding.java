@@ -15,6 +15,18 @@ import java.util.Map;
 /** A call site linked to the exact public static method that an import declares. */
 record JavaBinding(Token first, Type type, List<Property> parameters, MethodHandle handle,
                    Map<Class<?>, String> failures) implements Expression {
+    /**
+     * Resolves and type-checks a {@code public static} Java method and its checked-exception failure mappings.
+     *
+     * @param site       declaration token used for error reporting
+     * @param target     fully qualified {@code ClassName.methodName} target
+     * @param parameters declared Jingle parameter signatures
+     * @param result     declared Jingle return type
+     * @param variants   failure variant names mapped to exception class names
+     * @param loader     class loader used to resolve target classes and exceptions
+     * @return linked {@link JavaBinding} ready for invocation
+     * @throws SourceError with {@code JGL114} if the method, types, or exception mappings are invalid
+     */
     static JavaBinding link(Token site, String target, List<Property> parameters, Type result,
                             Map<String, String> variants, ClassLoader loader) {
         int split = target.lastIndexOf('.');
@@ -108,14 +120,28 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
         };
     }
 
+    /**
+     * Runtime exception signaling either a mapped Java failure variant or an unmapped invocation failure.
+     */
     static final class Failure extends RuntimeException {
         final String variant;
+
+        /**
+         * Creates a Java binding failure for a mapped variant name, or {@code null} for an unmapped error.
+         *
+         * @param variant declared failure variant name, or {@code null}
+         */
         Failure(String variant) {
             super(null, null, false, false);
             this.variant = variant;
         }
     }
 
+    /**
+     * Re-throws fatal JVM errors and preserves thread interruption status for {@link InterruptedException}.
+     *
+     * @param thrown throwable caught from reflection or method-handle invocation
+     */
     @SuppressWarnings("removal")
     static void propagateFatal(Throwable thrown) {
         if (thrown instanceof VirtualMachineError fatal) throw fatal;
@@ -123,6 +149,13 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
         if (thrown instanceof InterruptedException) Thread.currentThread().interrupt();
     }
 
+    /**
+     * Invokes the linked Java method handle with named Jingle argument values.
+     *
+     * @param arguments bound argument map keyed by parameter name
+     * @return raw Java return value
+     * @throws Failure if the Java call throws any non-fatal exception
+     */
     Object invoke(Map<String, Object> arguments) {
         Object[] values = new Object[parameters.size()];
         for (int i = 0; i < values.length; i++) values[i] = arguments.get(parameters.get(i).name().text());

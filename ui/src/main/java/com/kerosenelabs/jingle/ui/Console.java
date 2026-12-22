@@ -10,11 +10,32 @@ import java.util.List;
 
 /** What the console offers: the endpoints of web resources, with a section for each resource. */
 record Console(String name, List<Section> sections) {
+    /**
+     * A console navigation section corresponding to one resource or endpoint group.
+     *
+     * @param slug       URL path segment(s) under {@code /web}
+     * @param label      human-readable section title
+     * @param group      optional parent directory group slug
+     * @param groupLabel optional human-readable group title
+     * @param actions    operations belonging to this section
+     */
     record Section(String slug, String label, String group, String groupLabel, List<Action> actions) {
+        /**
+         * Creates an ungrouped section.
+         *
+         * @param slug    URL path segment(s) under {@code /web}
+         * @param label   human-readable section title
+         * @param actions operations belonging to this section
+         */
         Section(String slug, String label, List<Action> actions) {
             this(slug, label, null, null, actions);
         }
 
+        /**
+         * Returns the base {@code /web} path for this section.
+         *
+         * @return section URL path
+         */
         String href() {
             return Program.WEB_PREFIX + "/" + slug;
         }
@@ -24,6 +45,12 @@ record Console(String name, List<Section> sections) {
             return actions.stream().filter(Action::view).findFirst().orElse(actions.getFirst());
         }
 
+        /**
+         * Finds an action within this section by its URL slug.
+         *
+         * @param slug action slug
+         * @return matching action, or {@code null} if not found
+         */
         Action action(String slug) {
             return actions.stream().filter(action -> action.slug().equals(slug)).findFirst().orElse(null);
         }
@@ -39,23 +66,52 @@ record Console(String name, List<Section> sections) {
             return operation.method().equals("GET") && operation.inputs().isEmpty();
         }
 
+        /**
+         * Returns whether this action mutates state (any HTTP method other than {@code GET}).
+         *
+         * @return {@code true} for non-GET operations
+         */
         boolean write() {
             return !operation.method().equals("GET");
         }
 
+        /**
+         * Returns whether this action uses the {@code DELETE} HTTP method.
+         *
+         * @return {@code true} for DELETE operations
+         */
         boolean delete() {
             return operation.method().equals("DELETE");
         }
 
+        /**
+         * Returns the {@code /web} URL path for invoking this action inside {@code section}.
+         *
+         * @param section owning section
+         * @return action URL path
+         */
         String href(Section section) {
             return section.href() + "/" + slug;
         }
 
+        /**
+         * Returns a copy of this action disambiguated with a numeric suffix.
+         *
+         * @param copy copy index (2, 3, ...)
+         * @return renamed action
+         */
         Action renamed(int copy) {
             return new Action(operation, slug + "-" + copy, label + " (" + copy + ")", noun, done);
         }
     }
 
+    /**
+     * Builds the console section and action tree from the web-visible routes in {@code inspection}.
+     *
+     * @param inspection checked program inspection metadata
+     * @param name       display name for the application
+     * @return constructed console model
+     */
     static Console of(Inspection inspection, String name) {
         var groups = new LinkedHashMap<String, List<Inspection.Operation>>();
         for (var operation : inspection.routes()) {
@@ -89,9 +145,15 @@ record Console(String name, List<Section> sections) {
             int idx = segs.indexOf(dir);
             if (idx >= 0) return String.join("/", segs.subList(0, idx + 1));
         }
-        return segs.getFirst();
+        return segs.isEmpty() ? "home" : segs.getFirst();
     }
 
+    /**
+     * Looks up a section by its URL slug.
+     *
+     * @param slug section slug
+     * @return matching section, or {@code null} if absent
+     */
     Section section(String slug) {
         return sections.stream().filter(section -> section.slug().equals(slug)).findFirst().orElse(null);
     }

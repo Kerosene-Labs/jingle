@@ -33,14 +33,30 @@ final class HtmlRenderer {
     private final Map<String, Storage.Model> models;
     private volatile boolean hasAudit;
 
+    /**
+     * Enables or disables rendering of the admin audit-log navigation link.
+     *
+     * @param hasAudit {@code true} when an audit reader is configured
+     */
     void setHasAudit(boolean hasAudit) {
         this.hasAudit = hasAudit;
     }
 
+    /**
+     * Creates a renderer without reference-field lookups.
+     *
+     * @param console console navigation model
+     */
     HtmlRenderer(Console console) {
         this(console, null);
     }
 
+    /**
+     * Creates a renderer backed by {@code program} for model reference option lookups.
+     *
+     * @param console console navigation model
+     * @param program checked Jingle program, or {@code null}
+     */
     HtmlRenderer(Console console, Program program) {
         this.console = console;
         this.program = program;
@@ -61,10 +77,21 @@ final class HtmlRenderer {
                 .build();
     }
 
+    /**
+     * Renders the console home page using the CLI principal.
+     *
+     * @return rendered HTML page
+     */
     String home() {
         return home(Program.Principal.CLI);
     }
 
+    /**
+     * Renders the console home page scoped to {@code principal}.
+     *
+     * @param principal caller principal controlling visible navigation
+     * @return rendered HTML page
+     */
     String home(Program.Principal principal) {
         return render("home.peb", baseModel(console.name(), null, principal));
     }
@@ -74,10 +101,20 @@ final class HtmlRenderer {
         return action(section, action, panel, Program.Principal.CLI);
     }
 
+    /**
+     * Renders the full action page with navigation tabs filtered for {@code principal}.
+     *
+     * @param section   active console section
+     * @param action    active action within {@code section}
+     * @param panel     pre-rendered inner panel HTML
+     * @param principal caller principal controlling visible tabs and navigation
+     * @return rendered HTML page
+     */
     String action(Console.Section section, Console.Action action, String panel, Program.Principal principal) {
         var model = baseModel(action.label() + " | " + console.name(), section, principal);
         model.put("sectionLabel", section.label());
         model.put("tabs", section.actions().stream()
+                .filter(other -> principal == null || principal.allows(other.operation().access()))
                 .map(other -> Map.<String, Object>of(
                         "href", other.href(section),
                         "label", other.label(),
@@ -87,6 +124,13 @@ final class HtmlRenderer {
         return render("action.peb", model);
     }
 
+    /**
+     * Renders the content panel for a no-input view action outcome.
+     *
+     * @param outcome evaluated program outcome
+     * @param action  action metadata
+     * @return rendered HTML fragment
+     */
     String content(Program.Outcome outcome, Console.Action action) {
         var model = new HashMap<String, Object>();
         model.put("actionLabel", action.label());
@@ -94,11 +138,32 @@ final class HtmlRenderer {
         return render("content.peb", model);
     }
 
+    /**
+     * Renders an action input form panel using the CLI principal.
+     *
+     * @param section owning section
+     * @param action  target action
+     * @param values  current field values
+     * @param errors  field validation errors
+     * @param outcome rendered outcome HTML, or {@code null}
+     * @return rendered HTML fragment
+     */
     String form(Console.Section section, Console.Action action, Map<String, String> values,
                 Map<String, String> errors, String outcome) {
         return form(section, action, values, errors, outcome, Program.Principal.CLI);
     }
 
+    /**
+     * Renders an action input form panel with reference-select options evaluated as {@code principal}.
+     *
+     * @param section   owning section
+     * @param action    target action
+     * @param values    current field values
+     * @param errors    field validation errors
+     * @param outcome   rendered outcome HTML, or {@code null}
+     * @param principal caller principal used when loading reference dropdown options
+     * @return rendered HTML fragment
+     */
     String form(Console.Section section, Console.Action action, Map<String, String> values,
                 Map<String, String> errors, String outcome, Program.Principal principal) {
         var fields = new ArrayList<Map<String, Object>>();
@@ -162,10 +227,25 @@ final class HtmlRenderer {
         return render("form.peb", model);
     }
 
+    /**
+     * Renders a standalone message page for an anonymous caller.
+     *
+     * @param heading page heading
+     * @param detail  explanatory detail text
+     * @return rendered HTML page
+     */
     String message(String heading, String detail) {
-        return message(heading, detail, Program.Principal.CLI);
+        return message(heading, detail, Program.Principal.ANONYMOUS);
     }
 
+    /**
+     * Renders a standalone message page scoped to {@code principal}.
+     *
+     * @param heading   page heading
+     * @param detail    explanatory detail text
+     * @param principal caller principal controlling visible navigation
+     * @return rendered HTML page
+     */
     String message(String heading, String detail, Program.Principal principal) {
         var model = baseModel(heading, null, principal);
         model.put("heading", heading);
@@ -173,16 +253,41 @@ final class HtmlRenderer {
         return render("message.peb", model);
     }
 
+    /**
+     * Renders the built-in sign-in page.
+     *
+     * @param error optional authentication error banner message
+     * @return rendered HTML page
+     */
     String login(String error) {
         var model = baseModel("Sign in | " + console.name(), null, Program.Principal.ANONYMOUS);
         model.put("error", error);
         return render("login.peb", model);
     }
 
+    /**
+     * Renders a resource collection page using the CLI principal.
+     *
+     * @param section      collection section
+     * @param tableHtml    pre-rendered collection table HTML
+     * @param createAction create action if allowed, or {@code null}
+     * @param extraLinks   additional non-CRUD action links
+     * @return rendered HTML page
+     */
     String collection(Console.Section section, String tableHtml, Console.Action createAction, List<Map<String, Object>> extraLinks) {
         return collection(section, tableHtml, createAction, extraLinks, Program.Principal.CLI);
     }
 
+    /**
+     * Renders a resource collection page scoped to {@code principal}.
+     *
+     * @param section      collection section
+     * @param tableHtml    pre-rendered collection table HTML
+     * @param createAction create action if allowed, or {@code null}
+     * @param extraLinks   additional non-CRUD action links
+     * @param principal    caller principal controlling visible navigation
+     * @return rendered HTML page
+     */
     String collection(Console.Section section, String tableHtml, Console.Action createAction,
                       List<Map<String, Object>> extraLinks, Program.Principal principal) {
         var model = baseModel(section.label() + " | " + console.name(), section, principal);
@@ -194,10 +299,40 @@ final class HtmlRenderer {
         return render("collection.peb", model);
     }
 
+    /**
+     * Renders the collection records table with drilldown ID links enabled.
+     *
+     * @param section     collection section
+     * @param listOutcome list query outcome
+     * @param oob         {@code true} to emit an HTMX out-of-band swap wrapper
+     * @return rendered table HTML fragment
+     */
     String collectionTable(Console.Section section, Program.Outcome listOutcome, boolean oob) {
+        return collectionTable(section, listOutcome, oob, true);
+    }
+
+    /**
+     * Renders the collection records table from a list outcome.
+     *
+     * @param section     collection section
+     * @param listOutcome list query outcome
+     * @param oob         {@code true} to emit an HTMX out-of-band swap wrapper
+     * @param canFind     {@code true} to render clickable record drawer links on IDs
+     * @return rendered table HTML fragment
+     */
+    String collectionTable(Console.Section section, Program.Outcome listOutcome, boolean oob, boolean canFind) {
         var model = new HashMap<String, Object>();
         model.put("oob", oob);
-        Object rawItems = listOutcome.response().status() == 200 ? listOutcome.response().body().get("items") : null;
+        if (listOutcome.response().status() != 200) {
+            model.put("columns", List.of());
+            model.put("rows", List.of());
+            return problem("We couldn't load these records",
+                    listOutcome.response().status() == 403
+                            ? "Ask an administrator if you need access."
+                            : "Reload the page and try again.",
+                    "");
+        }
+        Object rawItems = listOutcome.response().body().get("items");
         if (!(rawItems instanceof Collection<?> items) || items.isEmpty()) {
             model.put("columns", List.of());
             model.put("rows", List.of());
@@ -218,12 +353,12 @@ final class HtmlRenderer {
             var cells = new ArrayList<Map<String, Object>>(orderedCols.size());
             for (Object col : orderedCols) {
                 Object val = map.get(col);
-                if ("id".equals(col) && val != null) {
+                if ("id".equals(col) && val != null && canFind) {
                     String idStr = String.valueOf(val);
                     String shortId = idStr.length() > 8 ? idStr.substring(0, 8) : idStr;
                     cells.add(Map.of("isId", true, "href", section.href() + "/_record/" + FormDecoder.encodeComponent(idStr), "shortText", shortId));
                 } else {
-                    cells.add(Map.of("isId", false, "node", valueNode(val)));
+                    cells.add(Map.of("isId", false, "node", ValueNodeMapper.valueNode(val)));
                 }
             }
             matrix.add(cells);
@@ -233,6 +368,16 @@ final class HtmlRenderer {
         return render("collection_table.peb", model);
     }
 
+    /**
+     * Renders the slide-over record drawer fragment.
+     *
+     * @param title      drawer title
+     * @param body       drawer body HTML
+     * @param deleteHref delete POST target, or {@code null} if deletion is unavailable
+     * @param noun       resource noun for delete confirmation
+     * @param oobTable   optional out-of-band refreshed table HTML
+     * @return rendered drawer HTML fragment
+     */
     String drawer(String title, String body, String deleteHref, String noun, String oobTable) {
         var model = new HashMap<String, Object>();
         model.put("webPrefix", Program.WEB_PREFIX);
@@ -244,17 +389,46 @@ final class HtmlRenderer {
         return render("drawer.peb", model);
     }
 
+    /**
+     * Renders an empty drawer shell, optionally accompanied by an out-of-band table update.
+     *
+     * @param oobTable optional out-of-band refreshed table HTML
+     * @return rendered empty drawer HTML fragment
+     */
     String drawerEmpty(String oobTable) {
         var model = new HashMap<String, Object>();
         model.put("oobTable", oobTable);
         return render("drawer_empty.peb", model);
     }
 
+    /**
+     * Renders a drawer create/edit form using the CLI principal.
+     *
+     * @param action      target create or edit action
+     * @param postHref    form submission URL
+     * @param submitLabel submit button label
+     * @param values      current field values
+     * @param errors      field validation errors
+     * @param errorBanner optional top-level error HTML banner
+     * @return rendered drawer form HTML fragment
+     */
     String drawerForm(Console.Action action, String postHref, String submitLabel,
                       Map<String, String> values, Map<String, String> errors, String errorBanner) {
         return drawerForm(action, postHref, submitLabel, values, errors, errorBanner, Program.Principal.CLI);
     }
 
+    /**
+     * Renders a drawer create/edit form with reference-select options evaluated as {@code principal}.
+     *
+     * @param action      target create or edit action
+     * @param postHref    form submission URL
+     * @param submitLabel submit button label
+     * @param values      current field values
+     * @param errors      field validation errors
+     * @param errorBanner optional top-level error HTML banner
+     * @param principal   caller principal used when loading reference dropdown options
+     * @return rendered drawer form HTML fragment
+     */
     String drawerForm(Console.Action action, String postHref, String submitLabel,
                       Map<String, String> values, Map<String, String> errors, String errorBanner,
                       Program.Principal principal) {
@@ -305,9 +479,15 @@ final class HtmlRenderer {
         return render("drawer_form.peb", model);
     }
 
+    /**
+     * Renders a read-only record details fragment.
+     *
+     * @param record record field map
+     * @return rendered HTML fragment
+     */
     String details(Map<String, Object> record) {
         var model = new HashMap<String, Object>();
-        model.put("node", detailsNode(record));
+        model.put("node", ValueNodeMapper.detailsNode(record));
         return render("value.peb", model);
     }
 
@@ -318,6 +498,14 @@ final class HtmlRenderer {
         return render("problem_panel.peb", model);
     }
 
+    /**
+     * Renders an inline problem alert block.
+     *
+     * @param heading problem heading
+     * @param detail  explanatory detail text
+     * @param extra   optional supplemental HTML fragment
+     * @return rendered problem HTML fragment
+     */
     static String problem(String heading, String detail, String extra) {
         var model = new HashMap<String, Object>();
         model.put("heading", heading);
@@ -326,6 +514,13 @@ final class HtmlRenderer {
         return render("problem.peb", model);
     }
 
+    /**
+     * Renders the result or error banner for an evaluated action outcome.
+     *
+     * @param outcome evaluated program outcome
+     * @param action  action metadata
+     * @return rendered outcome HTML fragment
+     */
     static String outcome(Program.Outcome outcome, Console.Action action) {
         int status = outcome.response().status();
         Map<String, Object> body = outcome.response().body();
@@ -333,124 +528,45 @@ final class HtmlRenderer {
         var model = new HashMap<String, Object>();
         model.put("heading", action.done() == null ? "" : action.done());
         model.put("bodyEmpty", body.isEmpty());
-        if (!body.isEmpty()) model.put("root", bodyNode(body));
+        if (!body.isEmpty()) model.put("root", ValueNodeMapper.bodyNode(body));
         return render("outcome.peb", model);
     }
 
+    /**
+     * Renders the {@code /web/_audit} page using the CLI principal.
+     *
+     * @param entries        audit log entries newest-first
+     * @param filterResource active resource filter, or {@code null}
+     * @return rendered HTML page
+     */
     String audit(List<Storage.AuditEntry> entries, String filterResource) {
         return audit(entries, filterResource, Program.Principal.CLI);
     }
 
+    /**
+     * Renders the {@code /web/_audit} page scoped to {@code principal}.
+     *
+     * @param entries        audit log entries newest-first
+     * @param filterResource active resource filter, or {@code null}
+     * @param principal      caller principal controlling visible navigation
+     * @return rendered HTML page
+     */
     String audit(List<Storage.AuditEntry> entries, String filterResource, Program.Principal principal) {
         var model = baseModel("Audit log | " + console.name(), null, principal);
         model.put("auditCurrent", true);
         model.put("filterResource", filterResource);
-        model.put("entries", entries.stream().map(e -> {
-            String rec = e.recordId() == null ? "" : e.recordId();
-            String shortId = rec.length() > 8 ? rec.substring(0, 8) : rec;
-            String opKey = e.operation().toLowerCase(java.util.Locale.ROOT);
-            return Map.<String, Object>of(
-                    "createdAt", formatTimestamp(e.createdAt()),
-                    "operation", actionPastTense(opKey),
-                    "opClass", "jingle-audit-badge jingle-audit-badge-" + opKey,
-                    "resource", e.resource(),
-                    "shortRecordId", shortId,
-                    "actor", e.actor() == null || e.actor().isBlank() ? "System" : e.actor(),
-                    "changes", parseChanges(e.changesJson()));
-        }).toList());
+        model.put("entries", AuditViewRenderer.toFeedItems(entries));
         return render("audit.peb", model);
     }
 
+    /**
+     * Renders the inline audit history HTML section for a single record drawer.
+     *
+     * @param entries audit log entries for the record
+     * @return rendered HTML fragment
+     */
     String auditHistory(List<Storage.AuditEntry> entries) {
-        var sb = new StringBuilder();
-        sb.append("<section class=\"jingle-audit-history\">");
-        sb.append("<h3 class=\"jingle-audit-heading\">History</h3>");
-        sb.append("<ul class=\"jingle-audit-list\">");
-        for (var e : entries) {
-            String opKey = e.operation().toLowerCase(java.util.Locale.ROOT);
-            String op = escape(actionPastTense(opKey));
-            String actor = escape(e.actor() == null || e.actor().isBlank() ? "System" : e.actor());
-            String when = escape(formatTimestamp(e.createdAt()));
-            sb.append("<li class=\"jingle-audit-item\">");
-            sb.append("<div class=\"jingle-audit-meta\">");
-            sb.append("<span class=\"jingle-audit-badge jingle-audit-badge-").append(escape(opKey)).append("\">")
-                    .append(op).append("</span>");
-            sb.append("<span class=\"jingle-audit-by\">by ").append(actor).append("</span>");
-            sb.append("<span class=\"jingle-audit-time\">").append(when).append("</span>");
-            sb.append("</div>");
-            var changes = parseChanges(e.changesJson());
-            if (!changes.isEmpty()) {
-                sb.append("<div class=\"jingle-audit-chips\">");
-                for (var change : changes) {
-                    sb.append("<span class=\"jingle-audit-chip\"><span class=\"jingle-audit-chip-key\">")
-                            .append(escape(change.get("label"))).append("</span> ")
-                            .append(escape(change.get("value"))).append("</span>");
-                }
-                sb.append("</div>");
-            }
-            sb.append("</li>");
-        }
-        sb.append("</ul></section>");
-        return sb.toString();
-    }
-
-    private static String actionPastTense(String op) {
-        return switch (op) {
-            case "create" -> "Created";
-            case "update" -> "Updated";
-            case "replace" -> "Replaced";
-            case "delete" -> "Deleted";
-            default -> Wording.sentence(op);
-        };
-    }
-
-    private static final java.time.format.DateTimeFormatter AUDIT_TIME =
-            java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm")
-                    .withZone(java.time.ZoneOffset.UTC);
-
-    private static String formatTimestamp(String raw) {
-        if (raw == null || raw.isBlank()) return "";
-        try {
-            return AUDIT_TIME.format(java.time.Instant.parse(raw)) + " UTC";
-        } catch (Exception ignored) {
-            return raw;
-        }
-    }
-
-    private static final com.fasterxml.jackson.core.JsonFactory AUDIT_JSON = new com.fasterxml.jackson.core.JsonFactory();
-
-    private static List<Map<String, String>> parseChanges(String json) {
-        if (json == null || json.isBlank() || json.trim().equals("{}")) return List.of();
-        var items = new ArrayList<Map<String, String>>();
-        try (var parser = AUDIT_JSON.createParser(json)) {
-            if (parser.nextToken() != com.fasterxml.jackson.core.JsonToken.START_OBJECT) return List.of();
-            while (parser.nextToken() == com.fasterxml.jackson.core.JsonToken.FIELD_NAME) {
-                String key = parser.currentName();
-                var token = parser.nextToken();
-                if (token == null) break;
-                String display = switch (token) {
-                    case VALUE_TRUE -> "Yes";
-                    case VALUE_FALSE -> "No";
-                    case VALUE_NULL -> "None";
-                    default -> {
-                        String val = parser.getValueAsString("");
-                        if (val.matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) {
-                            yield val.substring(0, 8);
-                        }
-                        yield val.length() > 64 ? val.substring(0, 61) + "…" : val;
-                    }
-                };
-                items.add(Map.of("label", Wording.label(key), "value", display));
-            }
-        } catch (Exception ignored) {
-            return List.of();
-        }
-        return items;
-    }
-
-    private static String escape(String text) {
-        if (text == null) return "";
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+        return AuditViewRenderer.renderHistory(entries);
     }
 
     private Map<String, Object> baseModel(String title, Console.Section current, Program.Principal principal) {
@@ -461,30 +577,38 @@ final class HtmlRenderer {
         model.put("webPrefix", Program.WEB_PREFIX);
         model.put("assetVersion", WebUi.ASSET_VERSION);
         model.put("htmxConfig", HTMX_CONFIG);
-        model.put("hasAudit", hasAudit && caller.allows("role:admin"));
+        boolean showAudit = hasAudit && caller.allows("role:admin");
+        String userEmail = !caller.bypassAccess() && caller.email() != null && !caller.email().isBlank()
+                ? caller.email() : null;
+        model.put("hasAudit", showAudit);
         model.put("auditCurrent", false);
-        model.put("currentUserEmail", !caller.bypassAccess() && caller.email() != null && !caller.email().isBlank()
-                ? caller.email() : null);
-        model.put("sections", console.sections().stream()
+        model.put("currentUserEmail", userEmail);
+        var visibleSections = console.sections().stream()
+                .filter(s -> s.actions().stream().anyMatch(a -> caller.allows(a.operation().access())))
+                .toList();
+        model.put("hasNav", !visibleSections.isEmpty() || showAudit || userEmail != null);
+        model.put("sections", visibleSections.stream()
                 .map(s -> Map.<String, Object>of(
                         "href", s.href(),
                         "label", s.label(),
                         "current", s == current,
                         "actions", s.actions().stream()
+                                .filter(a -> caller.allows(a.operation().access()))
                                 .map(a -> Map.<String, Object>of("href", a.href(s), "label", a.label()))
                                 .toList()))
                 .toList());
-        boolean hasGroups = console.sections().stream().anyMatch(s -> s.group() != null);
+        boolean hasGroups = visibleSections.stream().anyMatch(s -> s.group() != null);
         model.put("hasGroups", hasGroups);
         if (hasGroups) {
             var grouped = new LinkedHashMap<String, List<Map<String, Object>>>();
-            for (var s : console.sections()) {
+            for (var s : visibleSections) {
                 String label = s.groupLabel() == null ? "General" : s.groupLabel();
                 grouped.computeIfAbsent(label, ignored -> new ArrayList<>()).add(Map.of(
                         "href", s.href(),
                         "label", s.label(),
                         "current", s == current,
                         "actions", s.actions().stream()
+                                .filter(a -> caller.allows(a.operation().access()))
                                 .map(a -> Map.<String, Object>of("href", a.href(s), "label", a.label()))
                                 .toList()));
             }
@@ -534,56 +658,11 @@ final class HtmlRenderer {
             }
         }
         if (detail == null && rest.isEmpty()) detail = "Check what you entered and try again.";
-        String extra = rest.isEmpty() ? "" : render("extra.peb", Map.of("root", bodyNode(rest)));
+        String extra = rest.isEmpty() ? "" : render("extra.peb", Map.of("root", ValueNodeMapper.bodyNode(rest)));
         return problem(heading, detail, extra);
     }
 
     /** A response with one list is that list. Its key would only repeat the section name. */
-    private static Map<String, Object> bodyNode(Map<?, ?> body) {
-        if (body.size() == 1 && body.values().iterator().next() instanceof Collection<?> items) return listNode(items);
-        return detailsNode(body);
-    }
-
-    private static Map<String, Object> valueNode(Object value) {
-        if (value instanceof Map<?, ?> map) return map.isEmpty() ? noneNode() : detailsNode(map);
-        if (value instanceof Collection<?> items) return listNode(items);
-        if (value instanceof Boolean flag) return Map.of("kind", "plain", "text", flag ? "Yes" : "No");
-        if (value == null || value.toString().isEmpty()) return noneNode();
-        return Map.of("kind", "text", "text", value.toString());
-    }
-
-    private static Map<String, Object> noneNode() {
-        return Map.of("kind", "none");
-    }
-
-    private static Map<String, Object> detailsNode(Map<?, ?> map) {
-        var rows = new ArrayList<Map<String, Object>>(map.size());
-        map.forEach((key, value) -> rows.add(Map.of(
-                "label", Wording.label(String.valueOf(key)),
-                "value", valueNode(value))));
-        return Map.of("kind", "details", "rows", rows);
-    }
-
-    private static Map<String, Object> listNode(Collection<?> items) {
-        if (items.isEmpty()) return Map.of("kind", "emptyList");
-        if (items.stream().allMatch(item -> item instanceof Map<?, ?> map && !map.isEmpty())) return tableNode(items);
-        return Map.of("kind", "list", "items", items.stream().map(HtmlRenderer::valueNode).toList());
-    }
-
-    private static Map<String, Object> tableNode(Collection<?> rows) {
-        var columns = new LinkedHashSet<Object>();
-        rows.forEach(row -> columns.addAll(((Map<?, ?>) row).keySet()));
-        var headers = columns.stream().map(col -> Wording.label(String.valueOf(col))).toList();
-        var matrix = new ArrayList<List<Map<String, Object>>>(rows.size());
-        for (var item : rows) {
-            var map = (Map<?, ?>) item;
-            var cells = new ArrayList<Map<String, Object>>(columns.size());
-            for (var column : columns) cells.add(valueNode(map.get(column)));
-            matrix.add(cells);
-        }
-        return Map.of("kind", "table", "columns", headers, "rows", matrix);
-    }
-
     private static boolean structured(String type) {
         return RequestBuilder.lineType(type) == null && ScalarType.parse(type).isEmpty();
     }

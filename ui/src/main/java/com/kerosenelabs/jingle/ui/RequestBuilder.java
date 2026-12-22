@@ -38,6 +38,13 @@ final class RequestBuilder {
         }
     }
 
+    /**
+     * Converts submitted form values into a {@link Program.Input} or field-level validation errors.
+     *
+     * @param operation target operation metadata
+     * @param values    raw form values keyed by input name
+     * @return built request input or validation error map
+     */
     static Built build(Inspection.Operation operation, Map<String, String> values) {
         var errors = new LinkedHashMap<String, String>();
         String path = operation.path();
@@ -69,11 +76,23 @@ final class RequestBuilder {
                 hasBody ? body.toString() : null, hasBody ? "application/json" : null), Map.of());
     }
 
+    /**
+     * Returns a user-facing prompt explaining that a required input is missing.
+     *
+     * @param input missing operation input
+     * @return validation message
+     */
     static String required(Inspection.Input input) {
         if (input.type().equals(BOOLEAN)) return "Choose yes or no.";
         return "Enter the " + Wording.words(input.name()) + ".";
     }
 
+    /**
+     * Returns a user-facing prompt explaining the expected format for an invalid input.
+     *
+     * @param input invalid operation input
+     * @return validation message
+     */
     static String invalid(Inspection.Input input) {
         return switch (input.type()) {
             case INTEGER -> "Enter a whole number.";

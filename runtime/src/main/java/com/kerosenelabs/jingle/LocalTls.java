@@ -16,6 +16,14 @@ import java.util.concurrent.TimeUnit;
 
 /** TLS identity for a caller-owned listener. The PEM path is present for the development certificate. */
 record LocalTls(SSLContext context, Path certificate) {
+    /**
+     * Loads a TLS identity from a PKCS#12 keystore containing a single private key and valid X.509 chain.
+     *
+     * @param keys   path to the {@code .p12} keystore file
+     * @param secret keystore and key password
+     * @return initialized {@link LocalTls} without a generated development PEM path
+     * @throws IOException if the keystore cannot be read, contains zero or multiple keys, or has an invalid chain
+     */
     static LocalTls fromPkcs12(Path keys, String secret) throws IOException {
         char[] password = secret.toCharArray();
         try {
@@ -43,6 +51,15 @@ record LocalTls(SSLContext context, Path certificate) {
         }
     }
 
+    /**
+     * Generates a short-lived self-signed EC development certificate and temporary PEM file for {@code loopback}.
+     *
+     * @param loopback loopback bind address for SAN generation
+     * @return initialized {@link LocalTls} including the temporary PEM certificate path
+     * @throws IOException              if {@code loopback} is non-loopback or {@code keytool} fails
+     * @throws GeneralSecurityException if keystore or SSL context initialization fails
+     * @throws InterruptedException     if waiting for {@code keytool} is interrupted
+     */
     static LocalTls create(InetAddress loopback) throws IOException, GeneralSecurityException, InterruptedException {
         if (!loopback.isLoopbackAddress()) throw new IOException("The development certificate requires loopback.");
         Path directory = Files.createTempDirectory("jingle-");

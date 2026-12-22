@@ -49,10 +49,20 @@ final class Console {
 
     private final boolean color;
 
+    /**
+     * Creates a terminal console helper with ANSI color enabled or disabled.
+     *
+     * @param color {@code true} to emit ANSI escape codes
+     */
     Console(boolean color) {
         this.color = color;
     }
 
+    /**
+     * Detects color support from environment variables and standard console TTY status.
+     *
+     * @return configured {@link Console} instance
+     */
     static Console detect() {
         return new Console(enabled(
                 System.getenv("NO_COLOR"),
@@ -61,6 +71,15 @@ final class Console {
                 System.console() != null));
     }
 
+    /**
+     * Evaluates whether ANSI color output should be enabled given environment and TTY flags.
+     *
+     * @param noColor    value of {@code NO_COLOR}
+     * @param forceColor value of {@code FORCE_COLOR}
+     * @param term       value of {@code TERM}
+     * @param tty        whether stdout/console is a TTY
+     * @return {@code true} if color should be enabled
+     */
     static boolean enabled(String noColor, String forceColor, String term, boolean tty) {
         if (noColor != null && !noColor.isEmpty()) return false;
         if (forceColor != null && !forceColor.isEmpty() && !forceColor.equals("0")) return true;
@@ -68,21 +87,102 @@ final class Console {
         return tty;
     }
 
+    /**
+     * Returns whether ANSI styling is enabled.
+     *
+     * @return {@code true} when color output is active
+     */
     boolean isColor() {
         return color;
     }
 
+    /**
+     * Styles {@code text} in bold when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String bold(String text) { return wrap(BOLD, text); }
+
+    /**
+     * Styles {@code text} as dim when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String dim(String text) { return wrap(DIM, text); }
+
+    /**
+     * Styles {@code text} in red when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String red(String text) { return wrap(RED, text); }
+
+    /**
+     * Styles {@code text} in green when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String green(String text) { return wrap(GREEN, text); }
+
+    /**
+     * Styles {@code text} in yellow when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String yellow(String text) { return wrap(YELLOW, text); }
+
+    /**
+     * Styles {@code text} in blue when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String blue(String text) { return wrap(BLUE, text); }
+
+    /**
+     * Styles {@code text} in magenta when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String magenta(String text) { return wrap(MAGENTA, text); }
+
+    /**
+     * Styles {@code text} in cyan when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String cyan(String text) { return wrap(CYAN, text); }
+
+    /**
+     * Styles {@code text} in gold when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String gold(String text) { return wrap(GOLD, text); }
+
+    /**
+     * Styles {@code text} in accent purple when color is enabled.
+     *
+     * @param text plain text
+     * @return styled or unchanged text
+     */
     String purple(String text) { return wrap(ACCENT_PURPLE, text); }
 
+    /**
+     * Applies one or more ANSI control sequences to {@code text} when color is enabled.
+     *
+     * @param text  plain text
+     * @param codes ANSI escape sequence prefixes
+     * @return styled or unchanged text
+     */
     String style(String text, String... codes) {
         if (!color) return text;
         var sb = new StringBuilder();

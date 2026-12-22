@@ -2,7 +2,7 @@
 {% block content %}
 <div class="jingle-collection-header">
 <h1 class="text-4xl font-bold">Audit log</h1>
-{% if filterResource is not null %}<a href="{{ webPrefix }}/_audit" class="jingle-id-link">Clear filter</a>{% endif %}
+{% if filterResource is not null and filterResource is not empty %}<a href="{{ webPrefix }}/_audit" class="jingle-id-link">Clear filter</a>{% endif %}
 </div>
 <div class="jingle-glass-table">
 {% if entries is empty %}
@@ -14,7 +14,7 @@
 <div class="jingle-audit-meta">
 <span class="{{ entry.opClass }}">{{ entry.operation }}</span>
 <span class="jingle-audit-resource">{{ entry.resource }}</span>
-<span class="jingle-id-link">{{ entry.shortRecordId }}</span>
+<span class="jingle-audit-resource">{{ entry.shortRecordId }}</span>
 <span class="jingle-audit-by">by {{ entry.actor }}</span>
 <span class="jingle-audit-time">{{ entry.createdAt }}</span>
 </div>

@@ -17,6 +17,11 @@ public enum ScalarType {
 
     private final String spelling;
 
+    /**
+     * Creates a scalar type with its canonical Jingle source spelling.
+     *
+     * @param spelling Jingle source type name
+     */
     ScalarType(String spelling) {
         this.spelling = spelling;
     }

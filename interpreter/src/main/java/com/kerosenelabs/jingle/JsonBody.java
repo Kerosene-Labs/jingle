@@ -24,10 +24,24 @@ final class JsonBody {
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
     private int remaining = 10_000;
 
+    /**
+     * Checks whether the HTTP {@code Content-Type} header denotes {@code application/json} (optionally UTF-8).
+     *
+     * @param contentType raw {@code Content-Type} header value, or {@code null}
+     * @return {@code true} if the content type is supported for JSON body parsing
+     */
     static boolean supports(String contentType) {
         return contentType != null && JSON.matcher(contentType.strip()).matches();
     }
 
+    /**
+     * Parses a JSON object request body and binds only declared {@link Source#BODY} endpoint inputs.
+     *
+     * @param inputs declared endpoint input bindings
+     * @param body   raw request body string, or {@code null} when absent
+     * @return mutable map of bound body input values keyed by input name
+     * @throws Request.BadInput on malformed JSON, unknown fields, missing required inputs, or invalid values
+     */
     static Map<String, Object> bind(List<Binding> inputs, String body) {
         var fields = new LinkedHashMap<String, Type>();
         var optional = new java.util.HashSet<String>();

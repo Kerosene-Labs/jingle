@@ -23,21 +23,88 @@ import java.util.Optional;
 
 /** A project snapshot combines all open buffers with files discovered beneath an initialized workspace. */
 final class Workspace {
+    /**
+     * Compilation unit identity: either a project directory root or a standalone buffer URI.
+     *
+     * @param root       project root directory, or {@code null} for standalone buffers
+     * @param standalone standalone document URI, or {@code null} for project units
+     */
     record Unit(Path root, String standalone) {
+        /**
+         * Loads and checks the unit with the given in-memory file contents.
+         *
+         * @param texts file contents keyed by project-relative path or standalone URI
+         * @return checked source snapshot
+         * @throws IOException if project files cannot be read
+         */
         Sources.Snapshot load(Map<String, String> texts) throws IOException {
             if (root == null) return Sources.Snapshot.standalone(texts);
             return Sources.loadProject(root, texts);
         }
     }
 
+    /**
+     * An open editor buffer tracked by the workspace.
+     *
+     * @param uri     client document URI
+     * @param unit    owning compilation unit
+     * @param file    project-relative path or standalone URI
+     * @param text    current buffer text
+     * @param version latest document version
+     */
     record Document(String uri, Unit unit, String file, String text, int version) {}
+
+    /**
+     * Zero-based LSP range.
+     *
+     * @param start inclusive start position
+     * @param end   exclusive end position
+     */
     record Range(Position start, Position end) {
+        /**
+         * Creates an LSP range from a compiler {@link Span}.
+         *
+         * @param span source span to convert
+         */
         Range(Span span) { this(span.start(), span.end()); }
     }
+
+    /**
+     * LSP location pairing a document URI with a range.
+     *
+     * @param uri   target document URI
+     * @param range span within the document
+     */
     record Location(String uri, Range range) {}
+
+    /**
+     * Diagnostic related-information entry linking to a declaration site.
+     *
+     * @param location related declaration location
+     * @param message  explanation for the related site
+     */
     record RelatedInformation(Location location, String message) {}
+
+    /**
+     * LSP diagnostic entry published for an open or referenced document.
+     *
+     * @param range              offending source range
+     * @param severity           LSP severity code ({@code 1} error, {@code 2} warning)
+     * @param code               diagnostic code
+     * @param message            human-readable message
+     * @param source             diagnostic source tag ({@code "jingle"})
+     * @param relatedInformation optional related locations
+     */
     record Diagnostic(Range range, int severity, String code, String message, String source,
                       @JsonInclude(JsonInclude.Include.NON_EMPTY) List<RelatedInformation> relatedInformation) {}
+
+    /**
+     * Batch of diagnostics to emit via {@code textDocument/publishDiagnostics}.
+     *
+     * @param uri         target document URI
+     * @param version     open document version, or {@code null} when cleared or unopened
+     * @param diagnostics diagnostics for {@code uri}
+     */
     record Publication(String uri, Integer version, List<Diagnostic> diagnostics) {}
 
     private boolean relatedInformation;
@@ -45,6 +112,11 @@ final class Workspace {
     private final Map<String, Document> documents = new LinkedHashMap<>();
     private final Map<Unit, Snapshot> snapshots = new LinkedHashMap<>();
 
+    /**
+     * Configures workspace folder roots and client diagnostic capabilities from {@code initialize} params.
+     *
+     * @param params LSP {@code initialize} request parameters
+     */
     void initialize(JsonNode params) {
         relatedInformation = params.at("/capabilities/textDocument/publishDiagnostics/relatedInformation").asBoolean();
         for (var folder : params.path("workspaceFolders")) path(folder.path("uri").asText()).ifPresent(roots::add);
@@ -78,10 +150,36 @@ final class Workspace {
         return new Document(uri, new Unit(null, uri), uri, text, version);
     }
 
+    /**
+     * Returns the open document for {@code uri}, or {@code null} if not open.
+     *
+     * @param uri client document URI
+     * @return open document or {@code null}
+     */
     Document document(String uri) { return documents.get(uri); }
+
+    /**
+     * Returns the latest analysis snapshot for {@code document}'s compilation unit.
+     *
+     * @param document open document
+     * @return unit snapshot
+     */
     Snapshot snapshot(Document document) { return snapshots.get(document.unit()); }
+
+    /**
+     * Returns all active unit snapshots in the workspace.
+     *
+     * @return immutable list of unit snapshots
+     */
     List<Snapshot> snapshots() { return List.copyOf(snapshots.values()); }
 
+    /**
+     * Applies an LSP document or file-watcher notification and returns updated diagnostic publications.
+     *
+     * @param method LSP notification method name
+     * @param params notification parameters
+     * @return diagnostic notifications to publish to the client
+     */
     List<Publication> update(String method, JsonNode params) {
         if (method.equals("workspace/didChangeWatchedFiles")) {
             var publications = new ArrayList<Publication>();
@@ -142,6 +240,9 @@ final class Workspace {
         return List.copyOf(publications.values());
     }
 
+    /**
+     * Immutable check and static-analysis snapshot for a single compilation {@link Unit}.
+     */
     static final class Snapshot {
         private final Map<String, List<Diagnostic>> diagnostics = new LinkedHashMap<>();
         private final Map<String, Document> open;
@@ -152,6 +253,13 @@ final class Workspace {
         SemanticTools tools;
         List<SourceError> errors = List.of();
 
+        /**
+         * Checks the open documents in {@code unit} and populates diagnostics, warnings, and semantic tools.
+         *
+         * @param unit               compilation unit to check
+         * @param open               currently open buffers belonging to {@code unit}
+         * @param relatedInformation whether the client supports diagnostic related information
+         */
         Snapshot(Unit unit, Map<String, Document> open, boolean relatedInformation) {
             this.unit = unit;
             this.open = open;
@@ -212,6 +320,12 @@ final class Workspace {
             }
         }
 
+        /**
+         * Converts a one-based {@link SourceError} diagnostic span to a zero-based LSP {@link Range}.
+         *
+         * @param error source error diagnostic
+         * @return zero-based LSP range
+         */
         static Range errorRange(SourceError error) {
             var diagnostic = error.diagnostic();
             int line = diagnostic.line() - 1;
@@ -225,6 +339,12 @@ final class Workspace {
                     .add(new Diagnostic(range, severity, code, message, "jingle", related));
         }
 
+        /**
+         * Resolves a project-relative file key to its open buffer URI or canonical file URI.
+         *
+         * @param file project-relative file path or standalone URI
+         * @return LSP document URI
+         */
         String uri(String file) {
             var doc = open.get(file);
             if (doc != null) return doc.uri();

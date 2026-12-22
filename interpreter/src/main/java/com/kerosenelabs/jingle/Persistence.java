@@ -13,25 +13,80 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+/**
+ * Persistent resource schema representation, synthetic CRUD endpoint generation, and typed request
+ * binding/validation against {@link Storage.Model} definitions.
+ */
 final class Persistence {
     private static final Pattern UUID_TEXT = Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
     static final int MAX_TEXT_FIELD = 4096;
 
+    /**
+     * Source-backed declaration of a single persistent resource column.
+     *
+     * @param name      column name token
+     * @param type      type token
+     * @param reference referenced resource token for foreign keys, or {@code null}
+     * @param column    normalized storage column descriptor
+     */
     record Field(Token name, Token type, Token reference, Storage.Column column) {}
+
+    /**
+     * Checked declaration of a {@code persistent [web] resource} and its exposed CRUD operations.
+     *
+     * @param name        resource declaration token
+     * @param web         whether the resource is marked {@code web}
+     * @param fields      declared stored fields (excluding the automatic {@code id} key)
+     * @param operations  enabled storage operations mapped to their declaration tokens
+     * @param accessRules enabled storage operations mapped to normalized access policies
+     * @param section     optional nested resource directory prefix
+     */
     record Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations,
                        Map<Storage.Operation, String> accessRules, String section) {
+        /**
+         * Creates a persistent declaration without explicit access rules or section prefix.
+         *
+         * @param name       resource declaration token
+         * @param web        whether the resource is marked {@code web}
+         * @param fields     declared stored fields
+         * @param operations enabled storage operations
+         */
         Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations) {
             this(name, web, fields, operations, Map.of(), null);
         }
+
+        /**
+         * Creates a persistent declaration without a nested section prefix.
+         *
+         * @param name        resource declaration token
+         * @param web         whether the resource is marked {@code web}
+         * @param fields      declared stored fields
+         * @param operations  enabled storage operations
+         * @param accessRules normalized access policies per operation
+         */
         Declaration(Token name, boolean web, List<Field> fields, Map<Storage.Operation, Token> operations,
                     Map<Storage.Operation, String> accessRules) {
             this(name, web, fields, operations, accessRules, null);
         }
+
+        /**
+         * Builds the runtime {@link Storage.Model} corresponding to this declaration.
+         *
+         * @return storage model with pluralized table name and columns
+         */
         Storage.Model model() {
             return new Storage.Model(name.text(), ResourceNames.directory(ResourceNames.stem(name.text())), web,
                     fields.stream().map(Field::column).toList());
         }
 
+        /**
+         * Generates synthetic CRUD {@link Endpoint} definitions for all declared operations and registers
+         * their routes in {@code routes}.
+         *
+         * @param routes existing route table updated with the generated routes
+         * @return immutable list of synthetic CRUD endpoints
+         * @throws SourceError with {@code JGL103} if any generated route overlaps an existing endpoint
+         */
         List<Endpoint> endpoints(Map<Route, Token> routes) {
             var endpoints = new ArrayList<Endpoint>();
             operations.forEach((operation, at) -> {
@@ -88,10 +143,28 @@ final class Persistence {
         }
     }
 
+    /**
+     * Binds and validates request inputs into a {@link Storage.Call} without an explicit actor.
+     *
+     * @param model     target storage model
+     * @param operation CRUD operation to execute
+     * @param input     bound path, query, and body values
+     * @return validated storage call
+     */
     static Storage.Call bind(Storage.Model model, Storage.Operation operation, Map<String, Object> input) {
         return bind(model, operation, input, null);
     }
 
+    /**
+     * Binds and validates request inputs into a {@link Storage.Call} attributed to {@code actor}.
+     *
+     * @param model     target storage model
+     * @param operation CRUD operation to execute
+     * @param input     bound path, query, and body values
+     * @param actor     authenticated actor identifier, or {@code null}
+     * @return validated storage call
+     * @throws Request.BadInput on invalid UUIDs, out-of-range limits, invalid choices, or validation failures
+     */
     static Storage.Call bind(Storage.Model model, Storage.Operation operation, Map<String, Object> input, String actor) {
         UUID id = uuid(input.get("id"), "id");
         UUID after = operation == Storage.Operation.LIST ? uuid(input.get("after"), "after") : null;

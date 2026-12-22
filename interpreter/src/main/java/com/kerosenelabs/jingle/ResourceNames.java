@@ -13,11 +13,23 @@ public final class ResourceNames {
             "equipment", "equipment", "health", "health", "authentication", "authentication",
             "analysis", "analyses", "data", "data", "news", "news");
 
+    /**
+     * Converts a PascalCase resource name into a lowercase snake_case file stem.
+     *
+     * @param name resource name in PascalCase
+     * @return snake_case stem
+     */
     public static String stem(String name) {
         return name.replaceAll("([A-Z]+)([A-Z][a-z])", "$1_$2")
                 .replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * Converts a snake_case resource stem into its pluralized directory and table name.
+     *
+     * @param stem singular snake_case resource stem
+     * @return pluralized directory/table name
+     */
     public static String directory(String stem) {
         int start = stem.lastIndexOf('_') + 1;
         String word = stem.substring(start);
@@ -30,11 +42,24 @@ public final class ResourceNames {
         return stem.substring(0, start) + plural;
     }
 
+    /**
+     * Validates a resource name and returns its lowercase snake_case stem.
+     *
+     * @param name candidate PascalCase resource name
+     * @return snake_case stem
+     * @throws SourceError with {@code JGL201} if the name is reserved or not PascalCase
+     */
     public static String checkedStem(String name) {
         validate(new Lexer.Token(Lexer.Kind.NAME, name, 0, 0, "NAME"));
         return stem(name);
     }
 
+    /**
+     * Validates that a resource declaration token uses an unreserved PascalCase identifier.
+     *
+     * @param name resource name token to validate
+     * @throws SourceError with {@code JGL201} if the name is reserved or not PascalCase
+     */
     static void validate(Lexer.Token name) {
         String stem = stem(name.text());
         if (SUPPORT.contains(stem) || RESERVED.contains(stem) || Lexer.wordKind(name.text()) != Lexer.Kind.NAME) {

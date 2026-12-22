@@ -19,6 +19,12 @@ final class ImportEdits {
     private final String[] lines;
     private final List<List<Token>> tokens = new ArrayList<>();
 
+    /**
+     * Tokenizes {@code text} line by line to prepare import insertion, replacement, and removal edits.
+     *
+     * @param file project-relative file path
+     * @param text current document contents
+     */
     ImportEdits(String file, String text) {
         this.file = file;
         lines = LINE_ENDING.split(text, -1);

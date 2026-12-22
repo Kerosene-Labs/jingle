@@ -43,10 +43,26 @@ final class AuthHandler {
     private final Semaphore loginPermits = new Semaphore(MAX_CONCURRENT_LOGINS);
     private final ConcurrentHashMap<String, FailureWindow> failedLogins = new ConcurrentHashMap<>();
 
+    /**
+     * Creates an authentication handler using a fixed {@link AuthStore}.
+     *
+     * @param auth       user and session store
+     * @param json       JSON serializer/parser
+     * @param log        structured server logger
+     * @param sharedMode {@code true} when deployment-wide shared access is enabled
+     */
     AuthHandler(AuthStore auth, ObjectMapper json, ServerLog log, boolean sharedMode) {
         this(() -> auth, json, log, sharedMode);
     }
 
+    /**
+     * Creates an authentication handler resolving {@link AuthStore} dynamically per request.
+     *
+     * @param authSupplier supplier yielding the active {@link AuthStore}
+     * @param json         JSON serializer/parser
+     * @param log          structured server logger
+     * @param sharedMode   {@code true} when deployment-wide shared access is enabled
+     */
     AuthHandler(Supplier<AuthStore> authSupplier, ObjectMapper json, ServerLog log, boolean sharedMode) {
         this.authSupplier = authSupplier;
         this.json = json;
@@ -54,6 +70,17 @@ final class AuthHandler {
         this.sharedMode = sharedMode;
     }
 
+    /**
+     * Handles {@code /api/auth/{login,logout,me}} JSON API requests.
+     *
+     * @param id      request ID
+     * @param method  HTTP method
+     * @param action  auth action segment ({@code "login"}, {@code "logout"}, or {@code "me"})
+     * @param request incoming HTTP request
+     * @param started request start timestamp from {@link System#nanoTime()}
+     * @param hsts    {@code true} to emit Strict-Transport-Security headers
+     * @return JSON API response
+     */
     HttpResponse handleApi(String id, String method, String action, HttpRequest request, long started, boolean hsts) {
         String route = switch (action) {
             case "login" -> "/api/auth/login";
@@ -148,12 +175,24 @@ final class AuthHandler {
         }
     }
 
+    /**
+     * Handles {@code /web/login} and {@code /web/logout} HTML form requests.
+     *
+     * @param activeUi active web UI renderer
+     * @param id       request ID
+     * @param method   HTTP method
+     * @param action   {@code "login"} or {@code "logout"}
+     * @param request  incoming HTTP request
+     * @param started  request start timestamp from {@link System#nanoTime()}
+     * @param hsts     {@code true} to emit Strict-Transport-Security headers
+     * @return HTML or redirect response
+     */
     HttpResponse handleWeb(WebUi activeUi, String id, String method, String action, HttpRequest request, long started, boolean hsts) {
         String route = action.equals("login") ? "/web/login" : "/web/logout";
         boolean hxRequest = "true".equalsIgnoreCase(request.getHeader("HX-Request"));
         AuthStore auth = authSupplier.get();
         if (auth == null) {
-            var page = activeUi.failure(404, hxRequest);
+            var page = activeUi.failure(404, hxRequest, Program.Principal.ANONYMOUS);
             var headers = new HashMap<>(page.headers());
             headers.put(LocalServer.REQUEST_ID, id);
             if (hsts) headers.put("Strict-Transport-Security", "max-age=31536000");
@@ -166,7 +205,7 @@ final class AuthHandler {
                 boolean allowedOrigin = SharedAccess.allowsWrite(
                         request.getHeader("Sec-Fetch-Site"), request.getHeader("Origin"), request.getHeader("Host"));
                 if (!allowedOrigin || (sharedMode && !hasBrowserOrigin(request))) {
-                    var page = activeUi.failure(403, hxRequest);
+                    var page = activeUi.failure(403, hxRequest, Program.Principal.ANONYMOUS);
                     var headers = new HashMap<>(page.headers());
                     headers.put(LocalServer.REQUEST_ID, id);
                     if (hsts) headers.put("Strict-Transport-Security", "max-age=31536000");
@@ -312,6 +351,12 @@ final class AuthHandler {
         failedLogins.remove(key);
     }
 
+    /**
+     * Returns whether {@code request} authenticates solely via the session cookie (without a Bearer header).
+     *
+     * @param request incoming HTTP request
+     * @return {@code true} if no Bearer token is present and a session cookie is set
+     */
     static boolean usesCookieOnly(HttpRequest request) {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ") && !header.substring("Bearer ".length()).strip().isEmpty()) {
@@ -324,6 +369,12 @@ final class AuthHandler {
         return request.getHeader("Origin") != null || "same-origin".equals(request.getHeader("Sec-Fetch-Site"));
     }
 
+    /**
+     * Extracts a session token from the {@code Authorization: Bearer} header or {@code jingle_session} cookie.
+     *
+     * @param request incoming HTTP request
+     * @return raw session token, or {@code null} if none is present
+     */
     static String extractToken(HttpRequest request) {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
@@ -355,6 +406,13 @@ final class AuthHandler {
         return SESSION_COOKIE + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure";
     }
 
+    /**
+     * Parses a bounded {@code application/x-www-form-urlencoded} body into key/value pairs.
+     *
+     * @param body raw request body
+     * @return decoded form parameter map
+     * @throws IllegalArgumentException if the body exceeds 16 KiB or contains invalid encoding
+     */
     static Map<String, String> parseForm(String body) {
         var result = new HashMap<String, String>();
         if (body == null || body.isEmpty()) return result;

@@ -21,6 +21,12 @@ public final class Validation {
 
     private Validation() {}
 
+    /**
+     * Validates an {@code Email} value against length, whitespace, and {@code local@domain.tld} syntax rules.
+     *
+     * @param raw candidate email address
+     * @return {@code raw} if valid, or {@code null} otherwise
+     */
     public static String email(String raw) {
         if (raw == null || raw.isBlank() || raw.length() > MAX_EMAIL_LENGTH) return null;
         if (hasWhitespaceOrControl(raw)) return null;
@@ -32,6 +38,12 @@ public final class Validation {
         return raw;
     }
 
+    /**
+     * Validates a {@code URL} value, requiring an {@code http} or {@code https} URI with a non-blank host.
+     *
+     * @param raw candidate URL string
+     * @return {@code raw} if valid, or {@code null} otherwise
+     */
     public static String url(String raw) {
         if (raw == null || raw.isBlank() || raw.length() > MAX_URL_LENGTH) return null;
         if (hasWhitespaceOrControl(raw)) return null;
@@ -46,6 +58,12 @@ public final class Validation {
         }
     }
 
+    /**
+     * Validates and normalizes an ISO-8601 UTC {@code Timestamp} value via {@link Instant#parse(CharSequence)}.
+     *
+     * @param raw candidate timestamp string
+     * @return canonical ISO-8601 instant string, or {@code null} if invalid
+     */
     public static String timestamp(String raw) {
         if (raw == null || raw.isBlank()) return null;
         try {
@@ -55,6 +73,12 @@ public final class Validation {
         }
     }
 
+    /**
+     * Validates and normalizes a {@code Decimal} string fitting within {@code numeric(19, 4)} bounds.
+     *
+     * @param raw candidate decimal text
+     * @return plain decimal string representation, or {@code null} if invalid or out of range
+     */
     public static String decimal(String raw) {
         if (raw == null || raw.isBlank() || !DECIMAL_TEXT.matcher(raw).matches()) return null;
         try {
@@ -79,6 +103,13 @@ public final class Validation {
         };
     }
 
+    /**
+     * Validates and normalizes a string value for a persistent storage column type.
+     *
+     * @param type storage column type
+     * @param raw  candidate string value
+     * @return normalized valid value, or {@code null} if invalid
+     */
     static String validate(Storage.Type type, String raw) {
         return switch (type) {
             case EMAIL -> email(raw);

@@ -23,11 +23,24 @@ public final class LanguageServer {
     private boolean initialized;
     private boolean shutdown;
 
+    /**
+     * Creates an LSP server instance using the supplied Jackson {@link ObjectMapper}.
+     *
+     * @param json object mapper for LSP message serialization and deserialization
+     */
     public LanguageServer(ObjectMapper json) {
         this.json = json;
         this.rpc = new JsonRpc(json);
     }
 
+    /**
+     * Runs the synchronous LSP message loop over {@code Content-Length}-framed streams until EOF or {@code exit}.
+     *
+     * @param input  client-to-server byte stream
+     * @param output server-to-client byte stream
+     * @return {@code 0} if {@code shutdown} preceded exit/EOF, otherwise {@code 1}
+     * @throws IOException if reading or framing fails
+     */
     public int listen(InputStream input, OutputStream output) throws IOException {
         var stream = new BufferedInputStream(input);
         while (true) {

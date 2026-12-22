@@ -13,6 +13,7 @@ import java.util.Objects;
 public record SemanticModel(List<Symbol> symbols, List<Reference> references, List<CallSite> calls,
                             List<ResponseValue> responses, Map<Span, String> endpointAccess,
                             Map<Span, String> payloadVariants) {
+    /** Normalizes all semantic index collections and maps to immutable copies. */
     public SemanticModel {
         symbols = List.copyOf(symbols);
         references = List.copyOf(references);
@@ -22,32 +23,73 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         payloadVariants = payloadVariants == null ? Map.of() : Map.copyOf(payloadVariants);
     }
 
+    /**
+     * Creates a semantic model without endpoint access or match-payload variant metadata.
+     *
+     * @param symbols    declared symbols
+     * @param references resolved symbol references
+     * @param calls      call sites with control-flow guards
+     * @param responses  typed response field mappings
+     */
     public SemanticModel(List<Symbol> symbols, List<Reference> references, List<CallSite> calls,
                          List<ResponseValue> responses) {
         this(symbols, references, calls, responses, Map.of(), Map.of());
     }
 
+    /**
+     * Returns the normalized access policy for the endpoint at {@code endpointSpan}.
+     *
+     * @param endpointSpan endpoint origin span
+     * @return {@code "public"}, {@code "authenticated"}, or {@code "role:<name>"}
+     */
     public String accessOf(Span endpointSpan) {
         return endpointAccess.getOrDefault(endpointSpan, "authenticated");
     }
 
+    /**
+     * Returns the match-arm variant name ({@code "success"}, {@code "present"}, or {@code "failure"})
+     * associated with the payload symbol at {@code payloadSpan}.
+     *
+     * @param payloadSpan payload symbol span
+     * @return payload variant name
+     */
     public String payloadVariantOf(Span payloadSpan) {
         return payloadVariants.getOrDefault(payloadSpan, "success");
     }
 
+    /** Classification of declared symbols in the semantic index. */
     public enum Kind { RESOURCE, TYPE, FIELD, ENDPOINT, FUNCTION, CONSTANT, PARAMETER, INPUT, LOCAL, ITERATOR, PAYLOAD }
+
+    /** Classification of directed relationships between a reference site and its target declaration. */
     public enum Relation { READ, APPEND, CALL, RETURNS, FIELD, PLACEHOLDER, IMPORT, REFERENCES }
+
+    /** Observable I/O or execution effects inferred for a symbol. */
     public enum Effect { READ_PATH, READ_QUERY, READ_BODY, RESPOND, JAVA, READ_STORAGE, WRITE_STORAGE }
 
     /** Zero-based UTF-16 position. End positions are exclusive. */
     public record Position(int line, int character) implements Comparable<Position> {
+        /** {@inheritDoc} */
         @Override public int compareTo(Position other) {
             int order = Integer.compare(line, other.line);
             return order == 0 ? Integer.compare(character, other.character) : order;
         }
     }
 
+    /**
+     * Half-open source range within a single file.
+     *
+     * @param file  source key (empty string for anonymous sources)
+     * @param start inclusive start position
+     * @param end   exclusive end position
+     */
     public record Span(String file, Position start, Position end) {
+        /**
+         * Reports whether {@code point} in {@code source} lies within this half-open span.
+         *
+         * @param source file key to match
+         * @param point  cursor position to test
+         * @return {@code true} if {@code source} matches and {@code start <= point < end}
+         */
         public boolean contains(String source, Position point) {
             return file.equals(source) && start.compareTo(point) <= 0 && point.compareTo(end) < 0;
         }
@@ -59,6 +101,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
      */
     public record Symbol(String name, Kind kind, String type, Span at, Span extent, Span owner,
                          Span visibility, List<Effect> effects) {
+        /** Freezes {@code effects} as an immutable copy. */
         public Symbol {
             effects = List.copyOf(effects);
         }
@@ -70,12 +113,33 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
      */
     public record Reference(Span from, Span at, Span target, Relation relation) {}
 
+    /**
+     * Function parameter name and type spelling in a {@link Signature}.
+     *
+     * @param name parameter name
+     * @param type Jingle type spelling
+     */
     public record Parameter(String name, String type) {}
+
+    /**
+     * Function signature metadata used for call diagnostics and editor completion.
+     *
+     * @param name       function name
+     * @param resultType declared return type spelling
+     * @param parameters ordered parameter list
+     */
     public record Signature(String name, String resultType, List<Parameter> parameters) {
+        /** Freezes {@code parameters} as an immutable copy. */
         public Signature {
             parameters = List.copyOf(parameters);
         }
 
+        /**
+         * Builds a {@link Signature} from a checked {@link Definition}.
+         *
+         * @param function function definition
+         * @return extracted signature
+         */
         static Signature of(Definition function) {
             return new Signature(function.name().text(), function.type().spelling(), function.parameters().stream()
                     .map(p -> new Parameter(p.name().text(), p.type().spelling())).toList());
@@ -84,21 +148,44 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
 
     /** Each argument starts immediately after its opening parenthesis or comma. */
     public record ArgumentList(String file, List<Position> starts, Position close) {
+        /** Freezes {@code starts} as an immutable copy. */
         public ArgumentList {
             starts = List.copyOf(starts);
         }
 
+        /**
+         * Builds an {@link ArgumentList} from separator tokens and a closing token.
+         *
+         * @param separators opening parenthesis and comma tokens
+         * @param closing    closing parenthesis or error token
+         * @return argument slot positions
+         */
         static ArgumentList of(List<Token> separators, Token closing) {
             return new ArgumentList(at(separators.getFirst()).file(),
                     separators.stream().map(t -> at(t).end()).toList(), at(closing).start());
         }
     }
 
+    /**
+     * Pairing between a target parameter span and the call-site argument expression span.
+     *
+     * @param parameter  target parameter declaration span
+     * @param expression argument expression span
+     */
     public record Argument(Span parameter, Span expression) {}
+
+    /**
+     * Control-flow condition or match arm required to reach a call or response field.
+     *
+     * @param condition condition or matched call span
+     * @param expected  expected boolean or primary-arm outcome
+     * @param variant   match arm name, or {@code null} for {@code if / else} branches
+     */
     public record Guard(Span condition, boolean expected, String variant) {}
 
     /** A particular call expression and the control-flow decisions required to reach it. */
     public record CallSite(Reference call, ArgumentList positions, List<Argument> arguments, List<Guard> guards) {
+        /** Freezes {@code arguments} and {@code guards} as immutable copies. */
         public CallSite {
             arguments = List.copyOf(arguments);
             guards = List.copyOf(guards);
@@ -107,11 +194,18 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
 
     /** A field in a typed success response, its value expression and the path through the endpoint. */
     public record ResponseValue(Reference field, Span expression, List<Guard> guards) {
+        /** Freezes {@code guards} as an immutable copy. */
         public ResponseValue {
             guards = List.copyOf(guards);
         }
     }
 
+    /**
+     * Projects a {@link SemanticModel} from a checked {@link Program}.
+     *
+     * @param program checked program
+     * @return immutable semantic model
+     */
     public static SemanticModel of(Program program) {
         return linked(program.tree.scopes(), program.tree.shapes().values());
     }
@@ -134,6 +228,12 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                 index.endpointAccess, index.payloadVariants);
     }
 
+    /**
+     * Converts a {@link Token} into a zero-based half-open {@link Span}.
+     *
+     * @param token source token
+     * @return token span
+     */
     static Span at(Token token) {
         return new Span(Objects.toString(token.file(), ""), new Position(token.line(), token.column()),
                 new Position(token.line(), token.column() + token.text().length()));

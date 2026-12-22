@@ -39,6 +39,12 @@ public final class Importables {
         return line.substring(line.indexOf('"') + 1, line.lastIndexOf('"'));
     }
 
+    /**
+     * Returns whether the given project-relative path designates a Jingle type definition file.
+     *
+     * @param file project-relative file path, or {@code null}
+     * @return {@code true} if {@code file} lives under {@code types/} or a resource {@code types/} directory
+     */
     public static boolean isTypeFile(String file) {
         if (file == null) return false;
         if (file.startsWith("types/")) return true;

@@ -22,10 +22,25 @@ import java.util.TreeMap;
 
 /** A checked snapshot shared by the language server and command line. No protocol or editor state. */
 public final class StaticAnalysis {
+    /**
+     * Non-fatal static analysis warning at a specific source span.
+     *
+     * @param at      source span of the warning
+     * @param code    warning diagnostic code
+     * @param message human-readable warning message
+     */
     public record Warning(Span at, String code, String message) {}
 
     /** Pure functions can still depend on shared values or other functions in the same program. */
     public enum Execution { ARGUMENTS_ONLY, REQUIRES_CONSTANTS, LOCAL_ONLY }
+
+    /**
+     * Transitive effect and capture summary for a declaration.
+     *
+     * @param effects  transitive side effects
+     * @param captures shared constants transitively referenced by the declaration
+     * @param execution execution purity classification
+     */
     public record Summary(List<Effect> effects, List<Symbol> captures, Execution execution) {}
 
     private final SemanticModel model;
@@ -37,14 +52,31 @@ public final class StaticAnalysis {
     private final Map<Span, Set<Span>> dependents = new HashMap<>();
     private final List<Warning> warnings;
 
+    /**
+     * Checks a project directory or single {@code .jgl} file and builds a {@link StaticAnalysis}.
+     *
+     * @param source path to a project directory or source file
+     * @return static analysis for the checked program
+     * @throws IOException if source files cannot be read
+     */
     public static StaticAnalysis check(Path source) throws IOException {
         return new StaticAnalysis(Sources.check(source));
     }
 
+    /**
+     * Builds a static analysis from a checked {@link Program}.
+     *
+     * @param program checked program to analyze
+     */
     public StaticAnalysis(Program program) {
         this(SemanticModel.of(program));
     }
 
+    /**
+     * Builds dependency graphs, reference indices, and unused-declaration warnings from {@code model}.
+     *
+     * @param model linked semantic model
+     */
     public StaticAnalysis(SemanticModel model) {
         this.model = model;
         for (Symbol symbol : model.symbols()) {
@@ -73,14 +105,45 @@ public final class StaticAnalysis {
         warnings = unused();
     }
 
+    /**
+     * Returns the underlying semantic model.
+     *
+     * @return analyzed semantic model
+     */
     public SemanticModel model() { return model; }
+
+    /**
+     * Looks up the symbol declared at {@code at}.
+     *
+     * @param at declaration span
+     * @return declared symbol, or {@code null} if none exists at {@code at}
+     */
     public Symbol declaration(Span at) { return declarations.get(at); }
+
+    /**
+     * Returns all recorded references targeting {@code target}.
+     *
+     * @param target target declaration
+     * @return immutable list of references to {@code target}
+     */
     public List<Reference> references(Symbol target) { return uses.getOrDefault(target.at(), List.of()); }
+
+    /**
+     * Returns all unused-declaration warnings computed for the program.
+     *
+     * @return immutable list of warnings
+     */
     public List<Warning> warnings() { return warnings; }
 
     /** Resolve expression inputs through local aliases. Stop at each call site, without entering its callee. */
     public record Prerequisites(List<Symbol> reads, List<Reference> requiredCalls) {}
 
+    /**
+     * Collects bindings read and calls required to evaluate {@code expression}, following local aliases.
+     *
+     * @param expression source span of the expression to inspect
+     * @return direct reads and required call references
+     */
     public Prerequisites prerequisites(Span expression) {
         var calls = new LinkedHashSet<Reference>();
         var visited = new LinkedHashSet<Span>();
@@ -134,10 +197,22 @@ public final class StaticAnalysis {
         return owner.at();
     }
 
+    /**
+     * Returns all call sites that invoke {@code subject}.
+     *
+     * @param subject callee symbol
+     * @return incoming call sites targeting {@code subject}
+     */
     public List<CallSite> incomingCalls(Symbol subject) {
         return model.calls().stream().filter(site -> site.call().target().equals(subject.at())).toList();
     }
 
+    /**
+     * Returns all call sites whose enclosing caller is {@code subject}.
+     *
+     * @param subject caller symbol
+     * @return outgoing call sites originating from {@code subject}
+     */
     public List<CallSite> outgoingCalls(Symbol subject) {
         return model.calls().stream().filter(site -> caller(site.call()).equals(subject.at())).toList();
     }
@@ -165,6 +240,12 @@ public final class StaticAnalysis {
         return model.symbols().stream().filter(s -> affected.contains(s.at())).toList();
     }
 
+    /**
+     * Summarizes transitive effects, captured constants, and execution purity for {@code symbol}.
+     *
+     * @param symbol symbol to summarize
+     * @return execution and effect summary
+     */
     public Summary summary(Symbol symbol) {
         var effects = EnumSet.noneOf(Effect.class);
         var captures = new ArrayList<Symbol>();
@@ -197,6 +278,13 @@ public final class StaticAnalysis {
         return List.copyOf(result);
     }
 
+    /**
+     * Formats a {@link SourceError} message with either the mismatched field declaration location
+     * or a one-edit spelling suggestion when available.
+     *
+     * @param error source error to format
+     * @return enriched diagnostic message
+     */
     public static String message(SourceError error) {
         if (error.field() != null) {
             var at = error.field().declaration();

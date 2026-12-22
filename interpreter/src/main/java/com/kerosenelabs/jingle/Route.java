@@ -12,6 +12,16 @@ record Route(Program.Method method, List<String> segments, Map<String, Lexer.Tok
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9_]*)}");
     private static final Pattern STATIC = Pattern.compile("[a-zA-Z0-9_-]+");
 
+    /**
+     * Parses and validates a route template relative to a resource prefix.
+     *
+     * @param method HTTP method handled by this route
+     * @param token  string token containing the route template literal
+     * @param local  decoded route string relative to {@code prefix}
+     * @param prefix resource path prefix (empty string or leading-slash path)
+     * @return parsed route with extracted path parameter tokens
+     * @throws SourceError with {@code JGL101} or {@code JGL102} on malformed segments or duplicate parameters
+     */
     static Route parse(Program.Method method, Lexer.Token token, String local, String prefix) {
         if (!local.startsWith("/")) {
             throw new SourceError(token, "JGL101", "Start the route with /.");
@@ -56,10 +66,22 @@ record Route(Program.Method method, List<String> segments, Map<String, Lexer.Tok
         return offset + (source.charAt(offset + 1) == 'u' ? 6 : 2);
     }
 
+    /**
+     * Returns the canonical route template string starting with {@code /}.
+     *
+     * @return normalized route template
+     */
     String template() {
         return "/" + String.join("/", segments);
     }
 
+    /**
+     * Reports whether this route and {@code other} share the same HTTP method and can match
+     * at least one identical request path.
+     *
+     * @param other another route to compare against
+     * @return {@code true} if the two routes overlap
+     */
     boolean overlaps(Route other) {
         if (method != other.method || segments.size() != other.segments.size()) {
             return false;
@@ -74,6 +96,12 @@ record Route(Program.Method method, List<String> segments, Map<String, Lexer.Tok
         return true;
     }
 
+    /**
+     * Matches decoded request path segments against this route template and captures path parameters.
+     *
+     * @param parts decoded request path segments (without the {@code /api} prefix)
+     * @return captured parameter values keyed by parameter name, or {@code null} if the path does not match
+     */
     Map<String, String> match(List<String> parts) {
         if (segments.size() != parts.size()) {
             return null;

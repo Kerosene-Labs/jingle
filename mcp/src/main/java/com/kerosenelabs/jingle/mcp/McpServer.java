@@ -119,6 +119,14 @@ public final class McpServer {
     private boolean initialized;
     private boolean ready;
 
+    /**
+     * Creates an MCP server instance for read-only Jingle analysis and inspection tools.
+     *
+     * @param json    Jackson object mapper for JSON-RPC payloads
+     * @param root    optional pinned project directory; when {@code null}, tools accept a {@code project} parameter
+     * @param version server version reported during MCP initialization
+     * @throws IOException if {@code root} cannot be resolved or is not a directory
+     */
     public McpServer(ObjectMapper json, Path root, String version) throws IOException {
         this.json = json;
         this.rpc = new JsonRpc(json);
@@ -130,6 +138,13 @@ public final class McpServer {
         tools = pinnedRoot == null ? TOOLS.stream().map(Tool::withProject).toList() : TOOLS;
     }
 
+    /**
+     * Reads newline-delimited JSON-RPC 2.0 requests from {@code in} and writes responses to {@code out} until EOF.
+     *
+     * @param in  client-to-server input stream
+     * @param out server-to-client output stream
+     * @throws IOException if stream reading or writing fails
+     */
     public void listen(InputStream in, OutputStream out) throws IOException {
         var buffer = new ByteArrayOutputStream(4096);
         boolean oversized = false;

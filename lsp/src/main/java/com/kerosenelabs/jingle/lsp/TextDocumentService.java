@@ -33,11 +33,22 @@ final class TextDocumentService {
     private final Document document;
     private final Snapshot snapshot;
 
+    /**
+     * Creates a request handler bound to one open {@link Document} and its latest {@link Snapshot}.
+     *
+     * @param document target open document
+     * @param snapshot workspace analysis snapshot containing {@code document}
+     */
     TextDocumentService(Document document, Snapshot snapshot) {
         this.document = document;
         this.snapshot = snapshot;
     }
 
+    /**
+     * Returns the LSP {@code ServerCapabilities} map advertised during initialization.
+     *
+     * @return LSP server capabilities descriptor
+     */
     static Map<String, Object> capabilities() {
         var capabilities = new LinkedHashMap<String, Object>();
         capabilities.put("textDocumentSync", Map.of("openClose", true, "change", 1, "save", true));
@@ -62,6 +73,13 @@ final class TextDocumentService {
         return capabilities;
     }
 
+    /**
+     * Dispatches a single {@code textDocument/*} or {@code callHierarchy/*} LSP request.
+     *
+     * @param method LSP method name
+     * @param params request parameters node
+     * @return JSON-serializable LSP response payload, or {@code null} when nothing applies
+     */
     Object request(String method, JsonNode params) {
         return switch (method) {
             case "textDocument/semanticTokens/full" -> Map.of("data", highlight());
@@ -319,6 +337,13 @@ final class TextDocumentService {
         return result;
     }
 
+    /**
+     * Searches all analyzed workspace snapshots for symbols matching {@code query}.
+     *
+     * @param snapshots active workspace snapshots
+     * @param query     case-insensitive substring filter
+     * @return list of LSP {@code SymbolInformation} maps
+     */
     static List<?> search(List<Snapshot> snapshots, String query) {
         String term = query.toLowerCase(Locale.ROOT);
         var results = new ArrayList<Map<String, Object>>();

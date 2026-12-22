@@ -28,17 +28,42 @@ public final class Program {
 
     /** Runtime representation of a Jingle {@code Result of T or E} value. */
     sealed interface ResultValue {
+        /**
+         * Success variant wrapping the result payload.
+         *
+         * @param value success value
+         */
         record Ok(Object value) implements ResultValue {}
+
+        /**
+         * Failure variant wrapping the error payload.
+         *
+         * @param value failure value
+         */
         record Err(Object value) implements ResultValue {}
     }
 
     /** Runtime representation of a Jingle {@code Optional of T} value. */
     sealed interface OptionalValue {
+        /**
+         * Present variant wrapping a non-absent value.
+         *
+         * @param value wrapped value
+         */
         record Present(Object value) implements OptionalValue {}
+
+        /** Singleton marker representing an absent {@code Optional} value. */
         enum Absent implements OptionalValue { INSTANCE }
     }
 
+    /**
+     * Evaluated HTTP response status and immutable JSON object body.
+     *
+     * @param status HTTP status code
+     * @param body   response JSON fields
+     */
     public record Response(int status, Map<String, Object> body) {
+        /** Copies and freezes {@code body} while preserving field order. */
         public Response {
             body = Collections.unmodifiableMap(new LinkedHashMap<>(body));
         }
@@ -50,11 +75,19 @@ public final class Program {
      * Responses returned by Jingle source carry no failure.
      */
     public record Outcome(String endpoint, Failure failure, Response response, List<Method> allowed) {
+        /**
+         * Creates an outcome without an {@code Allow} method list.
+         *
+         * @param endpoint matched endpoint template, or {@code null}
+         * @param failure  runtime failure details, or {@code null}
+         * @param response HTTP response
+         */
         public Outcome(String endpoint, Failure failure, Response response) {
             this(endpoint, failure, response, List.of());
         }
     }
 
+    /** HTTP methods supported by Jingle endpoints. */
     public enum Method { GET, POST, PUT, PATCH, DELETE }
 
     /**
@@ -65,20 +98,43 @@ public final class Program {
         public static final Principal CLI = new Principal(null, null, null, true);
         public static final Principal ANONYMOUS = new Principal(null, null, null, false);
 
+        /**
+         * Creates an HTTP caller principal with a normalized lowercase role name.
+         *
+         * @param id    unique caller ID, or {@code null}
+         * @param email caller email address, or {@code null}
+         * @param role  caller role name, or {@code null}
+         */
         public Principal(String id, String email, String role) {
             this(id, email, role == null ? null : role.strip().toLowerCase(java.util.Locale.ROOT), false);
         }
 
+        /**
+         * Reports whether this principal represents an authenticated user (non-blank ID or email).
+         *
+         * @return {@code true} if authenticated
+         */
         public boolean isAuthenticated() {
             return (id != null && !id.isBlank()) || (email != null && !email.isBlank());
         }
 
+        /**
+         * Returns the preferred audit actor string (email if present, otherwise ID).
+         *
+         * @return actor identifier, or {@code null} for unauthenticated/CLI principals
+         */
         public String actor() {
             if (email != null && !email.isBlank()) return email;
             if (id != null && !id.isBlank()) return id;
             return null;
         }
 
+        /**
+         * Checks whether this principal satisfies a normalized endpoint or resource access rule.
+         *
+         * @param required normalized access rule ({@code "public"}, {@code "authenticated"}, or {@code "role:<name>"})
+         * @return {@code true} if access is permitted
+         */
         public boolean allows(String required) {
             if (bypassAccess || required == null || required.equals("public")) return true;
             if (!isAuthenticated()) return false;
@@ -92,14 +148,29 @@ public final class Program {
 
     /** Body and content type are null when absent. */
     public record Input(Method method, String target, String body, String contentType, Principal principal) {
+        /** Defaults a {@code null} principal to {@link Principal#CLI}. */
         public Input {
             principal = principal == null ? Principal.CLI : principal;
         }
 
+        /**
+         * Creates a request input executed with {@link Principal#CLI}.
+         *
+         * @param method      HTTP method
+         * @param target      raw request target starting with {@code /}
+         * @param body        raw request body, or {@code null}
+         * @param contentType raw {@code Content-Type} header, or {@code null}
+         */
         public Input(Method method, String target, String body, String contentType) {
             this(method, target, body, contentType, Principal.CLI);
         }
 
+        /**
+         * Returns a copy of this input bound to {@code principal} (defaulting {@code null} to {@link Principal#ANONYMOUS}).
+         *
+         * @param principal caller identity for HTTP dispatch
+         * @return updated input record
+         */
         public Input withPrincipal(Principal principal) {
             return new Input(method, target, body, contentType, principal == null ? Principal.ANONYMOUS : principal);
         }
@@ -115,6 +186,12 @@ public final class Program {
     private final Storage storage;
     private volatile Map<Token, Object> constants;
 
+    /**
+     * Constructs a checked {@link Program} from linked scopes and project-wide shapes without storage.
+     *
+     * @param scopes checked resource or standalone scopes
+     * @param shapes project-wide declared shapes
+     */
     Program(List<Scope> scopes, Map<String, Shape> shapes) {
         this(new Ast(List.copyOf(scopes), Collections.unmodifiableMap(new LinkedHashMap<>(shapes))), null);
     }
@@ -139,6 +216,11 @@ public final class Program {
         constants(true);
     }
 
+    /**
+     * Returns all persistent storage models declared in this program.
+     *
+     * @return immutable list of storage models
+     */
     public List<Storage.Model> models() { return models; }
 
     /** All scheduled background jobs declared across the program's resources. */
@@ -169,10 +251,23 @@ public final class Program {
         throw new IllegalArgumentException("Unknown job target: " + job.resource() + "." + job.target());
     }
 
+    /**
+     * Returns a copy of this program wired to the given {@link Storage} backend.
+     *
+     * @param storage non-null storage implementation
+     * @return program instance backed by {@code storage}
+     */
     public Program withStorage(Storage storage) {
         return new Program(tree, java.util.Objects.requireNonNull(storage));
     }
 
+    /**
+     * Parses and type-checks a single anonymous Jingle source string.
+     *
+     * @param source Jingle source text
+     * @return checked {@link Program}
+     * @throws SourceError if parsing or checking fails
+     */
     public static Program parse(String source) {
         return single(null, source);
     }
@@ -222,6 +317,12 @@ public final class Program {
         return evaluate(new Input(Method.GET, target, null, null));
     }
 
+    /**
+     * Evaluates an HTTP {@link Input} against this program's endpoints without opening a network socket.
+     *
+     * @param input HTTP method, raw target, optional body/content type, and caller principal
+     * @return evaluation outcome containing the matched endpoint, optional failure, and HTTP response
+     */
     public Outcome evaluate(Input input) {
         String matched = null;
         try {

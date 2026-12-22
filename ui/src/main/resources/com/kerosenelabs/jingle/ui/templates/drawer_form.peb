@@ -1,5 +1,5 @@
 <form method="post" action="{{ postHref }}" hx-post="{{ postHref }}" hx-target="#drawer" hx-swap="innerHTML" hx-disabled-elt="find button" class="space-y-6" novalidate>
-{% if errorBanner is not null %}<div role="alert" class="bg-bad-panel p-6">{{ errorBanner | raw }}</div>{% endif %}
+{% if errorBanner is not null %}{{ errorBanner | raw }}{% endif %}
 {% for field in fields %}
 {% if field.isBoolean %}
 <fieldset><legend class="mb-1.5 font-bold">{{ field.label }}</legend>{% if field.error is not null %}<p id="{{ field.id }}-error" class="mb-1.5 font-bold text-bad">{{ field.error }}</p>{% endif %}<div class="flex gap-6"><label class="flex items-center gap-2 py-1.5"><input type="radio" value="true" name="{{ field.name }}"{% if field.value == "true" %} checked{% endif %} class="size-5 accent-brand">Yes</label><label class="flex items-center gap-2 py-1.5"><input type="radio" value="false" name="{{ field.name }}"{% if field.value == "false" %} checked{% endif %} class="size-5 accent-brand">No</label></div></fieldset>
@@ -8,5 +8,5 @@
 {{ field.value }}</textarea>{% else %}<input type="{{ field.inputType }}" autocomplete="off"{% if field.inputMode is not null %} inputmode="{{ field.inputMode }}"{% endif %}{% if field.placeholder is not null %} placeholder="{{ field.placeholder }}"{% endif %} value="{{ field.value }}" name="{{ field.name }}" id="{{ field.id }}" class="block w-full rounded border bg-page px-3 py-2.5 text-ink {% if field.error is not null %}border-bad{% else %}border-edge{% endif %}">{% endif %}</div>
 {% endif %}
 {% endfor %}
-<div class="flex items-center gap-4"><button type="submit" class="cursor-pointer rounded bg-brand px-5 py-2.5 font-bold text-on-brand">{{ submitLabel }}</button><span class="htmx-indicator text-soft">Working…</span></div>
+<div class="flex items-center gap-4"><button type="submit" class="cursor-pointer rounded bg-brand px-5 py-2.5 font-bold text-on-brand disabled:opacity-60">{{ submitLabel }}</button><span class="htmx-indicator text-soft">Working…</span></div>
 </form>

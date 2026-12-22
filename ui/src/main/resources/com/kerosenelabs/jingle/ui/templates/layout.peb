@@ -10,15 +10,16 @@
 <script src="{{ webPrefix }}/_assets/console.js?v={{ assetVersion }}" defer></script>
 </head>
 <body class="min-h-screen bg-page font-sans text-lg text-ink">
-<input type="checkbox" id="jingle-nav-toggle" class="jingle-nav-toggle" aria-hidden="true">
+{% if hasNav %}<input type="checkbox" id="jingle-nav-toggle" class="jingle-nav-toggle" aria-hidden="true">{% endif %}
 <header class="bg-band text-on-band">
 <div class="mx-auto flex max-w-5xl items-center jingle-topbar">
 <div class="jingle-topbar-left">
-<label for="jingle-nav-toggle" class="jingle-hamburger" aria-label="Toggle navigation" title="Menu">☰</label>
+{% if hasNav %}<label for="jingle-nav-toggle" class="jingle-hamburger" aria-label="Toggle navigation" title="Menu">☰</label>{% endif %}
 <a href="{{ webPrefix }}" class="jingle-brand text-2xl font-bold">{{ appName }}</a>
 </div>
 </div>
 </header>
+{% if hasNav %}
 <label for="jingle-nav-toggle" class="jingle-nav-backdrop" aria-hidden="true"></label>
 <aside class="jingle-nav-drawer" aria-label="Navigation drawer">
 <div class="jingle-nav-drawer-header">
@@ -54,6 +55,7 @@
 {% endif %}
 </nav>
 </aside>
+{% endif %}
 <main class="mx-auto max-w-5xl px-5 py-10">
 {% block content %}{% endblock %}
 </main>

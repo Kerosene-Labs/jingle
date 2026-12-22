@@ -26,10 +26,23 @@ public final class Dependencies {
     private final Path home;
     private final Path receipt;
 
+    /**
+     * Opens dependency management for {@code project} using the default {@code ~/.jingle} cache.
+     *
+     * @param project path to the Jingle project root containing {@code resources/}
+     * @throws IOException if {@code project} is not a valid Jingle project directory
+     */
     public Dependencies(Path project) throws IOException {
         this(project, Path.of(System.getProperty("user.home"), ".jingle"));
     }
 
+    /**
+     * Opens dependency management for {@code project} using an explicit Jingle home cache directory.
+     *
+     * @param project path to the Jingle project root containing {@code resources/}
+     * @param home    local cache and receipt directory
+     * @throws IOException if {@code project} is not a valid Jingle project directory
+     */
     Dependencies(Path project, Path home) throws IOException {
         Path root = project.toRealPath();
         if (!Files.isDirectory(root.resolve("resources"), NOFOLLOW_LINKS)) {
@@ -41,14 +54,36 @@ public final class Dependencies {
         receipt = home.resolve("projects").resolve(digest(root.toString()));
     }
 
+    /**
+     * Resolves and caches dependencies from {@code jingle.toml} and {@code jingle.lock},
+     * writing or refreshing the project lockfile and local approval receipt.
+     *
+     * @return number of resolved JAR artifacts
+     * @throws IOException if manifest or lock validation fails or artifacts cannot be resolved
+     */
     public int install() throws IOException {
         return apply(null);
     }
 
+    /**
+     * Adds or updates a direct Maven dependency in {@code jingle.toml}, resolves transitive
+     * runtime JARs, and updates {@code jingle.lock}.
+     *
+     * @param coordinate Maven coordinate in {@code group:artifact:version} form
+     * @return number of resolved JAR artifacts
+     * @throws IOException if the coordinate is invalid, resolution fails, or metadata cannot be written
+     */
     public int install(String coordinate) throws IOException {
         return apply(dependencies -> dependencies.add(coordinate));
     }
 
+    /**
+     * Removes a direct dependency from {@code jingle.toml} and re-resolves remaining artifacts.
+     *
+     * @param key dependency key in {@code group:artifact} form
+     * @return number of resolved JAR artifacts remaining
+     * @throws IOException if the dependency is absent or re-resolution fails
+     */
     public int remove(String key) throws IOException {
         return apply(dependencies -> dependencies.remove(key));
     }

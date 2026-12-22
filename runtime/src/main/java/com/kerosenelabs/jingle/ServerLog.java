@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
  * Request targets, input values, headers, bodies and exception messages never reach this class's output.
  */
 final class ServerLog {
+    /** Output encoding for server log lines. */
     enum Format { TEXT, JSON }
     private enum Level { INFO, WARN, ERROR }
 
@@ -25,10 +26,25 @@ final class ServerLog {
     private final ObjectMapper json;
     private final Console console;
 
+    /**
+     * Creates a server logger without ANSI styling.
+     *
+     * @param out    destination stream
+     * @param format line format ({@link Format#TEXT} or {@link Format#JSON})
+     * @param json   JSON serializer used for {@link Format#JSON}
+     */
     ServerLog(PrintStream out, Format format, ObjectMapper json) {
         this(out, format, json, new Console(false));
     }
 
+    /**
+     * Creates a server logger with optional ANSI terminal styling.
+     *
+     * @param out     destination stream
+     * @param format  line format ({@link Format#TEXT} or {@link Format#JSON})
+     * @param json    JSON serializer used for {@link Format#JSON}
+     * @param console terminal color helper
+     */
     ServerLog(PrintStream out, Format format, ObjectMapper json, Console console) {
         this.out = out;
         this.format = format;
@@ -36,12 +52,23 @@ final class ServerLog {
         this.console = console;
     }
 
+    /**
+     * Logs listener startup with the bound address.
+     *
+     * @param address bound host and port
+     */
     void started(String address) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("address", address);
         write(Level.INFO, "server_started", fields);
     }
 
+    /**
+     * Logs server shutdown with request count and uptime.
+     *
+     * @param requests total handled requests
+     * @param nanos    server uptime in nanoseconds
+     */
     void stopped(long requests, long nanos) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("requests", requests);
@@ -49,6 +76,12 @@ final class ServerLog {
         write(Level.INFO, "server_stopped", fields);
     }
 
+    /**
+     * Logs a successful live-reload of project sources.
+     *
+     * @param files number of scanned source files
+     * @param nanos reload duration in nanoseconds
+     */
     void reloaded(int files, long nanos) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("files", files);
@@ -56,6 +89,12 @@ final class ServerLog {
         write(Level.INFO, "reloaded", fields);
     }
 
+    /**
+     * Logs a failed live-reload attempt without taking down the active program.
+     *
+     * @param code     diagnostic or exception code
+     * @param location source location or component identifier
+     */
     void reloadFailed(String code, String location) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("code", code);
@@ -86,6 +125,15 @@ final class ServerLog {
         write(status >= 500 ? Level.ERROR : status >= 400 ? Level.WARN : Level.INFO, "request", fields);
     }
 
+    /**
+     * Logs an unexpected internal error raised while handling a request.
+     *
+     * @param id       request ID
+     * @param method   HTTP method
+     * @param endpoint matched static route or {@code null}
+     * @param error    thrown exception (type and top frame only are logged)
+     * @param nanos    elapsed request duration in nanoseconds
+     */
     void requestFailed(String id, String method, String endpoint, Throwable error, long nanos) {
         var fields = requestFields(id, method, endpoint, 500, nanos);
         fields.put("code", "internal_error");

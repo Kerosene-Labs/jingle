@@ -25,6 +25,13 @@ public final class SQLite {
 
     private SQLite() {}
 
+    /**
+     * Stores or overwrites a string value under {@code key} in the {@code jingle_entries} table.
+     *
+     * @param key   entry key
+     * @param value entry value
+     * @return the stored {@code value}
+     */
     public static String put(String key, String value) {
         return execute(db -> {
             try (var statement = db.prepareStatement("""
@@ -39,6 +46,13 @@ public final class SQLite {
         });
     }
 
+    /**
+     * Retrieves the string value associated with {@code key}.
+     *
+     * @param key entry key
+     * @return stored value
+     * @throws NoSuchElementException if no entry exists for {@code key}
+     */
     public static String get(String key) throws NoSuchElementException {
         return execute(db -> {
             try (var statement = db.prepareStatement("SELECT value FROM jingle_entries WHERE key = ?")) {
@@ -51,6 +65,12 @@ public final class SQLite {
         });
     }
 
+    /**
+     * Deletes the entry for {@code key} if present.
+     *
+     * @param key entry key
+     * @return {@code true} if an entry was removed, {@code false} otherwise
+     */
     public static boolean delete(String key) {
         return execute(db -> {
             try (var statement = db.prepareStatement("DELETE FROM jingle_entries WHERE key = ?")) {

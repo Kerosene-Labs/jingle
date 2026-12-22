@@ -6,9 +6,31 @@ import java.util.Set;
 
 /** A source failure at a one-based line and column, before any request is handled. */
 public final class SourceError extends IllegalArgumentException {
+    /**
+     * Single source diagnostic at a one-based line and column.
+     *
+     * @param code    Jingle diagnostic code (for example, {@code "JGL108"})
+     * @param line    one-based line number
+     * @param column  one-based column number
+     * @param length  token length in UTF-16 code units
+     * @param message human-readable error message
+     */
     public record Diagnostic(String code, int line, int column, int length, String message) {}
 
+    /** Kind of mismatch between a typed success return and its declared response shape. */
     public enum Mismatch { MISSING, UNEXPECTED, WRONG_TYPE }
+
+    /**
+     * Structured details of a response field mismatch against a declared {@code type}.
+     *
+     * @param endpoint    endpoint name ({@code METHOD /path})
+     * @param type        declared response shape name
+     * @param name        field name
+     * @param reason      mismatch classification
+     * @param expected    expected Jingle type spelling, or {@code null} for unexpected fields
+     * @param actual      actual Jingle type spelling, or {@code null} for missing fields
+     * @param declaration source span of the shape or field declaration
+     */
     public record FieldMismatch(String endpoint, String type, String name, Mismatch reason, String expected, String actual,
                                 SemanticModel.Span declaration) {}
 
@@ -27,6 +49,13 @@ public final class SourceError extends IllegalArgumentException {
     private final List<SourceError> failures;
     private final SemanticModel linkedModel;
 
+    /**
+     * Creates an {@code unknown name} diagnostic ({@code JGL108}) without an import suggestion.
+     *
+     * @param token   unresolved identifier token
+     * @param visible names visible at {@code token}
+     * @return constructed {@link SourceError}
+     */
     static SourceError unknown(Lexer.Token token, Set<String> visible) {
         return unknown(token, visible, null, null);
     }
@@ -36,6 +65,15 @@ public final class SourceError extends IllegalArgumentException {
         return missing(token, "JGL108", "Unknown name '" + token.text() + "'.", "helper", visible, importLine, blocking);
     }
 
+    /**
+     * Creates an {@code unknown response type} diagnostic ({@code JGL203}) with optional import suggestion or collision info.
+     *
+     * @param token      unresolved type name token
+     * @param visible    type names visible at {@code token}
+     * @param importLine suggested import statement, or {@code null}
+     * @param blocking   conflicting local declaration token, or {@code null}
+     * @return constructed {@link SourceError}
+     */
     static SourceError unknownType(Lexer.Token token, Set<String> visible, String importLine, Lexer.Token blocking) {
         return missing(token, "JGL203", "Unknown response type '" + token.text() + "'.", "type", visible, importLine,
                 blocking);
@@ -54,18 +92,47 @@ public final class SourceError extends IllegalArgumentException {
         return new SourceError(token, "JGL205", message, List.of(), null, importLine);
     }
 
+    /**
+     * Creates a project layout error ({@code JGL202}) associated with a file or directory path.
+     *
+     * @param file    offending file or directory key
+     * @param message diagnostic message
+     * @return constructed {@link SourceError}
+     */
     public static SourceError layout(String file, String message) {
         return new SourceError(new Lexer.Token(Lexer.Kind.INVALID, "", 0, 0, file), "JGL202", message);
     }
 
+    /**
+     * Creates a source error at {@code token} with no candidate suggestions.
+     *
+     * @param token   offending source token
+     * @param code    diagnostic code
+     * @param message error message
+     */
     SourceError(Lexer.Token token, String code, String message) {
         this(token, code, message, List.of());
     }
 
+    /**
+     * Creates a source error at {@code token} with completion/repair candidate names.
+     *
+     * @param token      offending source token
+     * @param code       diagnostic code
+     * @param message    error message
+     * @param candidates visible candidate names
+     */
     SourceError(Lexer.Token token, String code, String message, List<String> candidates) {
         this(token, code, message, candidates, null, null);
     }
 
+    /**
+     * Creates a response field mismatch error ({@code JGL204}) at {@code token}.
+     *
+     * @param token   offending source token
+     * @param message error message
+     * @param field   structured field mismatch metadata
+     */
     SourceError(Lexer.Token token, String message, FieldMismatch field) {
         this(token, "JGL204", message, List.of(), field, null);
     }
@@ -111,6 +178,14 @@ public final class SourceError extends IllegalArgumentException {
         return field != null || diagnostic.code().equals(UNUSED_IMPORT);
     }
 
+    /**
+     * Attaches incomplete-call signature and argument-position metadata when an error occurs inside a call.
+     *
+     * @param function   target function definition being called
+     * @param separators opening parenthesis and comma tokens seen so far
+     * @param end        closing or failing token marking the end of parsed arguments
+     * @return copy with call metadata, or {@code this} if already attached
+     */
     SourceError inCall(Ast.Definition function, List<Lexer.Token> separators, Lexer.Token end) {
         if (call != null) return this;
         return new SourceError(this, List.of(), new IncompleteCall(SemanticModel.Signature.of(function),
@@ -125,8 +200,18 @@ public final class SourceError extends IllegalArgumentException {
     /** Current bindings for navigation only when every endpoint resolved. Response shapes and unused imports may fail. */
     public SemanticModel linkedModel() { return linkedModel; }
 
+    /**
+     * Returns the raw text of the offending token.
+     *
+     * @return token text
+     */
     public String token() { return token; }
 
+    /**
+     * Returns incomplete-call metadata when the failure occurred while parsing a function call.
+     *
+     * @return incomplete call info, or {@code null}
+     */
     public IncompleteCall call() { return call; }
 
     /** Present for a typed response mismatch. Missing fields lack an actual type, extra fields an expected type. */
@@ -138,6 +223,11 @@ public final class SourceError extends IllegalArgumentException {
     /** The complete import line that makes this name available, or null when there is none. */
     public String importLine() { return importLine; }
 
+    /**
+     * Returns the primary diagnostic record for this error.
+     *
+     * @return one-based source diagnostic
+     */
     public Diagnostic diagnostic() {
         return diagnostic;
     }

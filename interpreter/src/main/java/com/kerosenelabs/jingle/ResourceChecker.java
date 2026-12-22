@@ -18,14 +18,29 @@ public final class ResourceChecker {
 
     private final ClassLoader libraries;
 
+    /**
+     * Creates a resource checker using this class's {@link ClassLoader} for Java bindings.
+     */
     public ResourceChecker() {
         this(ResourceChecker.class.getClassLoader());
     }
 
+    /**
+     * Creates a resource checker using the supplied class loader to resolve Java imports.
+     *
+     * @param libraries class loader containing host/application Java libraries
+     */
     public ResourceChecker(ClassLoader libraries) {
         this.libraries = libraries;
     }
 
+    /**
+     * Parses and registers a top-level {@code type} or {@code choice} declaration file.
+     *
+     * @param file   project-relative source key
+     * @param source Jingle source text
+     * @throws SourceError with {@code JGL203} if the type name is already declared
+     */
     public void type(String file, String source) {
         files.add(file);
         var shape = new Parser(file, source, new Symbols()).shape();
@@ -40,10 +55,18 @@ public final class ResourceChecker {
         return check();
     }
 
+    /**
+     * Creates and returns a new builder scope for a resource's helpers and definition file.
+     *
+     * @return new resource scope
+     */
     public Scope newScope() {
         return new Scope();
     }
 
+    /**
+     * Mutable scope collecting helpers, section metadata, and the main definition for a single resource.
+     */
     public final class Scope {
         private final Symbols symbols = new Symbols();
         private final List<Parser> pending = new ArrayList<>();
@@ -61,11 +84,24 @@ public final class ResourceChecker {
             return this;
         }
 
+        /**
+         * Parses and registers declarations from a resource helper file ({@code service.jgl} or files under {@code lib/}).
+         *
+         * @param file   project-relative source key
+         * @param source Jingle source text
+         */
         public void helper(String file, String source) {
             files.add(file);
             new Parser(file, source, symbols, libraries).helpers();
         }
 
+        /**
+         * Parses and registers the resource's primary definition file, validating its filename stem.
+         *
+         * @param file   project-relative source key
+         * @param source Jingle source text
+         * @throws SourceError with {@code JGL202} if the file name does not match the resource stem
+         */
         public void definition(String file, String source) {
             files.add(file);
             definition(file, source, true);
@@ -86,11 +122,23 @@ public final class ResourceChecker {
         }
     }
 
+    /**
+     * Verifies that a reserved project support file (such as {@code events.jgl} or {@code tests.jgl}) contains no declarations.
+     *
+     * @param file   project-relative source key
+     * @param source file contents to verify
+     */
     public void reserved(String file, String source) {
         files.add(file);
         new Parser(file, source, new Symbols()).requireEmpty();
     }
 
+    /**
+     * Links imports, checks declarations, validates persistent models and routes, and builds the checked {@link Program}.
+     *
+     * @return checked {@link Program}
+     * @throws SourceError if any layout, import, type, persistence, or response error is detected
+     */
     public Program check() {
         if (scopes.isEmpty()) {
             throw SourceError.layout("resources", "Create a resource directory with a singular definition file.");

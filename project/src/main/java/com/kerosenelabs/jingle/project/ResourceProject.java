@@ -17,6 +17,10 @@ import java.util.TreeSet;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
+/**
+ * Discovers, validates, and loads Jingle project directories containing {@code resources/} and
+ * {@code types/}, supporting in-memory editor overlays without following symbolic links.
+ */
 final class ResourceProject {
     private final Path root;
     private ResourceChecker checker;
@@ -24,11 +28,22 @@ final class ResourceProject {
     private final Map<Path, String> buffers;
     private final Map<String, String> texts = new HashMap<>();
 
+    /**
+     * Creates a project loader for {@code root} with optional unsaved editor buffer overrides.
+     *
+     * @param root    project root directory
+     * @param buffers in-memory file contents keyed by absolute path
+     */
     ResourceProject(Path root, Map<Path, String> buffers) {
         this.root = root;
         this.buffers = Map.copyOf(buffers);
     }
 
+    /**
+     * Validates that the project root contains no misplaced {@code .jgl} files or legacy source folders.
+     *
+     * @throws IOException if layout validation fails or entries cannot be listed
+     */
     void validateRoot() throws IOException {
         for (Path path : entries(root)) {
             String name = path.getFileName().toString();
@@ -54,6 +69,12 @@ final class ResourceProject {
         for (Path child : entries(path)) rejectMisplacedSources(child);
     }
 
+    /**
+     * Discovers, parses, and type-checks all resources, helpers, and types in the project.
+     *
+     * @return checked {@link Program}
+     * @throws IOException if files cannot be read or layout/semantic checking fails
+     */
     Program load() throws IOException {
         Path resources = root.resolve("resources");
         if (!directory(resources)) {
@@ -168,6 +189,11 @@ final class ResourceProject {
         return text;
     }
 
+    /**
+     * Returns an immutable copy of all source texts read during loading, keyed by project-relative path.
+     *
+     * @return project-relative path to source text mapping
+     */
     Map<String, String> texts() {
         return Map.copyOf(texts);
     }

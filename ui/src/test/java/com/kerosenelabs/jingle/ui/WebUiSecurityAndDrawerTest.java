@@ -150,6 +150,30 @@ class WebUiSecurityAndDrawerTest {
         assertTrue(adminAudit.body().contains("Sign out"), adminAudit.body());
         assertTrue(adminAudit.body().contains("admin@example.com"), adminAudit.body());
 
+        // 6. Unauthenticated login & error pages never leak admin/restricted nav or Audit log link
+        var loginPage = ui.loginPage(200, null);
+        assertFalse(loginPage.body().contains("/web/companies"), loginPage.body());
+        assertFalse(loginPage.body().contains("/web/_audit"), loginPage.body());
+        assertTrue(loginPage.body().contains("jingle-nav-drawer")); // tickets is public in this fixture
+        var privateChecker = new ResourceChecker();
+        privateChecker.newScope().definition("resources/secrets/secret.jgl", """
+                persistent web resource Secret
+                    has name as Text
+                    access
+                        has list
+                """);
+        var privateUi = new WebUi(privateChecker.check(), "Private");
+        var privateLogin = privateUi.loginPage(200, null);
+        assertFalse(privateLogin.body().contains("jingle-hamburger"), privateLogin.body());
+        assertFalse(privateLogin.body().contains("jingle-nav-drawer"), privateLogin.body());
+        var err404 = ui.failure(404, false);
+        assertTrue(err404.body().contains("We couldn&#39;t find that page"), err404.body());
+        assertFalse(err404.body().contains("/web/_audit"), err404.body());
+        assertFalse(err404.body().contains("/web/companies"), err404.body());
+        var userErr403 = ui.failure(403, false, user);
+        assertFalse(userErr403.body().contains("/web/_audit"), userErr403.body());
+        assertFalse(userErr403.body().contains("/web/companies"), userErr403.body());
+
         // Verify stylesheet covers every CSS class rendered on authenticated/admin pages too!
         String css = ui.handle("GET", "/web/_assets/styles.css", null, null, false, admin).body();
         Set<String> missing = new TreeSet<>();
