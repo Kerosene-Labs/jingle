@@ -281,25 +281,62 @@ final class Parser {
 
         var operations = new LinkedHashMap<Storage.Operation, Token>();
         var accessRules = new LinkedHashMap<Storage.Operation, String>();
-        while (take("allow")) {
-            String access = accessRule();
-            expect("to");
-            Token action = current();
-            Storage.Operation operation;
-            try {
-                operation = Storage.Operation.valueOf(action.text().toUpperCase(java.util.Locale.ROOT));
-                if (!action.text().equals(operation.name().toLowerCase(java.util.Locale.ROOT))) {
-                    throw new IllegalArgumentException();
-                }
-            } catch (IllegalArgumentException invalid) {
-                throw new SourceError(action, "JGL210", "Expected create, find, list, update, replace or delete.");
-            }
-            position++;
-            if (operations.putIfAbsent(operation, action) != null) {
-                throw new SourceError(action, "JGL210", "This operation already has an access rule.");
-            }
-            accessRules.put(operation, access);
+        if (take("access")) {
             endLine();
+            open();
+            if (at(Kind.DEDENT) || at(Kind.EOF)) {
+                throw new SourceError(current(), "JGL210", "Add at least one rule inside the 'access' block.");
+            }
+            while (!at(Kind.DEDENT) && !at(Kind.EOF)) {
+                Token ruleStart = current();
+                String access;
+                if (take("public")) {
+                    access = "public";
+                } else if (current().kind() == Kind.NAME && current().text().equals("role")) {
+                    access = roleRule();
+                } else if (current().kind() == Kind.NAME && current().text().equals("authenticated")) {
+                    throw new SourceError(ruleStart, "JGL104",
+                            "Authentication is now the default; write 'has ...' instead of 'authenticated'.");
+                } else {
+                    access = "authenticated";
+                }
+                expect("has");
+                if (current().kind() == Kind.NAME && current().text().equals("all")) {
+                    Token allToken = current();
+                    position++;
+                    for (Storage.Operation operation : Storage.Operation.values()) {
+                        if (operations.putIfAbsent(operation, allToken) != null) {
+                            throw new SourceError(allToken, "JGL210",
+                                    "Operation '" + operation.name().toLowerCase(java.util.Locale.ROOT) + "' already has an access rule.");
+                        }
+                        accessRules.put(operation, access);
+                    }
+                } else {
+                    do {
+                        Token action = current();
+                        Storage.Operation operation;
+                        try {
+                            operation = Storage.Operation.valueOf(action.text().toUpperCase(java.util.Locale.ROOT));
+                            if (!action.text().equals(operation.name().toLowerCase(java.util.Locale.ROOT))) {
+                                throw new IllegalArgumentException();
+                            }
+                        } catch (IllegalArgumentException invalid) {
+                            throw new SourceError(action, "JGL210",
+                                    "Expected all, create, find, list, update, replace or delete.");
+                        }
+                        position++;
+                        if (operations.putIfAbsent(operation, action) != null) {
+                            throw new SourceError(action, "JGL210", "This operation already has an access rule.");
+                        }
+                        accessRules.put(operation, access);
+                    } while (take(","));
+                }
+                endLine();
+            }
+            close();
+        } else if (current().text().equals("allow")) {
+            throw new SourceError(current(), "JGL210",
+                    "Declare persistent operations inside an 'access' block using 'has ...', 'public has ...', or 'role \"NAME\" has ...'.");
         }
         return new Persistence.Declaration(resourceName, web, List.copyOf(columns.values()),
                 java.util.Collections.unmodifiableMap(operations),
@@ -307,25 +344,29 @@ final class Parser {
                 section);
     }
 
+    private String roleRule() {
+        position++;
+        Token roleToken = current();
+        if (roleToken.kind() != Kind.STRING) {
+            throw new SourceError(roleToken, "JGL104", "Expected a quoted role name after 'role'.");
+        }
+        String role = string().strip().toLowerCase(java.util.Locale.ROOT);
+        if (role.isEmpty()) {
+            throw new SourceError(roleToken, "JGL104", "Role name must not be empty.");
+        }
+        return "role:" + role;
+    }
+
     private String accessRule() {
         if (take("public")) return "public";
         if (current().kind() == Kind.NAME && current().text().equals("authenticated")) {
-            position++;
-            return "authenticated";
+            throw new SourceError(current(), "JGL104",
+                    "Authentication is now the default; remove 'allow authenticated', or use 'allow public' or 'allow role \"NAME\"'.");
         }
         if (current().kind() == Kind.NAME && current().text().equals("role")) {
-            position++;
-            Token roleToken = current();
-            if (roleToken.kind() != Kind.STRING) {
-                throw new SourceError(roleToken, "JGL104", "Expected a quoted role name after 'allow role'.");
-            }
-            String role = string().strip().toLowerCase(java.util.Locale.ROOT);
-            if (role.isEmpty()) {
-                throw new SourceError(roleToken, "JGL104", "Role name must not be empty.");
-            }
-            return "role:" + role;
+            return roleRule();
         }
-        throw new SourceError(current(), "JGL104", "Expected 'public', 'authenticated', or 'role \"NAME\"' after 'allow'.");
+        throw new SourceError(current(), "JGL104", "Expected 'public' or 'role \"NAME\"' after 'allow'.");
     }
 
     boolean web() {
@@ -734,11 +775,11 @@ final class Parser {
     }
 
     private Endpoint endpointBody(Route route, Token path, Token returns, Shape responseType) {
-        if (!take("allow")) {
-            throw new SourceError(current(), "JGL104", "Declare 'allow public', 'allow authenticated', or 'allow role \"NAME\"' before the endpoint body.");
+        String access = "authenticated";
+        if (take("allow")) {
+            access = accessRule();
+            endLine();
         }
-        String access = accessRule();
-        endLine();
         var inputs = new ArrayList<Binding>();
         var scope = new HashMap<String, Property>();
         var missing = new LinkedHashSet<>(route.parameters().keySet());

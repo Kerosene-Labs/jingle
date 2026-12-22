@@ -4,8 +4,5 @@ persistent web resource Customer
     has active as Boolean default true
     has nickname as Text optional
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to replace
-    allow public to delete
+    access
+        public has create, find, list, replace, delete

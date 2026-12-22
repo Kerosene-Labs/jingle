@@ -8,9 +8,5 @@ persistent web resource Activity
     has followUpOn as Text optional
     has complete as Boolean default false
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to update
-    allow public to replace
-    allow public to delete
+    access
+        public has all

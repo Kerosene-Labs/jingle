@@ -10,12 +10,8 @@ persistent web resource Ticket
     has openedAt as Timestamp default "2026-01-01T00:00:00Z"
     has slaDueAt as Timestamp optional
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to update
-    allow public to replace
-    allow public to delete
+    access
+        public has all
 
     function heartbeat returns Text
         return "ticket_sla_checked"

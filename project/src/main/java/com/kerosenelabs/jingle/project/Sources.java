@@ -170,7 +170,6 @@ public final class Sources {
         Files.writeString(file, """
                 resource %s
                     endpoint GET "/"
-                        allow public
                         return {} with 200
                 """.formatted(name), java.nio.file.StandardOpenOption.CREATE_NEW);
         return file;

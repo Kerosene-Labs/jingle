@@ -73,7 +73,7 @@ my-app/
   - Local bindings: `let total as Number be price times quantity`
 - **Endpoints:**
   - Mount under `/api/<plural>` (for example, `endpoint GET "/{id}"` in `resources/items/item.jgl` mounts at `GET /api/items/{id}`).
-  - Declare access first: `allow public`, `allow authenticated`, or `allow role "NAME"`.
+  - Endpoints are authenticated by default; optionally add `allow public` or `allow role "NAME"` first.
   - Declare inputs (`accepts <name> as <Type> from path|query|body`) before statements.
   - Every branch must end in a response: `return { "key": value } with 200` (or `return {} with 204`). Quoted keys are required in response objects.
   - `returns TypeName` checks the exact shape of every `200` response branch.
@@ -92,12 +92,10 @@ persistent web resource Note
     has status as one of "open", "archived" default "open"
     has priority as Priority default "medium"
     has companyId as UUID references Company
-    allow public to list
-    allow public to find
-    allow authenticated to create
-    allow authenticated to update
-    allow authenticated to replace
-    allow role "admin" to delete
+    access
+        public has list, find
+        has create, update, replace
+        role "admin" has delete
 ```
 
 - Every record automatically gets a generated UUID `id` (omit `id` from write bodies).
@@ -125,7 +123,7 @@ When running with a project database, Jingle provides PBKDF2-HMAC-SHA256 user ac
   - `POST /api/auth/logout` (`204`, deletes session & clears cookie)
   - `GET /api/auth/me` (`Authorization: Bearer <token>` or cookie → `200` or `401`)
 - **Web auth:** `GET/POST /web/login` (CSP-safe Pebble sign-in page) and `POST /web/logout`.
-- **Enforcement:** `allow authenticated` requires a valid session (`401`); `allow role "admin"` requires matching role (`403`).
+- **Enforcement:** Routes require a valid session by default (`401`); `allow role "admin"` / `role "admin" has ...` requires matching role (`403`); `allow public` / `public has ...` opens a route publicly.
 
 ## 5. CLI workflow & verification
 

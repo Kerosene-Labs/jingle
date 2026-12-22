@@ -28,7 +28,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
     }
 
     public String accessOf(Span endpointSpan) {
-        return endpointAccess.getOrDefault(endpointSpan, "public");
+        return endpointAccess.getOrDefault(endpointSpan, "authenticated");
     }
 
     public String payloadVariantOf(Span payloadSpan) {

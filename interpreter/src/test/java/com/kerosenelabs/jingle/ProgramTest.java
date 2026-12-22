@@ -127,7 +127,7 @@ class ProgramTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"missing-policy,JGL104,2,5", "unknown-name,JGL108,4,22", "ambiguous,JGL103,6,14",
+    @CsvSource({"unknown-name,JGL108,4,22", "ambiguous,JGL103,6,14",
             "reserved-name,JGL001,1,5"})
     void reportsTheOffendingToken(String fixture, String code, int line, int column) throws Exception {
         String input = Files.readString(Path.of("../fixtures/invalid/" + fixture + ".jgl"));

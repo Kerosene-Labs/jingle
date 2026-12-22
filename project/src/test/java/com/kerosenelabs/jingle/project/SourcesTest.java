@@ -34,7 +34,6 @@ class SourcesTest {
         assertEquals("""
                 resource Customer
                     endpoint GET "/"
-                        allow public
                         return {} with 200
                 """, Files.readString(Sources.addResource(project, "Customer")));
     }

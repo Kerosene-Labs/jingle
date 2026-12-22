@@ -7,9 +7,5 @@ persistent web resource Payment
     has currency as Currency default "USD"
     has paidAt as Timestamp
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to update
-    allow public to replace
-    allow public to delete
+    access
+        public has all

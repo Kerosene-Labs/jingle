@@ -2,8 +2,5 @@ persistent resource Order
     has customerId as UUID references Customer
     has quantity as Number
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to replace
-    allow public to delete
+    access
+        public has create, find, list, replace, delete

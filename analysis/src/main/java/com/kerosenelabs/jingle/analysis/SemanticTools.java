@@ -132,8 +132,8 @@ public final class SemanticTools {
     }
 
     private static String formatAccess(String access) {
-        if (access == null || access.equals("public")) return "Public access";
-        if (access.equals("authenticated")) return "Authenticated access";
+        if (access == null || access.equals("authenticated")) return "Authenticated access";
+        if (access.equals("public")) return "Public access";
         if (access.startsWith("role:")) return "Role '" + access.substring("role:".length()) + "' access";
         return access;
     }

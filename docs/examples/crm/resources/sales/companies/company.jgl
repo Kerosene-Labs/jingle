@@ -8,9 +8,5 @@ persistent web resource Company
     has accountOwner as Text
     has active as Boolean default true
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to update
-    allow public to replace
-    allow public to delete
+    access
+        public has all

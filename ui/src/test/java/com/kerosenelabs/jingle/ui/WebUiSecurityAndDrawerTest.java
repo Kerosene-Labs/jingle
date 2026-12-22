@@ -25,19 +25,18 @@ class WebUiSecurityAndDrawerTest {
         checker.newScope().definition("resources/companies/company.jgl", """
                 persistent web resource Company
                     has name as Text
-                    allow role "admin" to list
-                    allow role "admin" to create
+                    access
+                        role "admin" has list, create
                 """);
         checker.newScope().definition("resources/tickets/ticket.jgl", """
                 persistent web resource Ticket
                     has subject as Text
                     has notes as Text optional
                     has companyId as UUID optional references Company
-                    allow public to create
-                    allow public to find
-                    allow role "admin" to list
-                    allow authenticated to update
-                    allow role "admin" to delete
+                    access
+                        public has create, find
+                        has update
+                        role "admin" has list, delete
 
                     endpoint POST "/escalate"
                         allow role "admin"

@@ -65,9 +65,8 @@ class MainUnitTest {
                 persistent web resource Deal
                     has name as Text
                     has stage as one of "open", "won" default "open"
-                    allow public to create
-                    allow public to list
-                    allow public to update
+                    access
+                        public has create, list, update
                 """);
         Path dbFile = temp.resolve("crm.sqlite");
 
@@ -96,9 +95,8 @@ class MainUnitTest {
                     has name as Text
                     has stage as one of "open", "won" default "open"
                     has notes as Text optional
-                    allow public to create
-                    allow public to list
-                    allow public to update
+                    access
+                        public has create, list, update
                 """);
         assertEquals(0, runCli("fmt", crm.toString()).code());
         var statusBefore = runCli("db", "status", crm.toString(), "--database", dbFile.toString());

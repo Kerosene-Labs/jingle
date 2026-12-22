@@ -9,12 +9,8 @@ persistent web resource Invoice
     has dueAt as Timestamp
     has poNumber as Text optional
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to update
-    allow public to replace
-    allow public to delete
+    access
+        public has all
 
     function computeTax returns Result of Number or Text
         accepts subtotalCents as Number

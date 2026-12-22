@@ -8,9 +8,5 @@ persistent web resource Contact
     has preferredChannel as one of "email", "phone", "slack", "in_person" default "email"
     has emailOptIn as Boolean default false
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to update
-    allow public to replace
-    allow public to delete
+    access
+        public has all

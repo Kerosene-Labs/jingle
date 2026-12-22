@@ -16,6 +16,6 @@ jingle run . --port 0 --watch  # Serve HTTPS, /web, and /openapi.json with live 
 ## Conventions
 
 - Keep resources under `resources/<plural>/<singular>.jgl` with private helpers in `lib/` and types in `types/`.
-- Declare explicit access rules (`allow public`, `allow authenticated`, or `allow role "NAME"`) on every endpoint and persistent operation.
+- Endpoints and persistent `access` rules are authenticated by default; use `allow public` / `allow role "NAME"` on endpoints, or `access` (`has ...`, `public has ...`, `role "NAME" has ...`) on persistent resources.
 - Use `jingle.toml` for app `name`, optional `[database]` JDBC settings (default: local `jingle.sqlite`), and `[dependencies]`.
 - Always run `jingle check . --json` and `jingle fmt . --check` after editing `.jgl` files.

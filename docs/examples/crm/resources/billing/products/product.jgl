@@ -7,9 +7,5 @@ persistent web resource Product
     has currency as Currency default "USD"
     has active as Boolean default true
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to update
-    allow public to replace
-    allow public to delete
+    access
+        public has all

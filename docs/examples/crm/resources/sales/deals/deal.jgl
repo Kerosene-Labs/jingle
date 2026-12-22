@@ -10,12 +10,8 @@ persistent web resource Deal
     has expectedCloseOn as Text optional
     has nextStep as Text optional
 
-    allow public to create
-    allow public to find
-    allow public to list
-    allow public to update
-    allow public to replace
-    allow public to delete
+    access
+        public has all
 
     function validateQuote returns Result of Number or Text
         accepts seats as Number

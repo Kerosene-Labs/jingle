@@ -81,7 +81,7 @@ final class Persistence {
                             "This storage route overlaps the endpoint at " + earlier.getValue().location() + ".");
                 }
                 routes.put(route, at);
-                String access = accessRules.getOrDefault(operation, "public");
+                String access = accessRules.getOrDefault(operation, "authenticated");
                 endpoints.add(new Endpoint(route, List.copyOf(inputs), null, at, null, null, at, at, operation, access));
             });
             return List.copyOf(endpoints);

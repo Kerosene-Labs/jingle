@@ -48,7 +48,8 @@ class SemanticToolsTest {
         checker.newScope().definition("resources/tasks/task.jgl", """
                 persistent resource Task
                     has title as Text
-                    allow role "admin" to delete
+                    access
+                        role "admin" has delete
 
                     function sweep returns Number
                         return 1
@@ -63,7 +64,6 @@ class SemanticToolsTest {
                         run sweep
 
                     endpoint GET "/check"
-                        allow authenticated
                         match maybeVal()
                             on present v
                                 return {"v": v} with 200

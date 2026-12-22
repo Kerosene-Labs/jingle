@@ -19,7 +19,8 @@ class AuthStoreTest {
         var program = Program.parse("""
                 persistent web resource Item
                     has name as Text
-                    allow public to list
+                    access
+                        public has list
                 """);
         Path file = files.resolve("auth.sqlite");
         try (var storage = new JdbcStorage(file, program.models())) {

@@ -16,11 +16,8 @@ class ChoicesTest {
                     has title as Text required
                     has status as one of "open", "in_progress", "closed" default "open"
                     has priority as one of "low", "high" optional
-                    allow public to create
-                    allow public to find
-                    allow public to list
-                    allow public to replace
-                    allow public to delete
+                    access
+                        public has create, find, list, replace, delete
                 """);
         var model = program.models().getFirst();
         var status = model.columns().stream().filter(c -> c.name().equals("status")).findFirst().orElseThrow();
@@ -55,7 +52,8 @@ class ChoicesTest {
                 persistent resource Ticket
                     has id as UUID automatically generated
                     has status as one of "open", "open"
-                    allow public to list
+                    access
+                        public has list
                 """));
         assertEquals("JGL210", duplicate.diagnostic().code());
 
@@ -63,7 +61,8 @@ class ChoicesTest {
                 persistent resource Ticket
                     has id as UUID automatically generated
                     has status as one of "open", "   "
-                    allow public to list
+                    access
+                        public has list
                 """));
         assertEquals("JGL210", blank.diagnostic().code());
 
@@ -71,7 +70,8 @@ class ChoicesTest {
                 persistent resource Ticket
                     has id as UUID automatically generated
                     has status as one of "open", "closed" default "pending"
-                    allow public to list
+                    access
+                        public has list
                 """));
         assertEquals("JGL210", badDefault.diagnostic().code());
     }
@@ -90,9 +90,8 @@ class ChoicesTest {
                     has id as UUID automatically generated
                     has title as Text required
                     has priority as Priority default "medium"
-                    allow public to create
-                    allow public to update
-                    allow public to find
+                    access
+                        public has create, update, find
                 """);
         var program = checker.check();
         var model = program.models().getFirst();

@@ -46,7 +46,7 @@ A Jingle program is a [resource project](#resource-projects) of UTF-8 `.jgl` fil
 Each directory directly under `resources/` holds one singular definition file declaring a matching `resource Name` (or `web resource Name` to show in the [web console](ui.md#choose-what-people-see)) and at least one endpoint.
 
 - Local path `/` maps to `/api/<plural>` (for example, `/{id}` in `resources/customers/customer.jgl` mounts at `/api/customers/{id}`).
-- Every route requires an explicit `allow public`, `allow authenticated`, or `allow role "NAME"` line. There is no implicit database access or generated CRUD on plain resources.
+- Endpoints and persistent `access` entries are authenticated by default; use `allow public` / `allow role "NAME"` on endpoints, or an `access` block (`has ...`, `public has ...`, `role "NAME" has ...`) on persistent resources. There is no implicit database access or generated CRUD on plain resources.
 - **Naming:** PascalCase resource name, snake_case filename stem, pluralized last word for directory (for example, `OrderItem` → `resources/order_items/order_item.jgl`). Use `jingle add resource NAME` to follow [`ResourceNames.java`](../interpreter/src/main/java/com/kerosenelabs/jingle/ResourceNames.java) automatically.
 - **Reserved resource names:** `Service`, `Validation`, `Policy`, `Event`, `Events`, `Error`, `Errors`, `Test`, and `Tests` (and scaffolder also rejects `Text`, `Number`, `Boolean`, `List`, and `GET`).
 - **Allowed entries in a resource root:** definition file, `service.jgl`, `validation.jgl`, `policy.jgl`, `events.jgl`, `errors.jgl`, `tests.jgl`, `types/`, and `lib/`. Supporting files other than `service.jgl` currently accept only comments and blank lines.
@@ -60,7 +60,7 @@ Each directory directly under `resources/` holds one singular definition file de
 - One statement per line; UTF-8; LF, CRLF, or CR line endings; trailing newline optional.
 - Spaces and tabs separate tokens (tabs forbidden in leading whitespace). `#` starts a line comment outside strings.
 - Identifiers match `[A-Za-z][A-Za-z0-9_]*` (case-sensitive). Keywords, `GET`, scalar type names, and boolean literals are reserved.
-- Endpoints open with `endpoint METHOD "/path"` (`GET`, `POST`, `PUT`, `PATCH`, or `DELETE`) followed by `allow public`, `allow authenticated`, or `allow role "NAME"`.
+- Endpoints open with `endpoint METHOD "/path"` (`GET`, `POST`, `PUT`, `PATCH`, or `DELETE`), optionally followed by `allow public` or `allow role "NAME"` (authenticated by default when omitted).
 - Route paths are `/` or slash-separated literal segments (`[A-Za-z0-9_-]+`) and unique placeholders (`/{name}`). Overlapping routes (such as `/users/current` and `/users/{id}`) are rejected regardless of input types.
 - Declare all inputs before locals:
   - `accepts name as Text from path` (scalar; must match a placeholder 1:1)
@@ -251,7 +251,16 @@ Place `has` declarations at the top of the resource. Every record has a generate
 
 ### Expose operations
 
-Opt in to each HTTP operation with `allow <ACCESS> to OPERATION` (no routes are exposed by default), where `<ACCESS>` is `public`, `authenticated`, or `role "NAME"`:
+Opt in to HTTP operations inside an `access` block (no routes are exposed by default). Entries are authenticated by default:
+
+```jingle
+access
+    public has list, find
+    has create, update, replace
+    role "admin" has delete
+```
+
+Use `all` to apply a rule to every CRUD operation (for example, `has all` or `public has all`).
 
 | Operation | Route (relative to `/api/<plural>`) | Success |
 | --- | --- | --- |
@@ -387,7 +396,7 @@ When running with a project database, Jingle also provides built-in user & sessi
 
 - **API:** `POST /api/auth/login` (`{email, password}` → `{token, user}` + `jingle_session` cookie), `POST /api/auth/logout`, `GET /api/auth/me` (accepts `Authorization: Bearer <token>` or session cookie).
 - **Web:** `GET/POST /web/login` (Pebble sign-in page) and `POST /web/logout`.
-- **Access rules:** Use `allow public`, `allow authenticated`, or `allow role "admin"` on both custom endpoints and persistent resources (`401` when unauthenticated, `403` on role mismatch).
+- **Access rules:** Routes are authenticated by default (`401` when unauthenticated, `403` on role mismatch). On endpoints, optionally add `allow public` or `allow role "admin"`. On persistent resources, declare an `access` block using `has <ops>`, `public has <ops>`, or `role "NAME" has <ops>` (where `<ops>` is `all` or a comma-separated list of `create`, `find`, `list`, `update`, `replace`, `delete`).
 
 - `--host ADDRESS` binds a specific interface (default: IPv4 loopback). Non-loopback addresses **require** both `--tls-keystore FILE` (PKCS#12 unlocked by `JINGLE_TLS_PASSWORD`) and `JINGLE_SHARED_PASSWORD`.
 - Setting `JINGLE_SHARED_PASSWORD` enables HTTP Basic auth (username `jingle`) on the entire instance (including loopback). Responses set `Cache-Control: no-store`.
@@ -443,7 +452,7 @@ Positions are one-based (columns/lengths count UTF-16 code units). `check --json
 | `JGL101` | Start route with `/` and use supported path segments. |
 | `JGL102` | Give each path placeholder a unique name. |
 | `JGL103` | Make route distinct from earlier routes with the same method. |
-| `JGL104` | Add required `allow public`, `allow authenticated`, or `allow role "..."` line to the endpoint. |
+| `JGL104` | Invalid `allow` / `role` rule; remove `allow authenticated` (authentication is now the default) and use `allow public` or `allow role "..."`. |
 | `JGL105` | Match each path input 1:1 with a placeholder; disallow body on `GET`. |
 | `JGL106` | Use each JSON key once per object level. |
 | `JGL107` | Keep integer literals within signed 64-bit range. |

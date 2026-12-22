@@ -90,7 +90,8 @@ class ValidationTest {
                     has website as URL optional
                     has joinedAt as Timestamp default "2026-01-01T00:00:00Z"
                     has balance as Decimal default "0.00"
-                    allow public to create
+                    access
+                        public has create
                 """));
         assertEquals(1, program.models().size());
         assertEquals(4, program.models().getFirst().columns().size());
@@ -99,7 +100,8 @@ class ValidationTest {
                 persistent resource Member
                     has id as UUID automatically generated
                     has email as Email default "not-an-email"
-                    allow public to create
+                    access
+                        public has create
                 """));
     }
 }

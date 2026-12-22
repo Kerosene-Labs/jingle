@@ -39,9 +39,10 @@ class LocalServerAuthTest {
         var program = Program.parse("""
                 persistent web resource Item
                     has name as Text
-                    allow public to list
-                    allow authenticated to create
-                    allow role "admin" to delete
+                    access
+                        public has list
+                        has create
+                        role "admin" has delete
                 """);
         try (var storage = new JdbcStorage(temp.resolve("app.sqlite"), program.models())) {
             storage.initialize();

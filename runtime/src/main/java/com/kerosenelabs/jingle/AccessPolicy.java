@@ -6,7 +6,7 @@ import com.kerosenelabs.kindling.HttpResponse;
 import com.kerosenelabs.kindling.constant.HttpStatus;
 
 /**
- * Evaluates declarative {@code allow public|authenticated|role "..."} rules for {@code /web} requests
+ * Evaluates declarative access rules ({@code public}, default {@code authenticated}, or {@code role "..."}) for {@code /web} requests
  * using {@link WebUi#requiredAccess(String, String)} and logs only sanitized static route categories.
  * JSON API routes enforce their {@code allow} rules directly inside {@link Program#evaluate(Program.Input)}.
  */
