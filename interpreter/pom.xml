@@ -8,6 +8,11 @@
     <artifactId>jingle-interpreter</artifactId>
     <dependencies>
         <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-syntax</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-core</artifactId>
             <version>${jackson.version}</version>

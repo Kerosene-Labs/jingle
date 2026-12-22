@@ -288,21 +288,21 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             context(db).transaction(tx -> {
                 var sql = using(tx);
                 if (isSqlite()) {
-                    var actual = sqliteSchema(sql);
+                    var actual = SchemaIntrospector.sqliteSchema(sql);
                     if (actual.isEmpty()) {
                         for (var mapping : orderedMappings()) create(sql, mapping).execute();
                     } else {
                         verifyOrSyncedSqlite(db, sql, actual);
                     }
                 } else {
-                    var actual = metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema());
+                    var actual = SchemaIntrospector.metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema());
                     if (actual.isEmpty()) {
                         for (var mapping : orderedMappings()) create(sql, mapping).execute();
                     } else {
                         verifyOrSyncedMetadata(db, sql, actual);
                     }
                 }
-                ensureAuditTable(sql);
+                AuditLogStore.ensureTable(sql);
                 AuthStore.ensureTables(sql);
             });
             auditReady = true;
@@ -319,9 +319,9 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         try (var db = open(false)) {
             var sql = context(db);
             if (isSqlite()) {
-                verifyOrSyncedSqlite(db, sql, sqliteSchema(sql));
+                verifyOrSyncedSqlite(db, sql, SchemaIntrospector.sqliteSchema(sql));
             } else {
-                verifyOrSyncedMetadata(db, sql, metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema()));
+                verifyOrSyncedMetadata(db, sql, SchemaIntrospector.metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema()));
             }
         } catch (DataAccessException | SQLException failure) {
             throw new IOException("Could not open database storage. Run 'jingle db-init' for this project first.", failure);
@@ -385,61 +385,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
     }
 
     private String schemaDigest() {
-        var canonical = new StringBuilder();
-        for (var mapping : mappings.values()) {
-            var m = mapping.model();
-            canonical.append("model:").append(m.name()).append(':').append(m.table()).append('\n');
-            for (var c : m.columns()) {
-                canonical.append("  col:").append(c.name())
-                        .append(':').append(c.type())
-                        .append(':').append(c.optional())
-                        .append(':').append(c.unique())
-                        .append(':').append(c.defaultValue())
-                        .append(':').append(c.references())
-                        .append(':').append(c.choices())
-                        .append('\n');
-            }
-        }
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256")
-                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
-    }
-
-    private static Map<String, String> sqliteSchema(DSLContext sql) {
-        var name = field(name("name"), String.class);
-        var definition = field(name("sql"), String.class);
-        var schema = new LinkedHashMap<String, String>();
-        for (var entry : sql.select(name, definition).from(table(name("sqlite_schema")))
-                .where(field(name("type"), String.class).eq("table")).fetch()) {
-            String tableName = entry.value1();
-            if (!tableName.startsWith("sqlite_") && !tableName.startsWith("_jingle_")) {
-                schema.put(tableName, entry.value2());
-            }
-        }
-        return schema;
-    }
-
-    private static Map<String, Set<String>> metadataSchema(DatabaseMetaData meta, String catalog, String schemaPattern)
-            throws SQLException {
-        var schema = new LinkedHashMap<String, Set<String>>();
-        try (var tables = meta.getTables(catalog, schemaPattern, "%", new String[]{"TABLE"})) {
-            while (tables.next()) {
-                String tableName = tables.getString("TABLE_NAME");
-                if (tableName.toLowerCase(Locale.ROOT).startsWith("_jingle_")) continue;
-                var columns = new LinkedHashSet<String>();
-                try (var cols = meta.getColumns(catalog, schemaPattern, tableName, "%")) {
-                    while (cols.next()) {
-                        columns.add(cols.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
-                    }
-                }
-                schema.put(tableName.toLowerCase(Locale.ROOT), columns);
-            }
-        }
-        return schema;
+        return SchemaIntrospector.digest(mappings.values().stream().map(Mapping::model).toList());
     }
 
     private CreateTableElementListStep create(DSLContext sql, Mapping mapping) {
@@ -500,7 +446,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
 
     private void ensureAuditReady(DSLContext sql) {
         if (auditReady) return;
-        ensureAuditTable(sql);
+        AuditLogStore.ensureTable(sql);
         auditReady = true;
     }
 
@@ -526,84 +472,14 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return Result.Status.FAILED;
     }
 
-    private static final org.jooq.Table<?> AUDIT_TABLE = table(name("_jingle_audit_log"));
-    private static final Field<String> AUDIT_ID = field(name("id"), String.class);
-    private static final Field<String> AUDIT_RESOURCE = field(name("resource"), String.class);
-    private static final Field<String> AUDIT_RECORD_ID = field(name("record_id"), String.class);
-    private static final Field<String> AUDIT_OPERATION = field(name("operation"), String.class);
-    private static final Field<String> AUDIT_ACTOR = field(name("actor"), String.class);
-    private static final Field<String> AUDIT_CHANGES = field(name("changes_json"), String.class);
-    private static final Field<String> AUDIT_CREATED_AT = field(name("created_at"), String.class);
     private static final com.fasterxml.jackson.core.JsonFactory JSON = new com.fasterxml.jackson.core.JsonFactory();
-
-    private static void ensureAuditTable(DSLContext sql) {
-        sql.createTableIfNotExists(AUDIT_TABLE)
-                .column(AUDIT_ID.getName(), SQLDataType.VARCHAR.nullable(false))
-                .column(AUDIT_RESOURCE.getName(), SQLDataType.VARCHAR.nullable(false))
-                .column(AUDIT_RECORD_ID.getName(), SQLDataType.VARCHAR.nullable(false))
-                .column(AUDIT_OPERATION.getName(), SQLDataType.VARCHAR.nullable(false))
-                .column(AUDIT_ACTOR.getName(), SQLDataType.VARCHAR.nullable(true))
-                .column(AUDIT_CHANGES.getName(), SQLDataType.CLOB.nullable(false))
-                .column(AUDIT_CREATED_AT.getName(), SQLDataType.VARCHAR.nullable(false))
-                .primaryKey(AUDIT_ID)
-                .execute();
-        sql.createIndexIfNotExists(name("idx_jingle_audit_lookup"))
-                .on(AUDIT_TABLE, AUDIT_RESOURCE, AUDIT_RECORD_ID, AUDIT_CREATED_AT)
-                .execute();
-    }
-
-    private static String encodeJson(Map<String, Object> payload) {
-        var out = new java.io.StringWriter();
-        try (var gen = JSON.createGenerator(out)) {
-            gen.writeStartObject();
-            if (payload != null) {
-                for (var entry : payload.entrySet()) {
-                    gen.writeFieldName(entry.getKey());
-                    Object val = entry.getValue();
-                    if (val == null) gen.writeNull();
-                    else if (val instanceof Boolean b) gen.writeBoolean(b);
-                    else if (val instanceof Number n) gen.writeNumber(n.toString());
-                    else gen.writeString(String.valueOf(val));
-                }
-            }
-            gen.writeEndObject();
-        } catch (IOException e) {
-            return "{}";
-        }
-        return out.toString();
-    }
-
-    private static void recordAudit(DSLContext sql, Call call, String recordId, Map<String, Object> payload) {
-        sql.insertInto(AUDIT_TABLE)
-                .set(AUDIT_ID, UUID.randomUUID().toString())
-                .set(AUDIT_RESOURCE, call.model().name())
-                .set(AUDIT_RECORD_ID, recordId)
-                .set(AUDIT_OPERATION, call.operation().name())
-                .set(AUDIT_ACTOR, call.actor())
-                .set(AUDIT_CHANGES, encodeJson(payload))
-                .set(AUDIT_CREATED_AT, java.time.Instant.now().toString())
-                .execute();
-    }
 
     /** Returns recent audit log entries newest-first, optionally filtered by resource and/or record ID. */
     public List<AuditEntry> auditLog(String resource, String recordId, int limit) throws IOException {
-        int capped = Math.max(1, Math.min(limit <= 0 ? 50 : limit, 200));
         try (var db = open(false)) {
             var sql = context(db);
             ensureAuditReady(sql);
-            var condition = noCondition();
-            if (resource != null && !resource.isBlank()) condition = condition.and(AUDIT_RESOURCE.eq(resource));
-            if (recordId != null && !recordId.isBlank()) condition = condition.and(AUDIT_RECORD_ID.eq(recordId));
-            return sql.select(AUDIT_ID, AUDIT_RESOURCE, AUDIT_RECORD_ID, AUDIT_OPERATION,
-                            AUDIT_ACTOR, AUDIT_CHANGES, AUDIT_CREATED_AT)
-                    .from(AUDIT_TABLE)
-                    .where(condition)
-                    .orderBy(AUDIT_CREATED_AT.desc(), AUDIT_ID.desc())
-                    .limit(capped)
-                    .fetch(row -> new AuditEntry(
-                            row.get(AUDIT_ID), row.get(AUDIT_RESOURCE), row.get(AUDIT_RECORD_ID),
-                            row.get(AUDIT_OPERATION), row.get(AUDIT_ACTOR), row.get(AUDIT_CHANGES),
-                            row.get(AUDIT_CREATED_AT)));
+            return AuditLogStore.read(sql, resource, recordId, limit);
         } catch (DataAccessException | SQLException failure) {
             throw new IOException("Could not read audit log.", failure);
         }
@@ -617,7 +493,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             Map<String, Object> prior = existing instanceof Result.Row row ? row.fields() : Map.of();
             int deleted = sql.deleteFrom(mapping.table()).where(ID.eq(id)).execute();
             if (deleted == 0) return Result.Status.MISSING;
-            recordAudit(sql, call, id, prior);
+            AuditLogStore.record(sql, call, id, prior);
             return Result.Status.DELETED;
         }
         boolean partial = call.operation() == Operation.UPDATE;
@@ -632,14 +508,14 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             var id = UUID.randomUUID().toString();
             values.put(ID, id);
             sql.insertInto(mapping.table()).set(values).execute();
-            recordAudit(sql, call, id, call.fields());
+            AuditLogStore.record(sql, call, id, call.fields());
             return fetch(sql, mapping, id);
         }
         String id = call.id().toString();
         if (values.isEmpty()) return fetch(sql, mapping, id);
         int updated = sql.update(mapping.table()).set(values).where(ID.eq(id)).execute();
         if (updated == 0) return Result.Status.MISSING;
-        recordAudit(sql, call, id, call.fields());
+        AuditLogStore.record(sql, call, id, call.fields());
         return fetch(sql, mapping, id);
     }
 
@@ -891,7 +767,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             if (actions.isEmpty()) {
                 sql.transaction(tx -> {
                     var txSql = using(tx);
-                    ensureAuditTable(txSql);
+                    AuditLogStore.ensureTable(txSql);
                     AuthStore.ensureTables(txSql);
                     recordSyncedDigest(txSql);
                 });
@@ -909,7 +785,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
                 for (var entry : newColumns) {
                     addSyncedColumn(txSql, entry.getKey(), entry.getValue());
                 }
-                ensureAuditTable(txSql);
+                AuditLogStore.ensureTable(txSql);
                 AuthStore.ensureTables(txSql);
                 recordSyncedDigest(txSql);
             });
@@ -1123,7 +999,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
                             throw new RuntimeException(e);
                         }
                     }
-                    ensureAuditTable(txSql);
+                    AuditLogStore.ensureTable(txSql);
 
                     var knownOrder = new ArrayList<String>();
                     for (var mapping : ordered) knownOrder.add(mapping.model().table());
@@ -1209,7 +1085,7 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             }
             return result;
         }
-        return metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema());
+        return SchemaIntrospector.metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema());
     }
 
     private static final class SchemaMismatch extends RuntimeException {

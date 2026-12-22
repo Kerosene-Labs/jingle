@@ -9,8 +9,14 @@
     <dependencies>
         <dependency>
             <groupId>com.kerosenelabs.jingle</groupId>
+            <artifactId>jingle-syntax</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.kerosenelabs.jingle</groupId>
             <artifactId>jingle-interpreter</artifactId>
             <version>${project.version}</version>
+            <scope>test</scope>
         </dependency>
     </dependencies>
     <build>

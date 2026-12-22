@@ -191,63 +191,19 @@ public final class Main {
         }
     }
 
+    private final DatabaseCommands dbCommands = new DatabaseCommands(console, JSON, in -> storage(in, load(in)));
+    private final UserCommands userCommands = new UserCommands(console, in -> storage(in, load(in)));
+
     private void printDiagnostic(SourceError failure) {
-        String sourceLine = null;
-        if (failure.file() != null) {
-            try {
-                Path path = Path.of(failure.file());
-                if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    int target = failure.diagnostic().line() - 1;
-                    try (var lines = Files.lines(path)) {
-                        sourceLine = lines.skip(Math.max(0, target)).findFirst().orElse(null);
-                    }
-                }
-            } catch (IOException | InvalidPathException ignored) {
-                // Fall back to header-only diagnostic if the file cannot be read.
-            }
-        }
-        System.err.print(formatDiagnostic(failure, sourceLine, console));
+        DiagnosticFormatter.print(failure, console);
     }
 
     static String sanitizeTerminalText(String raw) {
-        if (raw == null) return null;
-        var out = new StringBuilder(raw.length());
-        for (int i = 0; i < raw.length(); i++) {
-            char ch = raw.charAt(i);
-            if (ch == '\t' || (ch >= ' ' && ch != 127 && !(ch >= 0x80 && ch <= 0x9F))) {
-                out.append(ch);
-            } else {
-                out.append('?');
-            }
-        }
-        return out.toString();
+        return DiagnosticFormatter.sanitize(raw);
     }
 
     static String formatDiagnostic(SourceError failure, String sourceLine, Console console) {
-        var problem = failure.diagnostic();
-        var sb = new StringBuilder();
-        String location = "%s:%d:%d".formatted(sanitizeTerminalText(String.valueOf(failure.file())),
-                problem.line(), problem.column());
-        String code = "[" + problem.code() + "]";
-        sb.append(console.cyan(location)).append(' ')
-                .append(console.bold(console.red(code))).append(' ')
-                .append(sanitizeTerminalText(StaticAnalysis.message(failure))).append('\n');
-        if (sourceLine != null) {
-            String safeLine = sanitizeTerminalText(sourceLine);
-            String lineNo = String.valueOf(problem.line());
-            String pad = " ".repeat(lineNo.length());
-            int col = Math.max(0, problem.column() - 1);
-            int width = Math.max(1, problem.length());
-            String carets = " ".repeat(col) + "^".repeat(width);
-            sb.append(console.dim(pad + " |")).append('\n');
-            sb.append(console.cyan(lineNo)).append(console.dim(" | ")).append(safeLine).append('\n');
-            sb.append(console.dim(pad + " | ")).append(console.bold(console.red(carets))).append('\n');
-            if (failure.importLine() != null) {
-                sb.append(console.dim(pad + " = ")).append(console.gold("hint: "))
-                        .append("add ").append(console.cyan(sanitizeTerminalText(failure.importLine()))).append('\n');
-            }
-        }
-        return sb.toString();
+        return DiagnosticFormatter.format(failure, sourceLine, console);
     }
 
     private void installed(int count) {
@@ -380,184 +336,27 @@ public final class Main {
     }
 
     private void initializeDatabase(Arguments input) throws IOException {
-        try (var db = storage(input, load(input))) {
-            db.initialize();
-        }
-        System.out.println(console.green("Database schema ready."));
+        dbCommands.init(input);
     }
 
     private void manageDatabase(Arguments input) throws IOException {
-        String action = input.argument("ACTION");
-        boolean jsonOut = input.has("json");
-        switch (action) {
-            case "init" -> initializeDatabase(input);
-            case "status" -> {
-                try (var db = storage(input, load(input))) {
-                    var status = db.status();
-                    if (jsonOut) {
-                        System.out.println(JSON.writeValueAsString(status));
-                        return;
-                    }
-                    for (var table : status.activeTables()) {
-                        String state = table.missing() ? "missing" : (table.rows() + " rows");
-                        System.out.println(table.name() + " (" + table.table() + "): " + state);
-                        if (!table.missingColumns().isEmpty()) {
-                            System.out.println("  missing columns: " + String.join(", ", table.missingColumns()));
-                        }
-                        if (!table.retiredColumns().isEmpty()) {
-                            System.out.println("  retired columns: " + String.join(", ", table.retiredColumns()));
-                        }
-                    }
-                    if (!status.retiredTables().isEmpty()) {
-                        System.out.println("Retired tables: " + String.join(", ", status.retiredTables()));
-                    }
-                    if (status.pendingActions().isEmpty()) {
-                        System.out.println(console.green("Schema is up to date."));
-                    } else {
-                        System.out.println("Pending updates (" + status.pendingActions().size() + "):");
-                        for (String pending : status.pendingActions()) {
-                            System.out.println("  - " + pending);
-                        }
-                    }
-                }
-            }
-            case "sync" -> {
-                boolean dryRun = input.has("plan");
-                try (var db = storage(input, load(input))) {
-                    var result = db.sync(dryRun);
-                    if (jsonOut) {
-                        System.out.println(JSON.writeValueAsString(result));
-                        return;
-                    }
-                    if (result.actions().isEmpty()) {
-                        System.out.println(console.green("Schema already in sync."));
-                        return;
-                    }
-                    if (result.backupFile() != null) {
-                        System.out.println("Safety backup: " + result.backupFile());
-                    }
-                    System.out.println((dryRun ? "Planned " : "Applied ") + result.actions().size() + " schema update(s):");
-                    for (String step : result.actions()) {
-                        System.out.println("  - " + step);
-                    }
-                }
-            }
-            case "backup" -> {
-                Path destination = input.value("out").map(Path::of).orElse(null);
-                try (var db = storage(input, load(input))) {
-                    Path saved = db.backup(destination);
-                    if (jsonOut) {
-                        System.out.println(JSON.writeValueAsString(Map.of("backupFile", saved.toString())));
-                    } else {
-                        System.out.println(console.green("Backup saved: ") + saved);
-                    }
-                }
-            }
-            case "backups" -> {
-                try (var db = storage(input, load(input))) {
-                    var list = db.backups();
-                    if (jsonOut) {
-                        System.out.println(JSON.writeValueAsString(Map.of("backups", list)));
-                        return;
-                    }
-                    if (list.isEmpty()) {
-                        System.out.println("No backups.");
-                        return;
-                    }
-                    for (var b : list) {
-                        System.out.println(b.file() + "\t" + b.bytes() + "B\t" + b.modifiedAt());
-                    }
-                }
-            }
-            case "restore" -> {
-                String rawFile = input.value("file").orElseThrow(() ->
-                        new UsageException("Provide --file BACKUP for 'jingle db restore'."));
-                try (var db = storage(input, load(input))) {
-                    Path safety = db.restore(Path.of(rawFile));
-                    if (jsonOut) {
-                        System.out.println(JSON.writeValueAsString(Map.of(
-                                "restoredFrom", rawFile,
-                                "safetyBackup", safety == null ? "" : safety.toString())));
-                    } else {
-                        if (safety != null) System.out.println("Safety backup: " + safety);
-                        System.out.println(console.green("Database restored from ") + rawFile);
-                    }
-                }
-            }
-            default -> throw new UsageException("Expected db init, status, sync, backup, backups or restore.");
-        }
+        dbCommands.manage(input);
     }
 
     private void audit(Arguments input) throws IOException {
-        int limit = 50;
-        var rawLimit = input.value("limit");
-        if (rawLimit.isPresent()) {
-            try {
-                limit = Integer.parseInt(rawLimit.get());
-                if (limit < 1 || limit > 200) throw new UsageException("Audit --limit must be between 1 and 200.");
-            } catch (NumberFormatException bad) {
-                throw new UsageException("Audit --limit must be between 1 and 200.");
-            }
-        }
-        String resource = input.value("resource").orElse(null);
-        String recordId = input.value("record").orElse(null);
-        try (var db = storage(input, load(input))) {
-            var entries = db.auditLog(resource, recordId, limit);
-            if (input.has("json")) {
-                System.out.println(JSON.writeValueAsString(Map.of("items", entries)));
-                return;
-            }
-            if (entries.isEmpty()) {
-                System.out.println("No audit entries.");
-                return;
-            }
-            for (var entry : entries) {
-                String actor = entry.actor() == null || entry.actor().isBlank() ? "system" : entry.actor();
-                System.out.println(entry.createdAt() + "\t" + entry.operation() + "\t" + entry.resource()
-                        + "\t" + entry.recordId() + "\t" + actor + "\t" + entry.changesJson());
-            }
-        }
+        dbCommands.audit(input);
     }
 
     private void addUser(Arguments input) throws IOException {
-        String password = input.value("password").orElseGet(() -> System.getenv("JINGLE_USER_PASSWORD"));
-        if (password == null || password.isEmpty()) {
-            throw new UsageException("Provide --password or set JINGLE_USER_PASSWORD.");
-        }
-        if (password.length() < 8) {
-            throw new IOException("Password must be at least 8 characters.");
-        }
-        String role = input.value("role").orElse("user");
-        try (var db = storage(input, load(input))) {
-            var auth = db.auth();
-            auth.initialize();
-            var user = auth.addUser(input.argument("EMAIL"), password, role);
-            System.out.println(console.green("Added user ") + user.email() + " (" + user.role() + ")");
-        }
+        userCommands.add(input);
     }
 
     private void listUsers(Arguments input) throws IOException {
-        try (var db = storage(input, load(input))) {
-            var auth = db.auth();
-            auth.initialize();
-            var users = auth.listUsers();
-            if (users.isEmpty()) {
-                System.out.println("No users.");
-                return;
-            }
-            for (var user : users) {
-                System.out.println(user.email() + "\t" + user.role() + "\t" + user.id());
-            }
-        }
+        userCommands.list(input);
     }
 
     private void removeUser(Arguments input) throws IOException {
-        try (var db = storage(input, load(input))) {
-            var auth = db.auth();
-            auth.initialize();
-            boolean removed = auth.removeUser(input.argument("EMAIL"));
-            System.out.println(removed ? console.green("Removed user.") : "User not found.");
-        }
+        userCommands.remove(input);
     }
 
     private record Loaded(Program program, JdbcStorage storage) implements AutoCloseable {

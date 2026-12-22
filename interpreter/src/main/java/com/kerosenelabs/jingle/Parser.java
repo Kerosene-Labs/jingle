@@ -160,213 +160,11 @@ final class Parser {
 
     Persistence.Declaration persistence() { return persistence; }
 
+    private final AccessParser accessParser = new AccessParser(this);
+    private final ModelParser modelParser = new ModelParser(this, accessParser);
+
     private Persistence.Declaration persistentModel(Token resourceName) {
-        var columns = new LinkedHashMap<String, Persistence.Field>();
-        var sqlNames = new HashSet<String>();
-        while (take("has")) {
-            Token name = newName(Map.of());
-            if (!sqlNames.add(name.text().toLowerCase(java.util.Locale.ROOT))) {
-                throw new SourceError(name, "JGL210", "SQLite column names must be unique ignoring case.");
-            }
-            expect("as");
-            Token typeAt = current();
-            Storage.Type type;
-            List<String> choices = List.of();
-            if (take("one")) {
-                expect("of");
-                var values = new ArrayList<String>();
-                var seen = new LinkedHashSet<String>();
-                while (true) {
-                    Token optionToken = current();
-                    String option = string();
-                    if (option.isBlank()) {
-                        throw new SourceError(optionToken, "JGL210", "Choice values cannot be blank.");
-                    }
-                    if (option.length() > Persistence.MAX_TEXT_FIELD) {
-                        throw new SourceError(optionToken, "JGL210", "Choice values are too long.");
-                    }
-                    if (!seen.add(option)) {
-                        throw new SourceError(optionToken, "JGL210", "Duplicate choice value '" + option + "'.");
-                    }
-                    values.add(option);
-                    if (!take(",")) break;
-                }
-                if (values.isEmpty()) {
-                    throw new SourceError(typeAt, "JGL210", "Declare at least one choice value.");
-                }
-                type = Storage.Type.TEXT;
-                choices = List.copyOf(values);
-            } else {
-                Shape namedChoice = shapes.get(typeAt.text());
-                if (namedChoice != null && namedChoice.isChoice()) {
-                    type = Storage.Type.TEXT;
-                    choices = namedChoice.choices();
-                } else {
-                    type = switch (typeAt.text()) {
-                        case "Text" -> Storage.Type.TEXT;
-                        case "Number" -> Storage.Type.INTEGER;
-                        case "Boolean" -> Storage.Type.BOOLEAN;
-                        case "UUID" -> Storage.Type.UUID;
-                        case "Email" -> Storage.Type.EMAIL;
-                        case "URL" -> Storage.Type.URL;
-                        case "Timestamp" -> Storage.Type.TIMESTAMP;
-                        case "Decimal" -> Storage.Type.DECIMAL;
-                        default -> throw new SourceError(typeAt, "JGL210",
-                                "Use Text, Number, Boolean, UUID, Email, URL, Timestamp, Decimal, a choice type, or one of \"...\" for a stored field.");
-                    };
-                }
-                position++;
-            }
-            if (name.text().equals("id")) {
-                if (type != Storage.Type.UUID) throw new SourceError(typeAt, "JGL210", "The generated id is a UUID.");
-                expect("automatically");
-                expect("generated");
-                endLine();
-                continue;
-            }
-            if (name.text().equalsIgnoreCase("id")) {
-                throw new SourceError(name, "JGL210", "Use lowercase id for the generated primary key.");
-            }
-            boolean optional = take("optional");
-            if (!optional) take("required");
-            boolean unique = take("unique");
-            Token reference = null;
-            if (take("references")) {
-                if (type != Storage.Type.UUID) throw new SourceError(typeAt, "JGL210", "A reference field must be a UUID.");
-                reference = newName(Map.of());
-            }
-            Object defaultValue = null;
-            if (take("default")) {
-                Token value = current();
-                defaultValue = switch (type) {
-                    case TEXT -> string();
-                    case EMAIL, URL, TIMESTAMP, DECIMAL -> {
-                        String raw = string();
-                        String valid = Validation.validate(type, raw);
-                        if (valid == null) throw new SourceError(value, "JGL210",
-                                "Default value is not a valid " + typeAt.text() + ".");
-                        yield valid;
-                    }
-                    case INTEGER -> {
-                        try {
-                            if (!at(Kind.INTEGER)) throw new NumberFormatException();
-                            position++;
-                            yield Long.parseLong(value.text());
-                        } catch (NumberFormatException invalid) {
-                            throw new SourceError(value, "JGL210", "Use a signed 64-bit integer default.");
-                        }
-                    }
-                    case BOOLEAN -> {
-                        if (!take("true") && !take("false")) throw syntax("Use true or false for a Boolean default.");
-                        yield Boolean.valueOf(value.text());
-                    }
-                    case UUID -> throw new SourceError(value, "JGL210", "UUID fields cannot have defaults.");
-                };
-            }
-            if (columns.size() == 32) {
-                throw new SourceError(name, "JGL210", "A persistent resource can have up to 32 stored fields plus id.");
-            }
-            if (defaultValue instanceof String text && !choices.isEmpty() && !choices.contains(text)) {
-                throw new SourceError(name, "JGL210", "Default value '" + text + "' must be one of the declared choices.");
-            }
-            if (defaultValue instanceof String text && (text.length() > Persistence.MAX_TEXT_FIELD
-                    || (!optional && text.isBlank()))) {
-                throw new SourceError(name, "JGL210", "Use a valid Text value as the default.");
-            }
-            columns.put(name.text(), new Persistence.Field(name, typeAt, reference,
-                    new Storage.Column(name.text(), type, optional, unique, defaultValue,
-                            reference == null ? null : reference.text(), choices)));
-            endLine();
-        }
-
-        var operations = new LinkedHashMap<Storage.Operation, Token>();
-        var accessRules = new LinkedHashMap<Storage.Operation, String>();
-        if (take("access")) {
-            endLine();
-            open();
-            if (at(Kind.DEDENT) || at(Kind.EOF)) {
-                throw new SourceError(current(), "JGL210", "Add at least one rule inside the 'access' block.");
-            }
-            while (!at(Kind.DEDENT) && !at(Kind.EOF)) {
-                Token ruleStart = current();
-                String access;
-                if (take("public")) {
-                    access = "public";
-                } else if (current().kind() == Kind.NAME && current().text().equals("role")) {
-                    access = roleRule();
-                } else if (current().kind() == Kind.NAME && current().text().equals("authenticated")) {
-                    throw new SourceError(ruleStart, "JGL104",
-                            "Authentication is now the default; write 'has ...' instead of 'authenticated'.");
-                } else {
-                    access = "authenticated";
-                }
-                expect("has");
-                if (current().kind() == Kind.NAME && current().text().equals("all")) {
-                    Token allToken = current();
-                    position++;
-                    for (Storage.Operation operation : Storage.Operation.values()) {
-                        if (operations.putIfAbsent(operation, allToken) != null) {
-                            throw new SourceError(allToken, "JGL210",
-                                    "Operation '" + operation.name().toLowerCase(java.util.Locale.ROOT) + "' already has an access rule.");
-                        }
-                        accessRules.put(operation, access);
-                    }
-                } else {
-                    do {
-                        Token action = current();
-                        Storage.Operation operation;
-                        try {
-                            operation = Storage.Operation.valueOf(action.text().toUpperCase(java.util.Locale.ROOT));
-                            if (!action.text().equals(operation.name().toLowerCase(java.util.Locale.ROOT))) {
-                                throw new IllegalArgumentException();
-                            }
-                        } catch (IllegalArgumentException invalid) {
-                            throw new SourceError(action, "JGL210",
-                                    "Expected all, create, find, list, update, replace or delete.");
-                        }
-                        position++;
-                        if (operations.putIfAbsent(operation, action) != null) {
-                            throw new SourceError(action, "JGL210", "This operation already has an access rule.");
-                        }
-                        accessRules.put(operation, access);
-                    } while (take(","));
-                }
-                endLine();
-            }
-            close();
-        } else if (current().text().equals("allow")) {
-            throw new SourceError(current(), "JGL210",
-                    "Declare persistent operations inside an 'access' block using 'has ...', 'public has ...', or 'role \"NAME\" has ...'.");
-        }
-        return new Persistence.Declaration(resourceName, web, List.copyOf(columns.values()),
-                java.util.Collections.unmodifiableMap(operations),
-                java.util.Collections.unmodifiableMap(accessRules),
-                section);
-    }
-
-    private String roleRule() {
-        position++;
-        Token roleToken = current();
-        if (roleToken.kind() != Kind.STRING) {
-            throw new SourceError(roleToken, "JGL104", "Expected a quoted role name after 'role'.");
-        }
-        String role = string().strip().toLowerCase(java.util.Locale.ROOT);
-        if (role.isEmpty()) {
-            throw new SourceError(roleToken, "JGL104", "Role name must not be empty.");
-        }
-        return "role:" + role;
-    }
-
-    private String accessRule() {
-        if (take("public")) return "public";
-        if (current().kind() == Kind.NAME && current().text().equals("authenticated")) {
-            throw new SourceError(current(), "JGL104",
-                    "Authentication is now the default; remove 'allow authenticated', or use 'allow public' or 'allow role \"NAME\"'.");
-        }
-        if (current().kind() == Kind.NAME && current().text().equals("role")) {
-            return roleRule();
-        }
-        throw new SourceError(current(), "JGL104", "Expected 'public' or 'role \"NAME\"' after 'allow'.");
+        return modelParser.parse(resourceName, web, shapes, section);
     }
 
     boolean web() {
@@ -775,11 +573,7 @@ final class Parser {
     }
 
     private Endpoint endpointBody(Route route, Token path, Token returns, Shape responseType) {
-        String access = "authenticated";
-        if (take("allow")) {
-            access = accessRule();
-            endLine();
-        }
+        String access = accessParser.parseEndpointAllow();
         var inputs = new ArrayList<Binding>();
         var scope = new HashMap<String, Property>();
         var missing = new LinkedHashSet<>(route.parameters().keySet());
@@ -1278,7 +1072,7 @@ final class Parser {
         }
     }
 
-    private String string() {
+    String string() {
         Token token = current();
         if (!at(Kind.STRING)) {
             throw syntax("Expected a double-quoted string.");
@@ -1296,7 +1090,21 @@ final class Parser {
         }
     }
 
-    private Token newName(Map<String, ?> scope) {
+    /** Consumes and returns the current token, advancing the cursor by one. */
+    Token advance() {
+        Token token = current();
+        position++;
+        return token;
+    }
+
+    /**
+     * Requires the current token to be an unreserved identifier not yet present in {@code scope}.
+     *
+     * @param scope active symbol map checked for collisions
+     * @return consumed identifier token
+     * @throws SourceError with {@code JGL001} if reserved or {@code JGL110} if already declared
+     */
+    Token newName(Map<String, ?> scope) {
         Token name = current();
         if (!at(Kind.NAME)) {
             throw syntax("Expected a name that is not a reserved word.");
@@ -1308,11 +1116,18 @@ final class Parser {
         return name;
     }
 
-    private boolean at(Kind kind) {
+    /** Returns {@code true} if the current token has the given {@link Kind}. */
+    boolean at(Kind kind) {
         return current().kind() == kind;
     }
 
-    private boolean take(String text) {
+    /**
+     * Consumes the current token if its text exactly matches {@code text}.
+     *
+     * @param text expected token text
+     * @return {@code true} if matched and consumed
+     */
+    boolean take(String text) {
         if (!current().text().equals(text)) {
             return false;
         }
@@ -1320,26 +1135,34 @@ final class Parser {
         return true;
     }
 
-    private void expect(String text) {
+    /**
+     * Requires the current token to match {@code text} and advances past it.
+     *
+     * @param text expected token text
+     * @throws SourceError with {@code JGL001} if the token does not match
+     */
+    void expect(String text) {
         if (!take(text)) {
             throw syntax("Expected '" + text + "'.");
         }
     }
 
-    private void open() {
+    /** Consumes the {@link Kind#INDENT} marker opening a nested block. */
+    void open() {
         if (!at(Kind.INDENT)) throw syntax("Expected an indented block.");
         position++;
     }
 
     /** Returns the DEDENT that closes the block, which is placed at the next token or after the last line. */
-    private Token close() {
+    Token close() {
         Token boundary = current();
         if (!at(Kind.DEDENT)) throw syntax("Expected the end of this block.");
         position++;
         return boundary;
     }
 
-    private void endLine() {
+    /** Asserts that the current logical line has ended and skips any following blank lines. */
+    void endLine() {
         if (!at(Kind.NEWLINE) && !at(Kind.EOF)) {
             throw syntax("Expected the end of the line.");
         }
@@ -1352,7 +1175,8 @@ final class Parser {
         }
     }
 
-    private SourceError syntax(String message) {
+    /** Creates a {@code JGL001} syntax error anchored at {@link #errorSite()}. */
+    SourceError syntax(String message) {
         return new SourceError(errorSite(), "JGL001", message);
     }
 

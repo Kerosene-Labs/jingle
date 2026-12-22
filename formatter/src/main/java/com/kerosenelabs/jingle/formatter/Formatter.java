@@ -1,8 +1,9 @@
 package com.kerosenelabs.jingle.formatter;
 
-import com.kerosenelabs.jingle.Lexer;
-import com.kerosenelabs.jingle.Lexer.Kind;
-import com.kerosenelabs.jingle.Lexer.Token;
+import com.kerosenelabs.jingle.syntax.LexerRules;
+import com.kerosenelabs.jingle.syntax.Scanner;
+import com.kerosenelabs.jingle.syntax.Token;
+import com.kerosenelabs.jingle.syntax.TokenKind;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -16,6 +17,15 @@ import java.util.List;
  */
 public final class Formatter {
     private static final String INDENT = "    ";
+    private static final Scanner LEXER = new Scanner(LexerRules.of(
+            java.util.Set.of(
+                    "persistent", "resource", "type", "has", "function", "returns",
+                    "import", "java", "fails", "on", "match", "success", "failure", "present", "absent",
+                    "endpoint", "GET", "POST", "PUT", "PATCH", "DELETE", "allow", "public", "web",
+                    "accepts", "as", "from", "path", "query", "body", "let", "be", "if", "else", "is",
+                    "for", "each", "in", "add", "to", "of", "not", "and", "or", "less", "greater", "than",
+                    "plus", "minus", "times", "divided", "by", "return", "with"),
+            java.util.Set.of("Text", "Number", "Boolean", "List", "Email", "URL", "Timestamp", "Decimal")));
 
     private Formatter() {}
 
@@ -88,11 +98,11 @@ public final class Formatter {
 
     private static String formatLine(String trimmed) {
         if (trimmed.startsWith("#")) return trimmed;
-        List<Token> tokens = Lexer.scan(trimmed);
+        List<Token> tokens = LEXER.tokenize(trimmed);
         var sb = new StringBuilder(trimmed.length() + 8);
         Token prev = null;
         for (Token token : tokens) {
-            if (token.kind() == Kind.EOF || token.kind() == Kind.NEWLINE) break;
+            if (token.kind() == TokenKind.EOF || token.kind() == TokenKind.NEWLINE) break;
             if (prev != null && needsSpace(prev, token)) {
                 sb.append(' ');
             }
@@ -106,13 +116,13 @@ public final class Formatter {
         String p = prev.text();
         String n = next.text();
         // Comments always sit one space after the preceding code token.
-        if (next.kind() == Kind.COMMENT) return true;
+        if (next.kind() == TokenKind.COMMENT) return true;
         // Punctuation rules.
         if (n.equals(",") || n.equals(":") || n.equals(")") || n.equals("]") || n.equals("}")) return false;
         if (p.equals("(") || p.equals("[") || p.equals("{")) return false;
         if (p.equals(",") || p.equals(":")) return true;
         // Function call or variant constructor: identifier or result/optional keyword immediately followed by '('.
-        if (n.equals("(") && (prev.kind() == Kind.NAME
+        if (n.equals("(") && (prev.kind() == TokenKind.NAME
                 || p.equals("success") || p.equals("failure") || p.equals("present"))) return false;
         return true;
     }
