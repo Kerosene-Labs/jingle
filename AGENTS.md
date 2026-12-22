@@ -4,6 +4,8 @@ Read [the design](docs/v1.md) and the applicable [Kindling notes](docs/kindling.
 
 When Arg or Kindling needs a capability, follow [the upstream workflow](docs/contributing.md#upstream-frameworks). Notify the maintainer before making or publishing upstream changes. Keep reusable behavior in the owning framework and Jingle policy in this repository.
 
+Always write Javadoc comments on new or modified Java classes, records, enums, constructors, and methods (including package-private helpers and internal components).
+
 <!-- difflex:begin -->
 For engineering tasks, read the Difflex index at `~/.local/share/difflex/index.md` when present and follow relevant personal and repository lessons.
 <!-- difflex:end -->
