@@ -154,6 +154,8 @@ This checkout also includes the [Jingle agent skill](.claude/skills/jingle/SKILL
 
 ## Documentation
 
+**[The Jingle Developer Manual](docs/manual/README.md)** is the full developer textbook, from first principles and language fundamentals to persistent resources, security, deployment, and a guided CRM capstone.
+
 Browse the full [documentation index](docs/README.md), start with [Getting Started](docs/getting-started.md), or jump straight to the [Language Reference](docs/reference.md).
 
 - **Contributing:** See [docs/contributing.md](docs/contributing.md) and [docs/dependencies.md](docs/dependencies.md).
