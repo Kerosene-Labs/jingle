@@ -4,6 +4,8 @@ Welcome to Jingle—an interpreted, statically typed language for REST APIs, SQL
 
 ## Start here
 
+**[The Jingle Developer Manual](manual/README.md)** — A complete textbook with 16 progressive chapters, a guided CRM capstone, hands-on exercises, and a developer desk reference. Read it from the beginning to learn Jingle by hand, or jump to a chapter when reviewing an existing application.
+
 New to Jingle? Work through these guides in order:
 
 1. **[Getting started](getting-started.md)** — Build the CLI, scaffold a project, run requests with `eval`, add SQLite persistence, and start the local HTTPS server.
