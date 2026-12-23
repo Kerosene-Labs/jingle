@@ -24,6 +24,7 @@ final class AuditViewRenderer {
             DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm").withZone(ZoneOffset.UTC);
     private static final JsonFactory AUDIT_JSON = new JsonFactory();
 
+    /** Utility class; not instantiable. */
     private AuditViewRenderer() {}
 
     /**
@@ -130,6 +131,12 @@ final class AuditViewRenderer {
         return items;
     }
 
+    /**
+     * Maps a lowercase CRUD operation name to a past-tense UI badge label.
+     *
+     * @param op lowercase operation name (e.g. {@code "create"}, {@code "update"}, {@code "delete"})
+     * @return human-readable past-tense label
+     */
     private static String actionPastTense(String op) {
         return switch (op) {
             case "create" -> "Created";
@@ -140,6 +147,13 @@ final class AuditViewRenderer {
         };
     }
 
+    /**
+     * Formats an ISO-8601 timestamp string in UTC for audit feeds, returning the raw input if
+     * unparseable.
+     *
+     * @param raw ISO-8601 timestamp string
+     * @return formatted UTC timestamp or original text
+     */
     private static String formatTimestamp(String raw) {
         if (raw == null || raw.isBlank()) return "";
         try {
@@ -149,6 +163,13 @@ final class AuditViewRenderer {
         }
     }
 
+    /**
+     * Escapes HTML special characters ({@code &}, {@code <}, {@code >}, {@code "}, {@code '}) for
+     * safe interpolation into inline audit history fragments.
+     *
+     * @param text raw text (may be {@code null})
+     * @return HTML-escaped string
+     */
     private static String escape(String text) {
         if (text == null) return "";
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

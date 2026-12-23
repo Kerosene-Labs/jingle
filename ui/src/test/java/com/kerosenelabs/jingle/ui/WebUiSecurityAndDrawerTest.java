@@ -16,9 +16,15 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests authorization, data isolation, drawer rendering, audit gating, error-page redaction, and stylesheet coverage in {@link WebUi}. */
 class WebUiSecurityAndDrawerTest {
     private static final String FORM = "application/x-www-form-urlencoded";
 
+    /**
+     * Verifies custom action and percent-encoded access resolution, FK dropdown and OOB table isolation for anonymous creates,
+     * role-scoped record drawers (including leading-newline preservation in textareas), admin-only audit log handling,
+     * login/error page redaction, and complete CSS class coverage on authenticated views.
+     */
     @Test
     void enforcesCustomActionFkDropdownRefreshIsolationPatchDrawersAndAuditRole() {
         var checker = new ResourceChecker();

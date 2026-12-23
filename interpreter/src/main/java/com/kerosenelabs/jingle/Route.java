@@ -7,7 +7,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Templates use whole segments. Two intersecting templates would make dispatch order significant. */
+/**
+ * Parsed HTTP route template using whole path segments. Two intersecting templates are rejected at
+ * compile time so dispatch order is never significant.
+ *
+ * @param method     HTTP method handled by this route
+ * @param segments   normalized path segments (literal strings or {@code {name}} placeholders)
+ * @param parameters extracted placeholder parameter tokens keyed by parameter name
+ */
 record Route(Program.Method method, List<String> segments, Map<String, Lexer.Token> parameters) {
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9_]*)}");
     private static final Pattern STATIC = Pattern.compile("[a-zA-Z0-9_-]+");
@@ -61,6 +68,14 @@ record Route(Program.Method method, List<String> segments, Map<String, Lexer.Tok
         return new Route(method, segments, Collections.unmodifiableMap(parameters));
     }
 
+    /**
+     * Advances {@code offset} past one decoded character in a raw JSON string literal, handling
+     * six-unit Unicode escapes and two-character escapes.
+     *
+     * @param source raw quoted string token text
+     * @param offset current UTF-16 offset into {@code source}
+     * @return offset immediately after the escape or literal character
+     */
     private static int next(String source, int offset) {
         if (source.charAt(offset) != '\\') return offset + 1;
         return offset + (source.charAt(offset + 1) == 'u' ? 6 : 2);

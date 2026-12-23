@@ -10,7 +10,17 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests security and correctness invariants across endpoint authorization, percent-decoded
+ * routing, actor propagation, NUL-byte rejection, cron validation, nested section imports,
+ * and numeric {@code Decimal} equality.
+ */
 class SecurityAndCorrectnessTest {
+    /**
+     * Verifies that access policies are enforced after percent-decoding the request path,
+     * authenticated actors propagate into {@link Storage.Call#actor()}, and the default
+     * CLI principal retains evaluation access.
+     */
     @Test
     void enforcesEndpointAccessAfterPercentDecodingAndPropagatesActor() {
         var program = Program.parse("""
@@ -62,6 +72,10 @@ class SecurityAndCorrectnessTest {
                 Program.Method.POST, "/api/items", "{\"name\":\"Lamp\"}", "application/json")).response().status());
     }
 
+    /**
+     * Verifies that embedded NUL bytes ({@code %00} or {@code \u0000}) are rejected with
+     * HTTP 400 in path parameters, query parameters, and JSON body text inputs.
+     */
     @Test
     void rejectsNulBytesInPathsQueriesAndJsonTextInputs() {
         var program = Program.parse("""
@@ -82,6 +96,11 @@ class SecurityAndCorrectnessTest {
         assertEquals("note", nulBody.failure().field());
     }
 
+    /**
+     * Verifies static rejection of invalid cron expressions ({@code JGL220}) and unclosed
+     * role string literals ({@code JGL002}), as well as matching semantics of
+     * {@link CronSchedule#parseSchedule}.
+     */
     @Test
     void validatesCronSchedulesAndUnclosedRoleStringsStatically() {
         var badCron = assertThrows(SourceError.class, () -> {
@@ -112,6 +131,11 @@ class SecurityAndCorrectnessTest {
         assertFalse(schedule.matches(ZonedDateTime.of(2026, 6, 1, 9, 31, 0, 0, ZoneOffset.UTC)));
     }
 
+    /**
+     * Verifies privacy classification and helper detection for nested section layouts
+     * ({@code resources/&lt;section&gt;/&lt;resource&gt;/...}) and confirms cross-section
+     * type imports resolve via {@link ResourceChecker}.
+     */
     @Test
     void resolvesNestedSectionImportsHelpersAndResourceTypes() {
         assertFalse(ImportPath.isPrivate(
@@ -148,6 +172,10 @@ class SecurityAndCorrectnessTest {
         assertEquals("SlaPlan", inspected.types().getFirst().name());
     }
 
+    /**
+     * Verifies that {@code Decimal} equality compares numerical value rather than text
+     * spelling, treating {@code 10.5} and {@code 10.500} as equal.
+     */
     @Test
     void comparesDecimalsNumericallyIgnoringTrailingZeros() {
         var program = Program.parse("""

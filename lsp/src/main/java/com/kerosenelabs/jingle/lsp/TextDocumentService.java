@@ -23,7 +23,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Translate LSP positions, edits and symbol kinds at the protocol boundary. */
+/**
+ * Translates LSP {@code textDocument/*} and {@code callHierarchy/*} requests into calls against
+ * {@link Workspace.Snapshot}, {@link SemanticTools}, {@link StaticAnalysis}, and {@link Formatter}.
+ */
 final class TextDocumentService {
     private static final List<String> LEGEND = List.of("keyword", "type", "string", "number",
             "comment", "variable", "operator", "enumMember", "function", "parameter", "property", "class");
@@ -102,6 +105,12 @@ final class TextDocumentService {
         };
     }
 
+    /**
+     * Returns a full-document {@code TextEdit} replacing the buffer with its canonically formatted
+     * form, or an empty list if already formatted.
+     *
+     * @return list containing zero or one LSP {@code TextEdit}
+     */
     private List<Map<String, Object>> formatDocument() {
         String original = document.text();
         String formatted = Formatter.format(original);
@@ -119,6 +128,13 @@ final class TextDocumentService {
         return List.of(Map.of("range", range, "newText", formatted));
     }
 
+    /**
+     * Formats the inclusive line slice described by {@code range} and returns a replacement edit
+     * when the formatted text differs from the original slice.
+     *
+     * @param range LSP range whose start/end line numbers bound the formatting slice
+     * @return list containing zero or one LSP {@code TextEdit}
+     */
     private List<Map<String, Object>> formatRange(JsonNode range) {
         String[] lines = document.text().split("\n", -1);
         int startLine = Math.max(0, range.path("start").path("line").asInt(0));
@@ -141,6 +157,12 @@ final class TextDocumentService {
                 "newText", formatted));
     }
 
+    /**
+     * Computes informational CodeLens entries for HTTP routes, cron jobs, and reference counts on
+     * functions and types in the current document.
+     *
+     * @return list of LSP {@code CodeLens} maps
+     */
     private List<Map<String, Object>> codeLenses() {
         var lenses = new ArrayList<Map<String, Object>>();
         if (snapshot.checked == null) return lenses;
@@ -188,6 +210,12 @@ final class TextDocumentService {
         return lenses;
     }
 
+    /**
+     * Computes parameter-name inlay hints for call arguments within the requested line range.
+     *
+     * @param range LSP viewport range
+     * @return list of LSP {@code InlayHint} maps
+     */
     private List<Map<String, Object>> inlayHints(JsonNode range) {
         var hints = new ArrayList<Map<String, Object>>();
         if (snapshot.analysis == null) return hints;
@@ -214,6 +242,11 @@ final class TextDocumentService {
         return hints;
     }
 
+    /**
+     * Computes indentation-based folding regions for non-blank, non-comment blocks in the document.
+     *
+     * @return list of LSP {@code FoldingRange} maps
+     */
     private List<Map<String, Object>> foldingRanges() {
         String[] lines = document.text().split("\n", -1);
         var ranges = new ArrayList<Map<String, Object>>();
@@ -244,6 +277,12 @@ final class TextDocumentService {
         return ranges;
     }
 
+    /**
+     * Resolves safe project-internal Jingle import paths to clickable LSP {@code DocumentLink} targets.
+     * Symlinks and paths escaping the workspace root are excluded.
+     *
+     * @return list of LSP {@code DocumentLink} maps
+     */
     private List<Map<String, Object>> documentLinks() {
         var links = new ArrayList<Map<String, Object>>();
         String[] lines = document.text().split("\n", -1);
@@ -275,6 +314,14 @@ final class TextDocumentService {
         return links;
     }
 
+    /**
+     * Verifies that {@code candidate} is a regular file strictly inside {@code root} with no symbolic
+     * link components along the path.
+     *
+     * @param root      normalized project root directory
+     * @param candidate normalized target file path
+     * @return {@code true} if {@code candidate} is safe to expose as a document link
+     */
     private static boolean isSafeProjectFile(java.nio.file.Path root, java.nio.file.Path candidate) {
         if (!candidate.startsWith(root) || candidate.equals(root)) return false;
         if (!java.nio.file.Files.isRegularFile(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
@@ -284,6 +331,13 @@ final class TextDocumentService {
         return true;
     }
 
+    /**
+     * Extracts and validates a zero-based LSP {@link Position} from a JSON node.
+     *
+     * @param point JSON node with non-negative integer {@code line} and {@code character} fields
+     * @return validated zero-based position
+     * @throws IllegalArgumentException if either coordinate is missing, non-integral, or negative
+     */
     private static Position position(JsonNode point) {
         var line = point.path("line");
         var column = point.path("character");
@@ -294,6 +348,15 @@ final class TextDocumentService {
         return new Position(line.intValue(), column.intValue());
     }
 
+    /**
+     * Handles position-targeted requests ({@code hover}, {@code definition}, {@code references},
+     * {@code prepareRename}, {@code rename}, and {@code prepareCallHierarchy}).
+     *
+     * @param method LSP method name
+     * @param params request parameters
+     * @param point  zero-based cursor position
+     * @return LSP response payload, or {@code null} when no symbol applies
+     */
     private Object at(String method, JsonNode params, Position point) {
         if (snapshot.tools == null) return null;
         if (snapshot.checked == null && (method.equals("textDocument/prepareRename")
@@ -319,10 +382,23 @@ final class TextDocumentService {
         };
     }
 
+    /**
+     * Converts a compiler {@link Span} into an LSP {@link Location} using the snapshot's URI mapping.
+     *
+     * @param span source span
+     * @return LSP location pointing to {@code span}
+     */
     private Location location(Span span) {
         return new Location(snapshot.uri(span.file()), new Range(span));
     }
 
+    /**
+     * Resolves active call signature help at {@code point}, falling back to diagnostic call metadata
+     * when semantic checking failed.
+     *
+     * @param point zero-based cursor position
+     * @return LSP {@code SignatureHelp} map, or {@code null} outside any call argument list
+     */
     private Object signatureHelp(Position point) {
         var help = snapshot.tools == null
                 ? SemanticTools.signatureAt(snapshot.errors, document.file(), point)
@@ -358,11 +434,23 @@ final class TextDocumentService {
         return results;
     }
 
+    /**
+     * Converts a semantic {@link Symbol} into an LSP {@code SymbolInformation} map.
+     *
+     * @param snapshot workspace snapshot supplying the document URI
+     * @param symbol   declared symbol
+     * @return LSP {@code SymbolInformation} map
+     */
     private static Map<String, Object> symbolInformation(Snapshot snapshot, Symbol symbol) {
         var location = new Location(snapshot.uri(symbol.at().file()), new Range(symbol.at()));
         return Map.of("name", symbol.name(), "kind", symbolKind(symbol.kind()), "location", location);
     }
 
+    /**
+     * Returns document outline symbols declared in the current file.
+     *
+     * @return list of LSP {@code SymbolInformation} maps, or empty if semantic tools are unavailable
+     */
     private List<?> outline() {
         if (snapshot.tools == null) return List.of();
         return snapshot.analysis.model().symbols().stream().filter(s -> s.at().file().equals(document.file()))
@@ -370,6 +458,12 @@ final class TextDocumentService {
                 .toList();
     }
 
+    /**
+     * Maps a Jingle {@link Kind} to its corresponding LSP {@code SymbolKind} numeric code.
+     *
+     * @param kind semantic symbol kind
+     * @return LSP {@code SymbolKind} integer constant
+     */
     private static int symbolKind(Kind kind) {
         return switch (kind) {
             case RESOURCE -> 5;
@@ -382,11 +476,25 @@ final class TextDocumentService {
         };
     }
 
+    /**
+     * Builds an LSP {@code CallHierarchyItem} map for {@code symbol}, storing the originating
+     * document URI in {@code data} for subsequent incoming/outgoing call requests.
+     *
+     * @param symbol target function, constant, or endpoint symbol
+     * @return LSP {@code CallHierarchyItem} map
+     */
     private Map<String, Object> item(Symbol symbol) {
         return Map.of("name", symbol.name(), "kind", symbolKind(symbol.kind()), "uri", snapshot.uri(symbol.at().file()),
                 "range", new Range(symbol.extent()), "selectionRange", new Range(symbol.at()), "data", document.uri());
     }
 
+    /**
+     * Resolves incoming or outgoing call hierarchy entries grouped by caller or callee symbol.
+     *
+     * @param item     LSP {@code CallHierarchyItem} node
+     * @param incoming {@code true} for {@code callHierarchy/incomingCalls}, {@code false} for outgoing
+     * @return list of LSP call hierarchy call maps
+     */
     private List<?> hierarchy(JsonNode item, boolean incoming) {
         if (snapshot.tools == null) return List.of();
         var start = position(item.at("/selectionRange/start"));
@@ -406,6 +514,12 @@ final class TextDocumentService {
                 item(snapshot.analysis.declaration(entry.getKey())), "fromRanges", entry.getValue())).toList();
     }
 
+    /**
+     * Groups a list of {@link Rename.Edit} replacements by document URI into an LSP {@code WorkspaceEdit}.
+     *
+     * @param edits edits across one or more files
+     * @return LSP {@code WorkspaceEdit} map with a {@code changes} entry
+     */
     private Map<String, ?> workspaceEdit(List<Rename.Edit> edits) {
         var changes = new LinkedHashMap<String, List<Map<String, Object>>>();
         for (var edit : edits) {
@@ -415,6 +529,14 @@ final class TextDocumentService {
         return Map.of("changes", changes);
     }
 
+    /**
+     * Computes quick-fix code actions for the first diagnostic overlapping {@code range}:
+     * unused-import removal, import-path replacement, missing-import insertion, or a validated
+     * one-edit spelling replacement.
+     *
+     * @param range LSP range intersecting the diagnostic
+     * @return list containing zero or one preferred quick-fix {@code CodeAction} map
+     */
     private List<?> quickFix(JsonNode range) {
         var start = position(range.path("start"));
         var end = position(range.path("end"));
@@ -448,11 +570,25 @@ final class TextDocumentService {
         return List.of(action("Replace '" + error.token() + "' with '" + suggestion + "'", edits));
     }
 
+    /**
+     * Wraps edits into a preferred {@code quickfix} LSP {@code CodeAction} map.
+     *
+     * @param title human-readable action title
+     * @param edits edits to apply
+     * @return LSP {@code CodeAction} map
+     */
     private Map<String, Object> action(String title, List<Rename.Edit> edits) {
         return Map.of("title", title, "kind", "quickfix", "isPreferred", true, "edit", workspaceEdit(edits));
     }
 
-    /** The checker supplied the exact line. A preview would reject a fix that only reveals the next error. */
+    /**
+     * Builds an import-related quick fix directly from checker metadata ({@code JGL206} removal,
+     * {@code JGL205} path update, or missing-import insertion) without rejecting fixes that merely
+     * uncover a subsequent error.
+     *
+     * @param error source diagnostic to inspect
+     * @return quick-fix action map, or {@code null} if {@code error} has no import repair
+     */
     private Map<String, Object> importFix(SourceError error) {
         var edits = new ImportEdits(document.file(), document.text());
         int line = error.diagnostic().line() - 1;
@@ -468,6 +604,14 @@ final class TextDocumentService {
         return action("Import '" + error.token() + "' from '" + path + "'", List.of(edits.insert(statement)));
     }
 
+    /**
+     * Returns context-aware LSP completion items for the cursor position {@code point}, covering
+     * imports, header keywords, types, access rules, cron schedules, diagnostic candidates, and
+     * in-scope semantic declarations.
+     *
+     * @param point zero-based cursor position
+     * @return list of LSP {@code CompletionItem} maps
+     */
     private List<?> completion(Position point) {
         String line = document.text().lines().skip(point.line()).findFirst().orElse("");
         String typed = line.substring(0, Math.min(line.length(), point.character()));
@@ -510,6 +654,13 @@ final class TextDocumentService {
                 })).toList();
     }
 
+    /**
+     * Checks whether the nearest enclosing indented parent line above zero-based {@code line} is an
+     * {@code access} block header.
+     *
+     * @param line zero-based line index
+     * @return {@code true} if {@code line} lies inside an {@code access} block
+     */
     private boolean inAccessBlock(int line) {
         var lines = document.text().lines().toList();
         if (line < 0 || line >= lines.size()) return false;
@@ -525,12 +676,26 @@ final class TextDocumentService {
         return false;
     }
 
+    /**
+     * Counts the number of leading ASCII space characters on {@code line}.
+     *
+     * @param line source line text
+     * @return count of leading space characters
+     */
     private static int leadingSpaces(String line) {
         int i = 0;
         while (i < line.length() && line.charAt(i) == ' ') i++;
         return i;
     }
 
+    /**
+     * Completes imported symbol names or quoted module paths on a Jingle {@code import} line.
+     *
+     * @param line  full text of the current line
+     * @param typed text on the current line before the cursor
+     * @param point zero-based cursor position
+     * @return list of LSP completion items for the import name or path
+     */
     private List<?> completeImport(String line, String typed, Position point) {
         if (typed.matches("import\\s+\\w*")) {
             var imported = new ArrayList<String>();
@@ -563,10 +728,23 @@ final class TextDocumentService {
                 .toList();
     }
 
+    /**
+     * Wraps plain string labels into minimal LSP {@code CompletionItem} maps with the given kind.
+     *
+     * @param names completion label strings
+     * @param kind  LSP {@code CompletionItemKind} integer constant
+     * @return list of LSP completion item maps
+     */
     private static List<?> labels(List<String> names, int kind) {
         return names.stream().map(name -> Map.of("label", name, "kind", kind)).toList();
     }
 
+    /**
+     * Encodes lexer tokens for the current document (enriched with semantic symbol kinds when
+     * analysis is available) into the LSP delta-encoded {@code semanticTokens/full} integer array.
+     *
+     * @return flat list of 5-tuples {@code (deltaLine, deltaStart, length, tokenType, modifiers)}
+     */
     private List<Integer> highlight() {
         var data = new ArrayList<Integer>();
         var kinds = new HashMap<Position, Kind>();

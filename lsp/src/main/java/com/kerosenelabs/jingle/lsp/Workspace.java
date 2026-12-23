@@ -21,7 +21,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** A project snapshot combines all open buffers with files discovered beneath an initialized workspace. */
+/**
+ * Tracks open editor buffers, workspace folder roots, and per-project {@link Snapshot} analyses.
+ *
+ * <p>Each project snapshot merges all open buffers for that unit with files discovered beneath its
+ * initialized workspace root.
+ */
 final class Workspace {
     /**
      * Compilation unit identity: either a project directory root or a standalone buffer URI.
@@ -124,6 +129,12 @@ final class Workspace {
         roots.sort(Comparator.comparingInt(Path::getNameCount).reversed());
     }
 
+    /**
+     * Converts a local {@code file:} URI (without authority) into a normalized {@link Path}.
+     *
+     * @param uri document or workspace folder URI string
+     * @return normalized local path, or empty for opaque/non-file URIs
+     */
     private static Optional<Path> path(String uri) {
         try {
             var parsed = URI.create(uri);
@@ -136,6 +147,15 @@ final class Workspace {
         return Optional.empty();
     }
 
+    /**
+     * Creates a {@link Document} binding {@code uri} to its deepest matching workspace project root,
+     * or to a standalone compilation unit when outside all roots.
+     *
+     * @param uri     client document URI
+     * @param text    initial buffer contents
+     * @param version initial document version
+     * @return constructed {@link Document}
+     */
     private Document open(String uri, String text, int version) {
         var file = path(uri);
         if (file.isPresent() && file.get().toString().endsWith(".jgl")) {
@@ -217,6 +237,13 @@ final class Workspace {
         return before == null ? List.of() : refresh(before.unit());
     }
 
+    /**
+     * Re-checks {@code unit} against its current open buffers, clears diagnostics that are no longer
+     * present, and returns all {@link Publication} notifications to emit.
+     *
+     * @param unit compilation unit to refresh
+     * @return immutable list of diagnostic publications
+     */
     private List<Publication> refresh(Unit unit) {
         var open = new LinkedHashMap<String, Document>();
         for (var doc : documents.values()) {
@@ -308,7 +335,13 @@ final class Workspace {
             }
         }
 
-        /** Names this file could import, including from unsaved files and while the project can't be checked. */
+        /**
+         * Returns importable declarations for {@code file}, incorporating unsaved open buffers even
+         * when the project currently has check errors.
+         *
+         * @param file project-relative file path
+         * @return list of import candidates, or empty for standalone units or unreadable roots
+         */
         List<Importables.Candidate> importables(String file) {
             if (unit.root() == null) return List.of();
             var buffers = new HashMap<String, String>();
@@ -333,6 +366,16 @@ final class Workspace {
             return new Range(new Position(line, col), new Position(line, col + diagnostic.length()));
         }
 
+        /**
+         * Appends a diagnostic entry to the bucket for {@code file}'s resolved document URI.
+         *
+         * @param file     project-relative file path or standalone URI
+         * @param range    zero-based LSP diagnostic range
+         * @param severity LSP severity code ({@code 1} error, {@code 2} warning)
+         * @param code     diagnostic code
+         * @param message  human-readable message
+         * @param related  optional related-information entries
+         */
         private void add(String file, Range range, int severity, String code, String message,
                          List<RelatedInformation> related) {
             diagnostics.computeIfAbsent(uri(file), ignored -> new ArrayList<>())

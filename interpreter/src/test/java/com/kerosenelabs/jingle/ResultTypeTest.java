@@ -4,8 +4,16 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@code Result of T or E} return types, {@code success}/{@code failure} constructors,
+ * object failure payloads, exhaustive {@code match} arms, and type-error rejection.
+ */
 class ResultTypeTest {
 
+    /**
+     * Verifies exhaustive matching on {@code success} and {@code failure} arms for
+     * {@code Result of Number or Text} across valid and out-of-range inputs.
+     */
     @Test
     void matchesSuccessAndFailureArmsExhaustively() {
         var program = Program.parse("""
@@ -41,6 +49,10 @@ class ResultTypeTest {
         assertEquals("Age is unrealistic", high.response().body().get("error"));
     }
 
+    /**
+     * Verifies structural object failure payloads in {@code Result} with {@code on failure}
+     * placed before {@code on success} and confirms semantic model symbol recording.
+     */
     @Test
     void supportsObjectFailurePayloadsAndSemanticModel() {
         var program = Program.parse("""
@@ -69,6 +81,10 @@ class ResultTypeTest {
         assertFalse(SemanticModel.of(program).symbols().isEmpty());
     }
 
+    /**
+     * Verifies that missing match arms, duplicate {@code on failure} arms, and mistyped
+     * {@code success(...)} or {@code failure(...)} constructors fail with {@link SourceError}.
+     */
     @Test
     void rejectsMissingArmDuplicateArmAndWrongConstructorTypes() {
         assertThrows(SourceError.class, () -> Program.parse("""

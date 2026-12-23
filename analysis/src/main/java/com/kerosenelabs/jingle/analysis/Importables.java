@@ -11,14 +11,33 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
-/** Names one file could import. Reads tokens instead of parsing, so it works while files are unfinished. */
+/**
+ * Discovers declarations that a Jingle source file could import.
+ *
+ * <p>Operates directly on lexer tokens rather than full AST parsing so import completions remain
+ * available while source files are incomplete or contain syntax errors.
+ */
 public final class Importables {
-    /** The path as it is written between the quotes. */
+    /**
+     * An importable symbol name paired with its relative import path.
+     *
+     * @param name declared identifier name
+     * @param path quoted import path literal without surrounding quotes
+     */
     public record Candidate(String name, String path) {}
 
+    /** Prevents instantiation of this static utility class. */
     private Importables() {}
 
-    /** Candidates in path order, without the file's own names. Texts are keyed by project-relative path. */
+    /**
+     * Returns import candidates for {@code file} in deterministic path order, excluding the file's
+     * own declarations, private helpers from other resources, and type files when importing into a
+     * helper file.
+     *
+     * @param texts map of project-relative file paths to source contents
+     * @param file  project-relative path of the file receiving the import
+     * @return immutable list of import candidates, or an empty list for type files
+     */
     public static List<Candidate> of(Map<String, String> texts, String file) {
         if (isTypeFile(file)) return List.of();
         boolean helper = ImportPath.isHelperFile(file);
@@ -34,7 +53,12 @@ public final class Importables {
         return List.copyOf(found);
     }
 
-    /** The path between the quotes of a complete import line. */
+    /**
+     * Extracts the import path located between the first and last double quotes of a complete import statement.
+     *
+     * @param line complete Jingle import line containing a quoted path
+     * @return unquoted import path string
+     */
     public static String path(String line) {
         return line.substring(line.indexOf('"') + 1, line.lastIndexOf('"'));
     }
@@ -57,7 +81,18 @@ public final class Importables {
         return false;
     }
 
-    /** Type files declare types. Other files declare helpers, one level deeper inside a resource. */
+    /**
+     * Scans top-level declarations in {@code source} using indentation and keyword heuristics.
+     *
+     * <p>Type files expose {@code type} and {@code choice} declarations at the expected indent level.
+     * Other files expose {@code function}, {@code let}, and {@code import java "target" as name}
+     * declarations, indented by four spaces inside a {@code resource}, {@code web}, or
+     * {@code persistent} block.
+     *
+     * @param file   project-relative file path
+     * @param source file contents to tokenize
+     * @return name tokens declared by {@code file}
+     */
     private static List<Token> declarations(String file, String source) {
         boolean types = isTypeFile(file);
         var names = new ArrayList<Token>();

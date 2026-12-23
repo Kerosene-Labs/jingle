@@ -111,6 +111,13 @@ final class ModelParser {
                 rules.operations(), rules.accessRules(), section);
     }
 
+    /**
+     * Parses a comma-separated inline {@code one of "..."} choice list, rejecting blank, overlong, or duplicate values.
+     *
+     * @param typeAt leading {@code one} token used for empty-list diagnostics
+     * @return immutable list of choice strings in declaration order
+     * @throws SourceError with {@code JGL210} if any choice value is invalid or duplicated
+     */
     private List<String> parseInlineChoices(Token typeAt) {
         var values = new ArrayList<String>();
         var seen = new LinkedHashSet<String>();
@@ -135,6 +142,13 @@ final class ModelParser {
         return List.copyOf(values);
     }
 
+    /**
+     * Maps a persistent column type keyword token to its {@link Storage.Type}.
+     *
+     * @param typeAt type name token
+     * @return corresponding storage column type
+     * @throws SourceError with {@code JGL210} if the token is not a supported stored field type
+     */
     private static Storage.Type parseColumnType(Token typeAt) {
         return switch (typeAt.text()) {
             case "Text" -> Storage.Type.TEXT;
@@ -150,6 +164,14 @@ final class ModelParser {
         };
     }
 
+    /**
+     * Parses and validates a literal {@code default} value for a persistent column.
+     *
+     * @param type   resolved storage column type
+     * @param typeAt type token used in validation error messages
+     * @return normalized default value ({@code String}, {@code Long}, or {@code Boolean})
+     * @throws SourceError with {@code JGL210} if the default is invalid for {@code type} or is a UUID
+     */
     private Object parseDefaultValue(Storage.Type type, Token typeAt) {
         Token value = parser.current();
         return switch (type) {

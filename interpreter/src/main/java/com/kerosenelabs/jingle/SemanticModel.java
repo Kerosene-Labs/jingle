@@ -9,7 +9,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Immutable source facts projected from the checked tree, without request data or literal values. */
+/**
+ * Immutable source facts projected from the checked tree, without request data or literal values.
+ *
+ * @param symbols         all declared symbols across the project
+ * @param references      resolved references from usage sites to declarations
+ * @param calls           resolved call sites with argument spans and effects
+ * @param responses       recorded response-producing value sites
+ * @param endpointAccess  optional endpoint span to declared access-rule summary
+ * @param payloadVariants optional match-arm span to narrowed payload variant name
+ */
 public record SemanticModel(List<Symbol> symbols, List<Reference> references, List<CallSite> calls,
                             List<ResponseValue> responses, Map<Span, String> endpointAccess,
                             Map<Span, String> payloadVariants) {
@@ -66,7 +75,12 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
     /** Observable I/O or execution effects inferred for a symbol. */
     public enum Effect { READ_PATH, READ_QUERY, READ_BODY, RESPOND, JAVA, READ_STORAGE, WRITE_STORAGE }
 
-    /** Zero-based UTF-16 position. End positions are exclusive. */
+    /**
+     * Zero-based UTF-16 position within a file. End positions are exclusive.
+     *
+     * @param line      zero-based line index
+     * @param character zero-based UTF-16 code-unit offset
+     */
     public record Position(int line, int character) implements Comparable<Position> {
         /** {@inheritDoc} */
         @Override public int compareTo(Position other) {
@@ -96,8 +110,18 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
     }
 
     /**
-     * A declaration's name span is its identity. Owner links to the enclosing declaration.
-     * Visibility bounds lexical bindings. Other files see a top-level name only by importing it.
+     * Declared symbol entry in the semantic index. Its {@code at} span serves as its identity;
+     * {@code owner} links to the enclosing declaration; {@code visibility} bounds lexical bindings.
+     * Other files see a top-level name only by importing it.
+     *
+     * @param name       symbol name
+     * @param kind       symbol classification
+     * @param type       Jingle type spelling
+     * @param at         declaration name span (identity)
+     * @param extent     full declaration extent span
+     * @param owner      enclosing declaration span, or {@code null}
+     * @param visibility lexical visibility span for locals/parameters/payloads, or {@code null}
+     * @param effects    inferred observable effects
      */
     public record Symbol(String name, Kind kind, String type, Span at, Span extent, Span owner,
                          Span visibility, List<Effect> effects) {
@@ -108,8 +132,13 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
     }
 
     /**
-     * The enclosing definition, reference site, and resolved declaration, including cross-file links.
-     * An import comes from its resource, or from null in sources without one, and isn't a use.
+     * Directed reference from a site to its resolved declaration, including cross-file links.
+     * An import originates at its resource (or {@code null} in standalone sources) and is not a use.
+     *
+     * @param from     enclosing definition or resource span, or {@code null}
+     * @param at       reference site span
+     * @param target   resolved declaration span
+     * @param relation kind of reference relationship
      */
     public record Reference(Span from, Span at, Span target, Relation relation) {}
 
@@ -146,7 +175,14 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         }
     }
 
-    /** Each argument starts immediately after its opening parenthesis or comma. */
+    /**
+     * Call argument slot boundaries. Each argument starts immediately after its opening parenthesis
+     * or comma token.
+     *
+     * @param file   source key containing the call
+     * @param starts start positions of each argument slot
+     * @param close  closing parenthesis or error position
+     */
     public record ArgumentList(String file, List<Position> starts, Position close) {
         /** Freezes {@code starts} as an immutable copy. */
         public ArgumentList {
@@ -183,7 +219,14 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
      */
     public record Guard(Span condition, boolean expected, String variant) {}
 
-    /** A particular call expression and the control-flow decisions required to reach it. */
+    /**
+     * A particular call expression paired with its argument mappings and enclosing control-flow guards.
+     *
+     * @param call      call reference record
+     * @param positions argument slot boundaries
+     * @param arguments parameter-to-expression pairings
+     * @param guards    control-flow conditions required to reach this call
+     */
     public record CallSite(Reference call, ArgumentList positions, List<Argument> arguments, List<Guard> guards) {
         /** Freezes {@code arguments} and {@code guards} as immutable copies. */
         public CallSite {
@@ -192,7 +235,13 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         }
     }
 
-    /** A field in a typed success response, its value expression and the path through the endpoint. */
+    /**
+     * A field in a typed success response, paired with its value expression and enclosing control-flow guards.
+     *
+     * @param field      field reference record pointing to the declared shape field
+     * @param expression value expression span
+     * @param guards     control-flow conditions required to reach this return
+     */
     public record ResponseValue(Reference field, Span expression, List<Guard> guards) {
         /** Freezes {@code guards} as an immutable copy. */
         public ResponseValue {
@@ -210,7 +259,14 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         return linked(program.tree.scopes(), program.tree.shapes().values());
     }
 
-    /** All names resolved. A success response may still contain undeclared keys while a contract is edited. */
+    /**
+     * Builds a {@link SemanticModel} from linked scopes and shapes when all names resolved.
+     * A success response may still contain undeclared keys while a contract is being edited.
+     *
+     * @param scopes linked resource or standalone scopes
+     * @param shapes project-wide declared shapes
+     * @return sorted immutable semantic model
+     */
     static SemanticModel linked(List<Scope> scopes, Iterable<Shape> shapes) {
         var index = new Index();
         for (var shape : shapes) index.shape(shape);
@@ -239,14 +295,29 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
                 new Position(token.line(), token.column() + token.text().length()));
     }
 
+    /**
+     * Creates a half-open span starting at {@code first} and ending at the exclusive end of {@code last}.
+     *
+     * @param first leading token
+     * @param last  trailing token
+     * @return combined span
+     */
     private static Span through(Token first, Token last) {
         return new Span(at(first).file(), at(first).start(), at(last).end());
     }
 
+    /**
+     * Creates a half-open span starting at {@code first} and ending immediately before {@code boundary}.
+     *
+     * @param first    leading token
+     * @param boundary exclusive boundary token (typically a closing {@code DEDENT})
+     * @return combined span
+     */
     private static Span until(Token first, Token boundary) {
         return new Span(at(first).file(), at(first).start(), at(boundary).start());
     }
 
+    /** Stateful AST visitor collecting sorted symbols, references, calls, responses, access rules, and match variants. */
     private static final class Index {
         private final List<Symbol> symbols = new ArrayList<>();
         private final List<Reference> references = new ArrayList<>();
@@ -256,10 +327,12 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
         private final Map<Span, String> endpointAccess = new java.util.HashMap<>();
         private final Map<Span, String> payloadVariants = new java.util.HashMap<>();
 
+        /** Records a symbol declaration with no inferred effects. */
         private void declare(Token name, Kind kind, String type, Token end, Span owner, Span visibility) {
             symbols.add(new Symbol(name.text(), kind, type, at(name), through(name, end), owner, visibility, List.of()));
         }
 
+        /** Indexes a declared {@code type} or {@code choice} shape and its fields. */
         void shape(Shape shape) {
             declare(shape.name(), Kind.TYPE, shape.name().text(), shape.end(), null, null);
             for (var field : shape.fields().values()) {
@@ -267,6 +340,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
         }
 
+        /** Indexes a resource or standalone scope, including persistent fields, imports, definitions, endpoints, and jobs. */
         void scope(Scope scope, Map<String, Token> resources) {
             Span owner = null;
             if (scope.resource() != null) {
@@ -314,6 +388,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
         }
 
+        /** Indexes an endpoint symbol, its inputs, inferred effects, access policy, and body. */
         private void endpoint(Endpoint endpoint, Span owner) {
             var origin = at(endpoint.origin());
             var effects = new ArrayList<Effect>();
@@ -349,6 +424,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             if (endpoint.block() != null) block(origin, endpoint.block(), endpoint.responseType());
         }
 
+        /** Indexes local bindings and list comprehension loops within a statement list. */
         private void statements(Span owner, List<Statement> statements, Token boundary) {
             for (var statement : statements) {
                 switch (statement) {
@@ -372,6 +448,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
         }
 
+        /** Indexes an endpoint block, tracking control-flow guards across {@code match} and {@code if / else}. */
         private void block(Span owner, Block block, Shape responseType) {
             statements(owner, block.statements(), block.boundary());
             switch (block.result()) {
@@ -425,6 +502,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
         }
 
+        /** Indexes a branching function body, tracking control-flow guards across {@code if / else}. */
         private void functionBody(Span owner, FunctionBody body, Token boundary) {
             statements(owner, body.statements(), boundary);
             switch (body.result()) {
@@ -441,6 +519,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
         }
 
+        /** Recursively indexes expression references and call sites. */
         private void expression(Span owner, Expression value) {
             switch (value) {
                 case Literal ignored -> {}
@@ -483,6 +562,7 @@ public record SemanticModel(List<Symbol> symbols, List<Reference> references, Li
             }
         }
 
+        /** Records a {@link Relation#READ} reference from {@code token} to {@code declaration}. */
         private void read(Span owner, Token token, Token declaration) {
             references.add(new Reference(owner, at(token), at(declaration), Relation.READ));
         }

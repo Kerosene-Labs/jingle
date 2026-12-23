@@ -47,17 +47,35 @@ class CapacityIT {
 
     /** The outcome is {@code "200"} for success, otherwise the HTTP status or the kind of transport failure. */
     private record Sample(long latency, long lag, String outcome) {
+        /**
+         * Returns whether this sample succeeded with HTTP {@code 200}.
+         *
+         * @return {@code true} if {@link #outcome()} is {@code "200"}
+         */
         boolean ok() {
             return outcome.equals("200");
         }
     }
 
+    /** Aggregated latency, error count, throughput, and generator lag metrics for a single constant-rate load step. */
     private record Step(int rate, int scheduled, int failed, double achieved, long p50, long p95, long p99, long lagP99,
                         Map<String, Integer> failures) {
+        /**
+         * Checks whether this step stayed within error, p99 latency, and client scheduling lag budgets.
+         *
+         * @param p99Limit maximum allowed p99 latency in nanoseconds
+         * @return {@code true} if all limits passed
+         */
         boolean within(long p99Limit) {
             return failed <= scheduled * ERROR_LIMIT && p99 <= p99Limit && lagP99 <= LAG_LIMIT;
         }
 
+        /**
+         * Formats this step as a report table row with optional failure breakdown lines.
+         *
+         * @param p99Limit maximum allowed p99 latency in nanoseconds
+         * @return formatted report row
+         */
         String row(long p99Limit) {
             String row = String.format(Locale.ROOT, "%10d %8d %8d %10.1f %9.1f %9.1f %9.1f %11.1f  %s",
                     rate, scheduled, failed, achieved, millis(p50), millis(p95), millis(p99), millis(lagP99),
@@ -68,6 +86,12 @@ class CapacityIT {
         }
     }
 
+    /**
+     * Opt-in integration test that steps up loopback TLS request rates until an error, latency, or lag limit breaks and records the sustained capacity.
+     *
+     * @param directory temporary directory for server output and event logs
+     * @throws Exception if starting the server, running HTTP load, or writing the report fails
+     */
     @Test
     void findsTheHighestRateTheInstanceSustainsOverLoopbackTls(@TempDir Path directory) throws Exception {
         assumeTrue(Boolean.getBoolean("jingle.capacity"), "Run with -Djingle.capacity=true to search for capacity");
@@ -157,6 +181,14 @@ class CapacityIT {
         return summarize(rate, scheduled, seconds, List.copyOf(samples));
     }
 
+    /**
+     * Executes a single HTTP request and records its end-to-end latency from scheduled arrival, dispatch lag, and outcome.
+     *
+     * @param client HTTP client configured to trust the server certificate
+     * @param request immutable GET request to send
+     * @param intended scheduled arrival timestamp in nanoseconds from {@link System#nanoTime()}
+     * @return recorded {@link Sample}
+     */
     private static Sample send(HttpClient client, HttpRequest request, long intended) {
         long lag = System.nanoTime() - intended;
         String outcome;
@@ -173,6 +205,15 @@ class CapacityIT {
         return new Sample(System.nanoTime() - intended, lag, outcome);
     }
 
+    /**
+     * Summarizes all completed samples for a step into percentiles, failure counts, and achieved throughput.
+     *
+     * @param rate target requests per second
+     * @param scheduled total number of scheduled requests
+     * @param seconds step duration in seconds
+     * @param samples completed request samples
+     * @return aggregated {@link Step}
+     */
     private static Step summarize(int rate, int scheduled, int seconds, List<Sample> samples) {
         assertEquals(scheduled, samples.size(), "every scheduled request must complete");
         long[] latencies = samples.stream().mapToLong(Sample::latency).sorted().toArray();
@@ -193,6 +234,12 @@ class CapacityIT {
         return sorted[Math.max(0, index)];
     }
 
+    /**
+     * Converts a nanosecond duration to milliseconds.
+     *
+     * @param nanos duration in nanoseconds
+     * @return duration in milliseconds
+     */
     private static double millis(long nanos) {
         return nanos / 1_000_000.0;
     }

@@ -9,7 +9,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** Shared CLI and MCP projection. Match the one-based source coordinates used by check --json. */
+/**
+ * Shared projection layer for CLI and MCP JSON output, built on top of {@link StaticAnalysis}.
+ *
+ * <p>All reported {@link Location} coordinates are one-based (line and column starting at 1) to match
+ * {@code jingle check --json} and human-readable compiler diagnostics.
+ */
 public final class AnalysisReport {
     /**
      * One-based source span coordinates matching {@code check --json} output.
@@ -51,7 +56,15 @@ public final class AnalysisReport {
         }
     }
 
-    /** From is null for an import in sources without a resource. */
+    /**
+     * Directed reference edge connecting a source location to its target declaration.
+     *
+     * @param relation kind of semantic relationship (read, call, import, etc.)
+     * @param source   location of the referencing token
+     * @param from     enclosing declaration containing the reference, or {@code null} for an import
+     *                 in a source file without an enclosing resource
+     * @param target   resolved declaration referenced by the edge
+     */
     public record Use(Relation relation, Location source, Declaration from, Declaration target) {}
 
     /**
@@ -199,7 +212,18 @@ public final class AnalysisReport {
         tools = new SemanticTools(analysis);
     }
 
-    /** Keep the existing file/error pair even when several endpoints fail independently. */
+    /**
+     * Formats a {@link SourceError} into the JSON-serializable failure map emitted by {@code check --json}
+     * and MCP tool error responses.
+     *
+     * <p>The returned map always contains {@code file} and {@code error} (with {@code code}, {@code line},
+     * {@code column}, {@code length}, and {@code message}). When present, it also attaches {@code call},
+     * {@code field}, {@code suggestion}, and {@code import} details. When multiple independent endpoints
+     * fail, subsequent errors are recursively serialized under {@code additional}.
+     *
+     * @param error primary source error (possibly carrying multiple failures)
+     * @return ordered map describing the failure and any additional failures
+     */
     public static Map<String, Object> failure(SourceError error) {
         var failure = new LinkedHashMap<String, Object>();
         var problem = error.diagnostic();
@@ -311,6 +335,8 @@ public final class AnalysisReport {
      * @param symbol   target symbol to rename
      * @param name     proposed new identifier
      * @return preview containing the symbol and proposed source edits
+     * @throws IllegalArgumentException if {@code symbol} cannot be renamed, {@code name} is invalid,
+     *                                  or applying the rename changes bindings or breaks compilation
      */
     public Preview preview(Sources.Snapshot snapshot, Symbol symbol, String name) {
         var edits = Rename.preview(snapshot, tools, symbol, name);
@@ -318,12 +344,26 @@ public final class AnalysisReport {
                 .map(edit -> new Change(new Location(edit.at()), edit.newText())).toList());
     }
 
+    /**
+     * Builds the detailed projection for a declared symbol, combining its signature with transitive
+     * effects, execution purity, and captured shared constants.
+     *
+     * @param symbol declared symbol to describe
+     * @return detailed symbol projection
+     */
     private Detail detail(Symbol symbol) {
         var summary = analysis.summary(symbol);
         return new Detail(new Declaration(symbol), tools.signature(symbol), summary.effects(), summary.execution(),
                 summary.captures().stream().map(Declaration::new).toList());
     }
 
+    /**
+     * Projects a typed endpoint response field assignment together with its prerequisite reads,
+     * required calls, and enclosing branch guards.
+     *
+     * @param value semantic response value assignment
+     * @return report projection for the response value
+     */
     private Response response(ResponseValue value) {
         var ref = value.field();
         var inputs = analysis.prerequisites(value.expression());
@@ -333,6 +373,13 @@ public final class AnalysisReport {
                 value.guards().stream().map(this::guard).toList());
     }
 
+    /**
+     * Projects a call site with its resolved enclosing caller, target declaration, argument
+     * dependencies, and enclosing branch guards.
+     *
+     * @param site semantic call site
+     * @return report projection for the call site
+     */
     private Invocation invocation(CallSite site) {
         var ref = site.call();
         return new Invocation(new Location(ref.at()), new Declaration(analysis.declaration(analysis.caller(ref))),
@@ -340,6 +387,12 @@ public final class AnalysisReport {
                 site.guards().stream().map(this::guard).toList());
     }
 
+    /**
+     * Projects a single call argument along with its bound parameter and prerequisite reads/calls.
+     *
+     * @param argument semantic call argument
+     * @return report projection for the argument
+     */
     private ArgumentInfo argument(Argument argument) {
         var inputs = analysis.prerequisites(argument.expression());
         return new ArgumentInfo(new Declaration(analysis.declaration(argument.parameter())), new Location(argument.expression()),
@@ -347,6 +400,12 @@ public final class AnalysisReport {
                 inputs.requiredCalls().stream().map(Reference::at).map(Location::new).toList());
     }
 
+    /**
+     * Projects a branch guard condition along with its prerequisite reads and required calls.
+     *
+     * @param guard semantic guard condition
+     * @return report projection for the guard
+     */
     private GuardInfo guard(Guard guard) {
         var inputs = analysis.prerequisites(guard.condition());
         return new GuardInfo(new Location(guard.condition()), guard.expected(), guard.variant(),
@@ -354,6 +413,12 @@ public final class AnalysisReport {
                 inputs.requiredCalls().stream().map(Reference::at).map(Location::new).toList());
     }
 
+    /**
+     * Projects a semantic reference edge into a {@link Use} record with one-based coordinates.
+     *
+     * @param ref semantic reference edge
+     * @return report projection for the reference
+     */
     private Use use(Reference ref) {
         var from = ref.from() == null ? null : new Declaration(analysis.declaration(ref.from()));
         return new Use(ref.relation(), new Location(ref.at()), from, new Declaration(analysis.declaration(ref.target())));

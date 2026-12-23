@@ -23,7 +23,11 @@ public final class Scanner {
         this.rules = Objects.requireNonNull(rules, "rules must not be null");
     }
 
-    /** Returns the {@link LexerRules} used by this scanner. */
+    /**
+     * Returns the {@link LexerRules} used by this scanner.
+     *
+     * @return non-null lexical rule table
+     */
     public LexerRules rules() {
         return rules;
     }
@@ -124,18 +128,43 @@ public final class Scanner {
         return rules.classifyWord(word);
     }
 
+    /**
+     * Reports whether {@code c} is an LF ({@code '\n'}) or CR ({@code '\r'}) line terminator.
+     *
+     * @param c character to test
+     * @return {@code true} if {@code c} terminates a line
+     */
     private static boolean isNewline(char c) {
         return c == '\n' || c == '\r';
     }
 
+    /**
+     * Reports whether {@code c} is an ASCII letter ({@code A-Z} or {@code a-z}).
+     *
+     * @param c character to test
+     * @return {@code true} if {@code c} can start an identifier
+     */
     private static boolean isLetter(char c) {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
     }
 
+    /**
+     * Reports whether {@code c} is an ASCII decimal digit ({@code 0-9}).
+     *
+     * @param c character to test
+     * @return {@code true} if {@code c} is an ASCII digit
+     */
     private static boolean isDigit(char c) {
         return c >= '0' && c <= '9';
     }
 
+    /**
+     * Reports whether {@code c} is valid as a continuation character of an identifier (ASCII letter,
+     * ASCII digit, or underscore).
+     *
+     * @param c character to test
+     * @return {@code true} if {@code c} can continue an identifier
+     */
     private static boolean isNamePart(char c) {
         return isLetter(c) || isDigit(c) || c == '_';
     }

@@ -5,7 +5,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Public facts only. Never serialize evaluation instructions, source text or request values. */
+/**
+ * Public facts projected from a checked {@link Program}. Never serialize evaluation instructions,
+ * source text, or request values.
+ *
+ * @param resources distinct resource names declared in the program
+ * @param types     all declared {@code type} and {@code choice} shapes
+ * @param routes    all HTTP endpoint routes (including persistence CRUD routes)
+ * @param models    all persistent storage models
+ */
 public record Inspection(List<String> resources, List<Shape> types, List<Operation> routes, List<Storage.Model> models) {
     /**
      * One-based source position of a declared type, endpoint, or job.
@@ -106,7 +114,14 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
                 types, routes, program.models());
     }
 
-    /** A scheduled background job declared inside a resource. */
+    /**
+     * A scheduled background job declared inside a resource.
+     *
+     * @param resource owning resource name, or {@code null} for standalone scopes
+     * @param schedule normalized interval or cron schedule string
+     * @param target   name of the zero-argument target function
+     * @param source   declaration location
+     */
     public record Job(String resource, String schedule, String target, Location source) {}
 
     /**
@@ -119,7 +134,16 @@ public record Inspection(List<String> resources, List<Shape> types, List<Operati
         return program.jobs();
     }
 
-    /** web says whether the web console shows the resource. It does not change who may call its API routes. */
+    /**
+     * Grouped inspection view of a single named resource. {@code web} controls whether the web
+     * console displays the resource and does not alter API authorization rules.
+     *
+     * @param name       resource name
+     * @param web        whether the resource is exposed in the web console
+     * @param persistent whether the resource is backed by a {@link Storage.Model}
+     * @param routes     HTTP endpoints owned by this resource
+     * @param types      declared types located under this resource's {@code types/} directory
+     */
     public record Resource(String name, boolean web, boolean persistent, List<Operation> routes, List<Shape> types) {}
 
     /**

@@ -15,6 +15,15 @@ public final class CronSchedule {
     private final BitSet months;
     private final BitSet daysOfWeek;
 
+    /**
+     * Creates a compiled cron schedule from pre-parsed field bitsets.
+     *
+     * @param minutes     allowed minutes ({@code 0..59})
+     * @param hours       allowed hours ({@code 0..23})
+     * @param daysOfMonth allowed days of month ({@code 1..31})
+     * @param months      allowed months ({@code 1..12})
+     * @param daysOfWeek  allowed days of week ({@code 0..7}, where both {@code 0} and {@code 7} denote Sunday)
+     */
     private CronSchedule(BitSet minutes, BitSet hours, BitSet daysOfMonth, BitSet months, BitSet daysOfWeek) {
         this.minutes = minutes;
         this.hours = hours;
@@ -104,6 +113,16 @@ public final class CronSchedule {
                 && dowMatch;
     }
 
+    /**
+     * Parses a single cron field supporting wildcards ({@code *}), comma-separated lists,
+     * inclusive ranges ({@code a-b}), and step intervals ({@code /n}).
+     *
+     * @param raw field text to parse
+     * @param min inclusive minimum allowed value
+     * @param max inclusive maximum allowed value
+     * @return bitset of matching field values
+     * @throws IllegalArgumentException on empty segments, reversed ranges, or out-of-range numbers
+     */
     private static BitSet parseField(String raw, int min, int max) {
         var bits = new BitSet(max + 1);
         for (String part : raw.split(",", -1)) {
@@ -134,6 +153,15 @@ public final class CronSchedule {
         return bits;
     }
 
+    /**
+     * Parses an integer cron token and verifies it falls within {@code [min, max]}.
+     *
+     * @param text numeric text to parse
+     * @param min  inclusive minimum value
+     * @param max  inclusive maximum value
+     * @return parsed integer value
+     * @throws IllegalArgumentException if {@code text} is not a valid integer or lies outside {@code [min, max]}
+     */
     private static int parseInt(String text, int min, int max) {
         int value;
         try {

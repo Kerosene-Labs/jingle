@@ -15,7 +15,11 @@ import java.util.Objects;
  * @param file   optional logical source file name, or {@code null} for unnamed snippets
  */
 public record Token(TokenKind kind, String text, int line, int column, String file) {
-    /** Canonical constructor validating non-null kind and text. */
+    /**
+     * Canonical constructor validating non-null {@code kind} and {@code text}.
+     *
+     * @throws NullPointerException if {@code kind} or {@code text} is {@code null}
+     */
     public Token {
         Objects.requireNonNull(kind, "kind must not be null");
         Objects.requireNonNull(text, "text must not be null");
@@ -61,27 +65,47 @@ public record Token(TokenKind kind, String text, int line, int column, String fi
         return text.equals(expected);
     }
 
-    /** Returns {@code true} if this token is a {@link TokenKind#NAME}. */
+    /**
+     * Reports whether this token is a {@link TokenKind#NAME}.
+     *
+     * @return {@code true} if {@code kind == TokenKind.NAME}
+     */
     public boolean isName() {
         return kind == TokenKind.NAME;
     }
 
-    /** Returns {@code true} if this token is a {@link TokenKind#STRING}. */
+    /**
+     * Reports whether this token is a {@link TokenKind#STRING}.
+     *
+     * @return {@code true} if {@code kind == TokenKind.STRING}
+     */
     public boolean isString() {
         return kind == TokenKind.STRING;
     }
 
-    /** Returns {@code true} if this token is a {@link TokenKind#INTEGER}. */
+    /**
+     * Reports whether this token is a {@link TokenKind#INTEGER}.
+     *
+     * @return {@code true} if {@code kind == TokenKind.INTEGER}
+     */
     public boolean isInteger() {
         return kind == TokenKind.INTEGER;
     }
 
-    /** Returns {@code true} if this token marks an end-of-line boundary. */
+    /**
+     * Reports whether this token marks an end-of-line boundary.
+     *
+     * @return {@code true} if {@code kind == TokenKind.NEWLINE}
+     */
     public boolean isNewline() {
         return kind == TokenKind.NEWLINE;
     }
 
-    /** Returns {@code true} if this token marks the end of the source file. */
+    /**
+     * Reports whether this token marks the end of the source file.
+     *
+     * @return {@code true} if {@code kind == TokenKind.EOF}
+     */
     public boolean isEndOfFile() {
         return kind == TokenKind.EOF;
     }

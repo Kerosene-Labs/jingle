@@ -23,7 +23,15 @@ import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-/** Handles {@code /api/auth/*} and {@code /web/login|logout} routes plus session token extraction. */
+/**
+ * Handles built-in {@code /api/auth/*} and {@code /web/login|logout} authentication routes plus
+ * session token extraction.
+ *
+ * <p>Enforces same-origin CSRF checks on state-changing requests, bounds concurrent PBKDF2 login
+ * verifications via a semaphore ({@value #MAX_CONCURRENT_LOGINS}), applies per-account lockout
+ * windows after repeated failures ({@value #MAX_FAILED_ATTEMPTS} failures per 60 seconds), and
+ * issues {@code HttpOnly; SameSite=Strict; Secure} session cookies.</p>
+ */
 final class AuthHandler {
     private static final Duration SESSION_TTL = Duration.ofHours(24);
     static final String SESSION_COOKIE = "jingle_session";
@@ -34,6 +42,12 @@ final class AuthHandler {
     private static final Pattern FORM_CONTENT_TYPE = Pattern.compile(
             "(?i)application/x-www-form-urlencoded(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|\"utf-8\"))?");
 
+    /**
+     * Tracks failed login attempts for a single account within a fixed rolling window.
+     *
+     * @param count            number of consecutive failures in the current window
+     * @param windowStartNanos monotonic timestamp when the window started
+     */
     private record FailureWindow(int count, long windowStartNanos) {}
 
     private final Supplier<AuthStore> authSupplier;
@@ -299,6 +313,17 @@ final class AuthHandler {
         }
     }
 
+    /**
+     * Builds a {@code 405 Method Not Allowed} JSON response with an {@code Allow} header.
+     *
+     * @param id      request ID
+     * @param method  disallowed HTTP method
+     * @param route   static route label for logging
+     * @param allow   value for the HTTP {@code Allow} header
+     * @param started request start timestamp from {@link System#nanoTime()}
+     * @param hsts    {@code true} to emit Strict-Transport-Security headers
+     * @return 405 JSON response
+     */
     private HttpResponse methodNotAllowed(String id, String method, String route, String allow, long started, boolean hsts) {
         var headers = LocalServer.responseHeaders(id, true, hsts);
         headers.put("Allow", allow);
@@ -308,6 +333,16 @@ final class AuthHandler {
                 .content("{\"code\":\"method_not_allowed\",\"requestId\":\"" + id + "\"}").build();
     }
 
+    /**
+     * Runs {@link AuthStore#authenticate(String, String)} only when a login concurrency permit is
+     * immediately available, returning {@code null} when saturated to protect CPU from PBKDF2 floods.
+     *
+     * @param auth     active auth store
+     * @param email    supplied email address
+     * @param password supplied plaintext password
+     * @return authenticated user, empty if invalid credentials, or {@code null} if login is busy
+     * @throws Exception if the underlying auth store fails
+     */
     private Optional<AuthStore.User> authenticateBounded(AuthStore auth, String email, String password) throws Exception {
         if (!loginPermits.tryAcquire()) return null;
         try {
@@ -317,11 +352,25 @@ final class AuthHandler {
         }
     }
 
+    /**
+     * Normalizes an email address into a rate-limit bucket key, falling back to {@code _anonymous_}
+     * for missing, blank, or oversized inputs.
+     *
+     * @param email candidate email string
+     * @return normalized bucket key
+     */
     private static String rateLimitKey(String email) {
         if (email == null || email.isBlank() || email.length() > 254) return "_anonymous_";
         return email.strip().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * Checks whether {@code key} has reached the failed-attempt threshold within the active lockout
+     * window, evicting expired windows lazily.
+     *
+     * @param key normalized account bucket key
+     * @return {@code true} if login attempts for {@code key} are temporarily locked out
+     */
     private boolean isRateLimited(String key) {
         FailureWindow window = failedLogins.get(key);
         if (window == null) return false;
@@ -332,6 +381,12 @@ final class AuthHandler {
         return window.count() >= MAX_FAILED_ATTEMPTS;
     }
 
+    /**
+     * Increments the failure counter for {@code key}, pruning expired entries when the tracked map
+     * reaches {@value #MAX_TRACKED_ACCOUNTS}.
+     *
+     * @param key normalized account bucket key
+     */
     private void recordFailure(String key) {
         if (failedLogins.size() >= MAX_TRACKED_ACCOUNTS && !failedLogins.containsKey(key)) {
             long now = System.nanoTime();
@@ -347,6 +402,11 @@ final class AuthHandler {
         });
     }
 
+    /**
+     * Clears any recorded failure window for {@code key} after a successful sign-in.
+     *
+     * @param key normalized account bucket key
+     */
     private void clearFailures(String key) {
         failedLogins.remove(key);
     }
@@ -365,6 +425,13 @@ final class AuthHandler {
         return extractCookieToken(request) != null;
     }
 
+    /**
+     * Returns whether the request carries an explicit {@code Origin} header or
+     * {@code Sec-Fetch-Site: same-origin}.
+     *
+     * @param request incoming HTTP request
+     * @return {@code true} if browser origin metadata is present
+     */
     private static boolean hasBrowserOrigin(HttpRequest request) {
         return request.getHeader("Origin") != null || "same-origin".equals(request.getHeader("Sec-Fetch-Site"));
     }
@@ -384,6 +451,12 @@ final class AuthHandler {
         return extractCookieToken(request);
     }
 
+    /**
+     * Extracts the {@code jingle_session} value from the {@code Cookie} header if present and non-empty.
+     *
+     * @param request incoming HTTP request
+     * @return raw cookie session token, or {@code null}
+     */
     private static String extractCookieToken(HttpRequest request) {
         String cookie = request.getHeader("Cookie");
         if (cookie != null) {
@@ -398,10 +471,21 @@ final class AuthHandler {
         return null;
     }
 
+    /**
+     * Formats the {@code Set-Cookie} header establishing a new hardened session cookie.
+     *
+     * @param token raw opaque session token
+     * @return cookie header value with {@code HttpOnly; SameSite=Strict; Secure}
+     */
     private static String sessionCookie(String token) {
         return SESSION_COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Secure";
     }
 
+    /**
+     * Formats the {@code Set-Cookie} header clearing the session cookie immediately ({@code Max-Age=0}).
+     *
+     * @return clearing cookie header value
+     */
     private static String clearedSessionCookie() {
         return SESSION_COOKIE + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure";
     }
@@ -431,6 +515,15 @@ final class AuthHandler {
         return result;
     }
 
+    /**
+     * Strictly percent-decodes a form component as UTF-8, rejecting incomplete escapes, non-ASCII hex
+     * digits, invalid UTF-8 byte sequences, and NUL characters.
+     *
+     * @param raw         raw encoded component
+     * @param plusAsSpace whether {@code '+'} decodes to a space character
+     * @return decoded text
+     * @throws IllegalArgumentException if encoding or decoded content is invalid
+     */
     private static String decodePercent(String raw, boolean plusAsSpace) {
         if (raw.isEmpty()) return "";
         if (!raw.contains("%") && (!plusAsSpace || !raw.contains("+"))) return raw;

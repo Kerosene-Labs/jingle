@@ -12,13 +12,18 @@ import java.util.regex.Pattern;
  * {@code Email}, {@code URL}, {@code Timestamp}, and {@code Decimal}.
  */
 public final class Validation {
+    /** Maximum allowed length of a validated {@code Email} address (RFC 5321). */
     public static final int MAX_EMAIL_LENGTH = 254;
+    /** Maximum allowed length of a validated {@code URL} string. */
     public static final int MAX_URL_LENGTH = 2048;
+    /** Maximum total decimal digits allowed in a {@code Decimal} value ({@code numeric(19, 4)}). */
     public static final int MAX_DECIMAL_PRECISION = 19;
+    /** Maximum fractional digits allowed in a {@code Decimal} value ({@code numeric(19, 4)}). */
     public static final int MAX_DECIMAL_SCALE = 4;
 
     private static final Pattern DECIMAL_TEXT = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
 
+    /** Prevents instantiation of this validation utility. */
     private Validation() {}
 
     /**
@@ -92,7 +97,13 @@ public final class Validation {
         }
     }
 
-    /** Validates and normalizes a string value for a validated scalar type, or returns {@code null} if invalid. */
+    /**
+     * Validates and normalizes a string value for a validated {@link Ast.Scalar} type.
+     *
+     * @param type scalar type to validate against
+     * @param raw  candidate string value
+     * @return normalized valid value, or {@code null} if invalid
+     */
     static String validate(Ast.Scalar type, String raw) {
         return switch (type) {
             case EMAIL -> email(raw);
@@ -120,6 +131,12 @@ public final class Validation {
         };
     }
 
+    /**
+     * Reports whether {@code value} contains any ASCII control character, space, or DEL (127).
+     *
+     * @param value string to inspect
+     * @return {@code true} if any character is {@code <= ' '} or {@code 127}
+     */
     private static boolean hasWhitespaceOrControl(String value) {
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);

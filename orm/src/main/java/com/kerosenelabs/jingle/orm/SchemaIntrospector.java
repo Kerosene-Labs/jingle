@@ -28,6 +28,7 @@ import static org.jooq.impl.DSL.table;
  * excluded from all introspected snapshots.</p>
  */
 final class SchemaIntrospector {
+    /** Utility class; not instantiable. */
     private SchemaIntrospector() {}
 
     /**

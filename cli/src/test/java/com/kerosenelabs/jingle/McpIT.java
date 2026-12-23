@@ -13,12 +13,21 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** End-to-end stdio integration tests for the packaged {@code jingle mcp} server. */
 @Timeout(20)
 class McpIT {
     private BufferedReader output;
     private PrintWriter input;
     private int next;
 
+    /**
+     * Sends a numbered JSON-RPC request over stdio and reads the matching response line.
+     *
+     * @param method JSON-RPC method name
+     * @param params raw JSON params object
+     * @return parsed JSON-RPC response node
+     * @throws Exception if writing, reading, or parsing fails
+     */
     private JsonNode request(String method, String params) throws Exception {
         input.println("{\"jsonrpc\":\"2.0\",\"id\":" + ++next + ",\"method\":\"" + method + "\",\"params\":" + params + "}");
         var response = CliIT.JSON.readTree(output.readLine());
@@ -26,10 +35,24 @@ class McpIT {
         return response;
     }
 
+    /**
+     * Invokes an MCP tool via {@code tools/call}.
+     *
+     * @param name registered MCP tool name
+     * @param args raw JSON arguments object
+     * @return parsed JSON-RPC response node
+     * @throws Exception if communication fails
+     */
     private JsonNode call(String name, String args) throws Exception {
         return request("tools/call", "{\"name\":\"" + name + "\",\"arguments\":" + args + "}");
     }
 
+    /**
+     * Verifies multi-project MCP mode requires a {@code project} argument per tool call, isolates state across projects, and rejects invalid or symlinked roots.
+     *
+     * @param temp temporary directory for the secondary test project and symlink
+     * @throws Exception if process execution or protocol calls fail
+     */
     @Test
     void selectsAProjectForEachCallWithoutCarryingStateBetweenApps(@TempDir Path temp) throws Exception {
         var catalog = CliIT.EXAMPLES.resolve("catalog").toAbsolutePath().normalize();
@@ -80,6 +103,11 @@ class McpIT {
         }
     }
 
+    /**
+     * Verifies {@code check_changes} validates unsaved multi-file overlays without modifying disk or leaking them into later calls, and rejects invalid paths.
+     *
+     * @throws Exception if process execution or protocol calls fail
+     */
     @Test
     void checksUnsavedChangesTogetherWithoutWritingOrReusingThem() throws Exception {
         Path root = CliIT.EXAMPLES.resolve("catalog");
@@ -130,6 +158,12 @@ class McpIT {
         }
     }
 
+    /**
+     * Verifies pinned-project MCP mode enforces read-only schemas, matches CLI {@code inspect}/{@code analyze}/{@code check} JSON, previews renames, and refreshes on disk changes.
+     *
+     * @param project temporary directory holding the copied catalog project
+     * @throws Exception if process execution or protocol calls fail
+     */
     @Test
     void inspectsWithoutExecutingAndRefreshesAfterSourceFailures(@TempDir Path project) throws Exception {
         Path example = CliIT.EXAMPLES.resolve("catalog");
@@ -267,6 +301,12 @@ class McpIT {
         }
     }
 
+    /**
+     * Verifies both {@code check_changes} and {@code check_project} return the exact {@code import} fix line when a required import is missing.
+     *
+     * @param temp temporary directory for the scaffolded project
+     * @throws Exception if process execution or protocol calls fail
+     */
     @Test
     void returnsTheLineThatAddsAMissingImport(@TempDir Path temp) throws Exception {
         Path project = temp.resolve("app");

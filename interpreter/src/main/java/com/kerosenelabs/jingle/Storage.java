@@ -42,7 +42,15 @@ public interface Storage {
         }
     }
 
-    /** The generated UUID primary key is always named id. Columns describe the remaining fields. */
+    /**
+     * Schema for a persistent resource. The generated UUID primary key is always named {@code id};
+     * {@code columns} describes the remaining declared fields.
+     *
+     * @param name    resource name
+     * @param table   pluralized SQL table name
+     * @param web     whether the resource is marked {@code web}
+     * @param columns stored non-key columns
+     */
     record Model(String name, String table, boolean web, List<Column> columns) {
         /** Freezes {@code columns} as an immutable copy. */
         public Model {

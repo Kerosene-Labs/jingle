@@ -38,6 +38,7 @@ final class AuditLogStore {
     private static final Field<String> CREATED_AT = field(name("created_at"), String.class);
     private static final JsonFactory JSON = new JsonFactory();
 
+    /** Utility class; not instantiable. */
     private AuditLogStore() {}
 
     /**
@@ -106,6 +107,15 @@ final class AuditLogStore {
                         row.get(CREATED_AT)));
     }
 
+    /**
+     * Serializes a flat field map into a JSON object string for {@code changes_json}.
+     *
+     * <p>Preserves JSON booleans, numeric values (via {@code toString()}), and nulls; all other
+     * values are written as strings. Returns {@code "{}"} on serialization failure.</p>
+     *
+     * @param payload field map to serialize (may be {@code null})
+     * @return JSON object representation
+     */
     private static String encodeJson(Map<String, Object> payload) {
         var out = new StringWriter();
         try (var gen = JSON.createGenerator(out)) {

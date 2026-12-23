@@ -17,6 +17,11 @@ import java.util.Map;
 final class AccessParser {
     private final Parser parser;
 
+    /**
+     * Creates an access parser sharing the active {@link Parser} token cursor.
+     *
+     * @param parser parent parser supplying token navigation and string decoding helpers
+     */
     AccessParser(Parser parser) {
         this.parser = parser;
     }
@@ -124,6 +129,13 @@ final class AccessParser {
         return access;
     }
 
+    /**
+     * Parses the rule following {@code allow}: either {@code public} or {@code role "NAME"}.
+     * Rejects explicit {@code authenticated} because authentication is the default.
+     *
+     * @return normalized policy string ({@code "public"} or {@code "role:<name>"})
+     * @throws SourceError with {@code JGL104} if the rule is missing, deprecated, or malformed
+     */
     private String parseAllowRule() {
         if (parser.take("public")) return "public";
         if (parser.current().kind() == Kind.NAME && parser.current().text().equals("authenticated")) {
@@ -136,6 +148,12 @@ final class AccessParser {
         throw new SourceError(parser.current(), "JGL104", "Expected 'public' or 'role \"NAME\"' after 'allow'.");
     }
 
+    /**
+     * Parses a {@code role "NAME"} rule, normalizing the role name to trimmed lowercase.
+     *
+     * @return normalized {@code "role:<name>"} policy string
+     * @throws SourceError with {@code JGL104} if the role name is not a non-empty quoted string
+     */
     private String parseRoleRule() {
         parser.advance();
         Token roleToken = parser.current();

@@ -20,7 +20,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** The only network boundary. Locked restores skip POM collection and version selection. */
+/**
+ * Network boundary for resolving Maven artifacts from Maven Central via Eclipse Aether.
+ *
+ * <p>Enforces strict checksum verification, disables snapshots and repository overrides declared
+ * inside POM descriptors, and passes only minimal host properties ({@code java.version},
+ * {@code os.name}, {@code os.arch}, {@code os.version}) for profile activation. Locked restores
+ * skip POM collection and version selection entirely.</p>
+ */
 final class MavenResolver {
     private static final RemoteRepository CENTRAL = new RemoteRepository.Builder(
             "central", "default", "https://repo.maven.apache.org/maven2/")

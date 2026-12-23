@@ -15,10 +15,26 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@link LocalServer} authentication, role-based authorization, cookie/bearer login
+ * and logout endpoints, and enforcement of the same access rules across {@code /web} drawer routes.
+ */
 class LocalServerAuthTest {
+    /** Shared Jackson mapper for parsing JSON auth and API responses. */
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Temporary directory holding the test SQLite database. */
     @TempDir Path temp;
 
+    /**
+     * Constructs a parsed {@link HttpRequest} from raw HTTP/1.1 request components.
+     *
+     * @param method  HTTP method verb
+     * @param path    request target URI
+     * @param headers optional CRLF-terminated header lines
+     * @param body    optional UTF-8 request body
+     * @return parsed {@link HttpRequest}
+     * @throws Exception if Kindling fails to parse the constructed request
+     */
     private static HttpRequest req(String method, String path, String headers, String body) throws Exception {
         String content = body == null ? "" : body;
         String raw = method + " " + path + " HTTP/1.1\r\n"
@@ -28,12 +44,25 @@ class LocalServerAuthTest {
         return new HttpRequest(new ByteArrayInputStream(raw.getBytes(StandardCharsets.UTF_8)));
     }
 
+    /**
+     * Extracts the raw response body following the HTTP header separator ({@code \r\n\r\n}).
+     *
+     * @param res Kindling HTTP response
+     * @return body substring, or empty string if no separator is present
+     */
     private static String bodyOf(com.kerosenelabs.kindling.HttpResponse res) {
         String raw = res.toString();
         int split = raw.indexOf("\r\n\r\n");
         return split < 0 ? "" : raw.substring(split + 4);
     }
 
+    /**
+     * Verifies public access, 401/403 enforcement on API and {@code /web} drawer routes,
+     * {@code /api/auth/login}, {@code /api/auth/me}, {@code /web/login} GET/POST flows,
+     * and session invalidation via {@code /api/auth/logout}.
+     *
+     * @throws Exception if storage, auth, or HTTP request handling fails unexpectedly
+     */
     @Test
     void enforcesAccessRulesAndServesAuthAndWebLoginEndpoints() throws Exception {
         var program = Program.parse("""

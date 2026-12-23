@@ -13,21 +13,43 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Integration tests for {@code jingle add resource} naming rules, plural scaffolding, and layout guards. */
 class ResourceIT {
     @TempDir Path project;
 
+    /**
+     * Writes {@code text} to a path relative to {@link #project}, creating parent directories as needed.
+     *
+     * @param name project-relative file path
+     * @param text file contents
+     * @return written file path
+     * @throws IOException if writing fails
+     */
     private Path write(String name, String text) throws IOException {
         Path file = project.resolve(name);
         Files.createDirectories(file.getParent());
         return Files.writeString(file, text);
     }
 
+    /**
+     * Asserts that loading {@link #project} fails with a {@link SourceError} carrying diagnostic {@code code}.
+     *
+     * @param code expected diagnostic code
+     * @return thrown {@link SourceError}
+     */
     private SourceError fails(String code) {
         var problem = assertThrows(SourceError.class, () -> Sources.load(project));
         assertEquals(code, problem.diagnostic().code(), problem::getMessage);
         return problem;
     }
 
+    /**
+     * Runs {@code jingle add resource <name>} inside {@link #project} and returns its exit code.
+     *
+     * @param name resource name to scaffold
+     * @return process exit code
+     * @throws Exception if running the CLI fails
+     */
     private int add(String name) throws Exception {
         var process = CliIT.command("add", "resource", name).directory(project.toFile()).start();
         try {
@@ -38,6 +60,11 @@ class ResourceIT {
         }
     }
 
+    /**
+     * Verifies reserved support, HTTP verb, and type names are rejected before creating any files and fail with {@code JGL201} when handwritten.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void reservesSupportNamesBeforeCreatingAnythingAndOnHandwrittenDefinitions() throws Exception {
         for (String name : List.of("Service", "Policy", "Validation", "Error", "Event", "Errors", "Events", "Test",
@@ -50,6 +77,11 @@ class ResourceIT {
         assertEquals("resources/services/service.jgl", fails("JGL201").file());
     }
 
+    /**
+     * Verifies irregular and multi-word resource names scaffold pluralized routes and re-running {@code add} preserves existing files.
+     *
+     * @throws Exception if running the CLI or loading the project fails
+     */
     @Test
     void scaffoldsPluralResourcesAndPreservesExistingDefinitions() throws Exception {
         assertEquals(0, add("Person"));
@@ -65,6 +97,12 @@ class ResourceIT {
         assertEquals(404, program.get("/").status());
     }
 
+    /**
+     * Verifies {@code add resource} refuses legacy {@code src/} layouts and symlinked {@code resources/} directories without writing outside the project.
+     *
+     * @param other external temporary directory used as a symlink target
+     * @throws Exception if fixture setup or running the CLI fails
+     */
     @Test
     void refusesMixedLayoutsAndSymlinks(@TempDir Path other) throws Exception {
         Path legacy = write("src/main.jgl", "broken");

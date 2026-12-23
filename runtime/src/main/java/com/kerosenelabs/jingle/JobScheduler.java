@@ -25,6 +25,11 @@ final class JobScheduler implements Closeable {
     static final class Cron {
         private final CronSchedule delegate;
 
+        /**
+         * Wraps a parsed {@link CronSchedule}.
+         *
+         * @param delegate underlying cron schedule implementation
+         */
         private Cron(CronSchedule delegate) {
             this.delegate = delegate;
         }
@@ -50,6 +55,17 @@ final class JobScheduler implements Closeable {
         }
     }
 
+    /**
+     * Runtime bookkeeping entry for a single registered scheduled job.
+     *
+     * @param job      inspected job declaration
+     * @param interval fixed interval duration, or {@code null} for cron jobs
+     * @param cron     parsed cron matcher, or {@code null} for interval jobs
+     * @param running  overlap-guard flag preventing concurrent executions of the same job
+     * @param runs     completed execution counter
+     * @param failures failed execution counter
+     * @param skipped  overlap-skipped execution counter
+     */
     private record Entry(Inspection.Job job, Duration interval, Cron cron, AtomicBoolean running,
                          AtomicLong runs, AtomicLong failures, AtomicLong skipped) {}
 
@@ -137,7 +153,11 @@ final class JobScheduler implements Closeable {
         }
     }
 
-    /** Dispatches a single job run on a virtual thread, skipping if the previous run is still active. */
+    /**
+     * Dispatches a single job run on a virtual thread, skipping if the previous run is still active.
+     *
+     * @param entry registered job entry to dispatch
+     */
     void dispatch(Entry entry) {
         if (closed) return;
         if (!entry.running().compareAndSet(false, true)) {
@@ -147,7 +167,12 @@ final class JobScheduler implements Closeable {
         Thread.ofVirtual().name("jingle-job-" + entry.job().target()).start(() -> execute(entry));
     }
 
-    /** Runs one job synchronously (used by the virtual thread dispatcher and tests). */
+    /**
+     * Runs one job synchronously (used by tests and direct triggers), respecting overlap protection.
+     *
+     * @param job scheduled job descriptor to execute
+     * @throws IllegalArgumentException if {@code job} is not registered with this scheduler
+     */
     void runNow(Inspection.Job job) {
         for (var entry : entries) {
             if (entry.job().equals(job)) {
@@ -162,6 +187,12 @@ final class JobScheduler implements Closeable {
         throw new IllegalArgumentException("Unknown scheduled job: " + job);
     }
 
+    /**
+     * Executes {@code entry} against the current {@link Program}, isolating non-fatal failures and
+     * clearing the {@link Entry#running()} overlap flag in a {@code finally} block.
+     *
+     * @param entry registered job entry to run
+     */
     private void execute(Entry entry) {
         try {
             Program program = programSupplier.get();

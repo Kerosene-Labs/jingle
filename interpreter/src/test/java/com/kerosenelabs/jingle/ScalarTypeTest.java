@@ -9,9 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** Check the scalar type names and their parsing from source text. */
+/**
+ * Tests {@link ScalarType} display spellings and strict case-sensitive name parsing.
+ */
 class ScalarTypeTest {
 
+    /** Verifies that each {@link ScalarType} constant reports its canonical Jingle source spelling. */
     @Test
     void spellingsAreStable() {
         assertEquals("Text", ScalarType.TEXT.spelling());
@@ -23,6 +26,7 @@ class ScalarTypeTest {
         assertEquals("Decimal", ScalarType.DECIMAL.spelling());
     }
 
+    /** Verifies that {@link ScalarType#parse} resolves every uppercase enum name. */
     @Test
     void parsesEveryName() {
         assertEquals(ScalarType.TEXT, ScalarType.parse("TEXT").get());
@@ -34,6 +38,7 @@ class ScalarTypeTest {
         assertEquals(ScalarType.DECIMAL, ScalarType.parse("DECIMAL").get());
     }
 
+    /** Verifies that {@code null}, empty, misspelled, and lowercase names parse to empty optionals. */
     @Test
     void missingAndUnknownNamesParseToNothing() {
         Optional<ScalarType> none = ScalarType.parse(null);

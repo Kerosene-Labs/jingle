@@ -14,7 +14,13 @@ import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
-/** TLS identity for a caller-owned listener. The PEM path is present for the development certificate. */
+/**
+ * TLS identity for a caller-owned listener. The PEM path is present for the generated development
+ * certificate and {@code null} when loaded from a user-supplied PKCS#12 keystore.
+ *
+ * @param context     initialized TLS {@link SSLContext}
+ * @param certificate temporary PEM certificate path for loopback dev mode, or {@code null}
+ */
 record LocalTls(SSLContext context, Path certificate) {
     /**
      * Loads a TLS identity from a PKCS#12 keystore containing a single private key and valid X.509 chain.
@@ -92,6 +98,14 @@ record LocalTls(SSLContext context, Path certificate) {
         Files.writeString(certificate, "-----BEGIN CERTIFICATE-----\n" + encoded + "\n-----END CERTIFICATE-----\n");
         return new LocalTls(context, certificate);
     }
+    /**
+     * Builds a server {@link SSLContext} initialized from the key material in {@code store}.
+     *
+     * @param store    loaded PKCS#12 keystore
+     * @param password keystore/key password chars
+     * @return initialized TLS {@link SSLContext}
+     * @throws GeneralSecurityException if key manager or SSL context initialization fails
+     */
     private static SSLContext context(KeyStore store, char[] password) throws GeneralSecurityException {
         var managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         managers.init(store, password);

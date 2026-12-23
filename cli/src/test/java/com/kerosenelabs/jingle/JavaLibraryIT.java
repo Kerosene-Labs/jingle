@@ -10,9 +10,17 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Integration tests for Java library imports, classpath loading, timeout enforcement, and runtime failure containment. */
 class JavaLibraryIT {
     @TempDir Path temp;
 
+    /**
+     * Compiles a Java source file with {@code --release 21} and packages the compiled classes into a JAR inside {@link #temp}.
+     *
+     * @param source Java source file to compile
+     * @return path to the built JAR archive
+     * @throws Exception if {@code javac} or {@code jar} fails
+     */
     private Path compile(Path source) throws Exception {
         Path classes = Files.createDirectories(temp.resolve("library classes"));
         Path bin = Path.of(System.getProperty("java.home"), "bin");
@@ -28,6 +36,15 @@ class JavaLibraryIT {
         return jar;
     }
 
+    /**
+     * Runs the {@code ../jingle} wrapper script with {@code JINGLE_JAVA_CLASSPATH} set to {@code jar} and asserts its exit code.
+     *
+     * @param jar JAR path to expose on {@code JINGLE_JAVA_CLASSPATH}
+     * @param status expected process exit code
+     * @param arguments CLI arguments to forward
+     * @return trimmed combined stdout/stderr output
+     * @throws Exception if running the wrapper fails
+     */
     private String run(Path jar, int status, String... arguments) throws Exception {
         var command = new ProcessBuilder("../jingle");
         command.command().addAll(List.of(arguments));
@@ -46,6 +63,11 @@ class JavaLibraryIT {
         }
     }
 
+    /**
+     * Verifies missing JAR diagnostics, successful execution, timeout handling, and mandatory {@code on Timeout} / signature checks ({@code JGL114}, {@code JGL115}).
+     *
+     * @throws Exception if compiling the example or running the CLI fails
+     */
     @Test
     void loadsAnImportedLibraryAndRequiresTimeoutHandling() throws Exception {
         Path example = CliIT.EXAMPLES.resolve("java-library");
@@ -67,6 +89,11 @@ class JavaLibraryIT {
         assertTrue(run(jar, 1, "check", missing.toString()).contains("JGL114"));
     }
 
+    /**
+     * Verifies {@code check} does not trigger static initializers and runtime sanitizes exceptions, nulls, invalid surrogates, lazy lists, and invalid signatures.
+     *
+     * @throws Exception if compiling the fixture or running the CLI fails
+     */
     @Test
     void checksWithoutInitializationAndContainsInvalidReturnsAndExceptions() throws Exception {
         Path fixture = temp.resolve("Fixture.java");

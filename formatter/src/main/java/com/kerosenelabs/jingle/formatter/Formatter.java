@@ -27,6 +27,7 @@ public final class Formatter {
                     "plus", "minus", "times", "divided", "by", "return", "with"),
             java.util.Set.of("Text", "Number", "Boolean", "List", "Email", "URL", "Timestamp", "Decimal")));
 
+    /** Prevents instantiation of this static formatter utility class. */
     private Formatter() {}
 
     /**
@@ -76,6 +77,13 @@ public final class Formatter {
         return String.join("\n", out) + "\n";
     }
 
+    /**
+     * Counts the visual column width of leading spaces and tabs in {@code line}, expanding tabs to
+     * 4-column tab stops.
+     *
+     * @param line single source line without trailing line terminator
+     * @return zero-based column index of the first non-whitespace character
+     */
     private static int leadingColumns(String line) {
         int col = 0;
         for (int i = 0; i < line.length(); i++) {
@@ -87,6 +95,17 @@ public final class Formatter {
         return col;
     }
 
+    /**
+     * Maps a raw leading-column delta onto a canonical zero-based nesting level by maintaining a
+     * stack of observed indentation depths.
+     *
+     * <p>Deeper indentation pushes a new level; shallower indentation pops until an outer level is
+     * matched. Unaligned dedents preserve relative nesting by pushing onto the closest outer level.</p>
+     *
+     * @param stack     indentation stack with the current depth on top (always contains {@code 0})
+     * @param rawIndent leading column count relative to the file's minimum non-blank indentation
+     * @return canonical zero-based indentation level ({@code stack.size() - 1})
+     */
     private static int normalizeIndent(Deque<Integer> stack, int rawIndent) {
         int top = stack.peek();
         if (rawIndent > top) {
@@ -103,6 +122,13 @@ public final class Formatter {
         return stack.size() - 1;
     }
 
+    /**
+     * Normalizes intra-line token spacing for a single trimmed source line while leaving pure
+     * comment lines, string literals, and trailing comments verbatim.
+     *
+     * @param trimmed source line with leading and trailing whitespace removed
+     * @return canonically spaced line without indentation or line terminator
+     */
     private static String formatLine(String trimmed) {
         if (trimmed.startsWith("#")) return trimmed;
         List<Token> tokens = LEXER.tokenize(trimmed);
@@ -119,6 +145,18 @@ public final class Formatter {
         return sb.toString();
     }
 
+    /**
+     * Decides whether a single ASCII space belongs between two adjacent tokens on the same line.
+     *
+     * <p>Omits spaces before closing delimiters, commas, and colons, after opening delimiters, and
+     * between function/variant names ({@code success}, {@code failure}, {@code present}, or any
+     * {@link TokenKind#NAME}) and their opening {@code (}. Always separates trailing comments by
+     * one space.</p>
+     *
+     * @param prev preceding token on the line
+     * @param next following token on the line
+     * @return {@code true} if a space should be emitted between {@code prev} and {@code next}
+     */
     private static boolean needsSpace(Token prev, Token next) {
         String p = prev.text();
         String n = next.text();

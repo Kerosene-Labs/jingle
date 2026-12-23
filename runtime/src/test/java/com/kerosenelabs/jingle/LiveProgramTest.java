@@ -16,9 +16,22 @@ import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@link LiveProgram} hot-reloading of project source files and last-known-good
+ * fallback behavior when edits fail to parse or type-check.
+ */
 class LiveProgramTest {
+    /** Shared Jackson mapper passed to {@link ServerLog}. */
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /**
+     * Verifies that {@link LiveProgram#pollOnce()} ignores unchanged files, keeps serving
+     * the previous valid program and logs {@code reload_failed} on invalid edits, and
+     * atomically swaps in the new program once fixed.
+     *
+     * @param dir temporary project root containing the resource source file
+     * @throws Exception if writing or loading project files fails
+     */
     @Test
     void reloadsValidChangesAndKeepsLastGoodVersionOnErrors(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("resources/greetings/greeting.jgl");

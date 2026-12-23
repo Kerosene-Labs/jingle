@@ -59,6 +59,13 @@ final class ResourceProject {
         }
     }
 
+    /**
+     * Recursively verifies that no stray {@code .jgl} source files appear outside {@code resources/}
+     * and {@code types/}, skipping {@code .git} and non-directory entries.
+     *
+     * @param path file or directory to inspect
+     * @throws IOException if a misplaced {@code .jgl} file is found or a directory cannot be listed
+     */
     private void rejectMisplacedSources(Path path) throws IOException {
         String name = path.getFileName().toString();
         if (name.toLowerCase(Locale.ROOT).endsWith(".jgl")) {
@@ -88,6 +95,16 @@ final class ResourceProject {
         return checker.check();
     }
 
+    /**
+     * Processes a directory inside {@code resources/} either as a section container (when it has
+     * subdirectories and no matching singular {@code <singular>.jgl} definition) or as a resource
+     * folder containing its singular definition, optional {@code service.jgl}/reserved supporting
+     * files, {@code types/}, and {@code lib/} helpers.
+     *
+     * @param folder  resource or section directory to inspect
+     * @param section slash-delimited enclosing section path, or {@code null} at the top level
+     * @throws IOException if layout rules are violated or source files cannot be read
+     */
     private void resource(Path folder, String section) throws IOException {
         String directory = folder.getFileName().toString();
         // Check if this folder is a section container (has subdirectories and no singular <dir>.jgl).
@@ -142,6 +159,13 @@ final class ResourceProject {
         scope.definition(relative(definition), read(definition));
     }
 
+    /**
+     * Recursively registers every {@code .jgl} helper file under {@code folder} into {@code scope}.
+     *
+     * @param folder {@code lib/} directory or nested subdirectory
+     * @param scope  resource scope receiving the helper sources
+     * @throws IOException if a non-{@code .jgl} entry is found or a file cannot be read
+     */
     private void helpers(Path folder, ResourceChecker.Scope scope) throws IOException {
         for (Path file : children(folder)) {
             if (directory(file)) helpers(file, scope);
@@ -149,11 +173,27 @@ final class ResourceProject {
         }
     }
 
+    /**
+     * Registers all shared {@code .jgl} type files directly inside {@code folder}, if the directory
+     * exists on disk or via editor overlays.
+     *
+     * @param folder {@code types/} directory to scan
+     * @throws IOException if a non-{@code .jgl} entry is found or a file cannot be read
+     */
     private void types(Path folder) throws IOException {
         if (!Files.exists(folder, NOFOLLOW_LINKS) && !directory(folder)) return;
         for (Path file : children(folder)) checker.type(relative(file), source(file));
     }
 
+    /**
+     * Reads a regular {@code .jgl} file (without following symlinks) and records its text in this
+     * loader's snapshot map.
+     *
+     * @param file path to a {@code .jgl} file
+     * @return file contents
+     * @throws IOException if {@code file} does not end with {@code .jgl}, is not a regular file,
+     *                     or cannot be read
+     */
     private String source(Path file) throws IOException {
         if (!file.toString().endsWith(".jgl") || !regularFile(file)) {
             throw layout(file, "Expected a regular .jgl file.");
@@ -161,27 +201,62 @@ final class ResourceProject {
         return read(file);
     }
 
+    /**
+     * Converts an absolute path under {@code root} to a forward-slash-normalized project-relative key.
+     *
+     * @param file path located under {@code root}
+     * @return project-relative source key
+     */
     private String relative(Path file) {
         return Sources.name(root.relativize(file));
     }
 
+    /**
+     * Lists the sorted direct entries of {@code folder}, rejecting missing paths or symlinks.
+     *
+     * @param folder directory to list
+     * @return sorted immutable list of direct child paths (including overlay entries)
+     * @throws IOException if {@code folder} is not a real or overlay-backed directory
+     */
     private List<Path> children(Path folder) throws IOException {
         if (!directory(folder)) throw layout(folder, "Expected a directory without symlinks.");
         return entries(folder);
     }
 
+    /**
+     * Checks whether {@code file} is a regular on-disk file (without following symlinks) or a new
+     * file introduced solely by the in-memory editor overlay.
+     *
+     * @param file candidate file path
+     * @return {@code true} if {@code file} may be read as a regular file
+     */
     // An unsaved document may introduce a file or directory, never replace a symlink or special file.
     private boolean regularFile(Path file) {
         return Files.isRegularFile(file, NOFOLLOW_LINKS)
                 || buffers.containsKey(file) && Files.notExists(file, NOFOLLOW_LINKS);
     }
 
+    /**
+     * Checks whether {@code folder} is a real on-disk directory (without following symlinks) or a
+     * non-existent path that has descendant files in the in-memory editor overlay.
+     *
+     * @param folder candidate directory path
+     * @return {@code true} if {@code folder} represents a valid directory
+     */
     private boolean directory(Path folder) {
         if (Files.isDirectory(folder, NOFOLLOW_LINKS)) return true;
         return Files.notExists(folder, NOFOLLOW_LINKS)
                 && buffers.keySet().stream().anyMatch(file -> !file.equals(folder) && file.startsWith(folder));
     }
 
+    /**
+     * Returns the overlaid buffer text for {@code file} if present, otherwise reads UTF-8 bytes
+     * from disk, recording the result under its project-relative key.
+     *
+     * @param file path to read
+     * @return file contents
+     * @throws IOException if reading from disk fails or the file is not valid UTF-8
+     */
     private String read(Path file) throws IOException {
         String buffer = buffers.get(file);
         String text = buffer != null ? buffer : Sources.read(file);
@@ -198,6 +273,14 @@ final class ResourceProject {
         return Map.copyOf(texts);
     }
 
+    /**
+     * Collects the sorted union of direct on-disk entries inside {@code folder} and the first path
+     * segment of any in-memory overlay files located beneath {@code folder}.
+     *
+     * @param folder directory to list
+     * @return sorted immutable list of direct child paths
+     * @throws IOException if listing the on-disk directory fails
+     */
     private List<Path> entries(Path folder) throws IOException {
         var paths = new TreeSet<Path>();
         if (Files.isDirectory(folder, NOFOLLOW_LINKS)) {
@@ -213,6 +296,13 @@ final class ResourceProject {
         return List.copyOf(paths);
     }
 
+    /**
+     * Builds a layout {@link SourceError} anchored to the project-relative path of {@code file}.
+     *
+     * @param file    offending file or directory
+     * @param message actionable explanation of the layout violation
+     * @return new layout error
+     */
     private SourceError layout(Path file, String message) {
         return SourceError.layout(relative(file), message);
     }

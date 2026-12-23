@@ -16,9 +16,21 @@ import java.util.concurrent.Executors;
 import static com.kerosenelabs.jingle.Program.Method.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Integration tests for {@link JdbcStorage} covering hidden resources, foreign-key
+ * enforcement, cursor pagination, schema-drift rejection, concurrent unique writes,
+ * and JDBC URL dialect detection.
+ */
 class JdbcStorageTest {
+    /** Temporary directory holding per-test SQLite database files. */
     @TempDir Path files;
 
+    /**
+     * Loads and checks the documented {@code directory} example resources.
+     *
+     * @return checked {@link Program} containing Customer, Order, and Health resources
+     * @throws IOException if reading any example source file fails
+     */
     private static Program loadDirectory() throws IOException {
         var checker = new ResourceChecker();
         Path examples = Path.of("../docs/examples/directory");
@@ -29,10 +41,23 @@ class JdbcStorageTest {
         return checker.check();
     }
 
+    /**
+     * Evaluates an HTTP request against {@code /api/&lt;path&gt;} with JSON content type.
+     *
+     * @param app    program bound to storage
+     * @param method HTTP method
+     * @param path   path segment relative to {@code /api/}
+     * @param body   optional JSON request body
+     * @return evaluated {@link Program.Response}
+     */
     private static Program.Response request(Program app, Program.Method method, String path, String body) {
         return app.evaluate(new Program.Input(method, "/api/" + path, body, "application/json")).response();
     }
 
+    /**
+     * Verifies that a persistent resource without an {@code access} block returns 404
+     * and never invokes the underlying {@link com.kerosenelabs.jingle.Storage}.
+     */
     @Test
     void aResourceWithNoAccessRuleMakesNoRepositoryCalls() {
         var program = Program.parse("""
@@ -45,6 +70,13 @@ class JdbcStorageTest {
         assertEquals(404, request(app, POST, "hiddens", "{\"title\":\"Unknown\"}").status());
     }
 
+    /**
+     * Verifies full CRUD lifecycle, schema validation before initialization, unique and
+     * foreign-key conflict handling (409), cursor-based pagination, page-size bounds
+     * (max 100), and 404 responses after deletion.
+     *
+     * @throws Exception if loading the example or executing database operations fails
+     */
     @Test
     void enforcesRelationshipsAndServesBoundedPages() throws Exception {
         Program checked = loadDirectory();
@@ -107,6 +139,13 @@ class JdbcStorageTest {
         assertEquals(404, request(app, PUT, "customers/" + id, customer).status());
     }
 
+    /**
+     * Verifies that two concurrent inserts competing on a unique constraint yield exactly
+     * one 201 and one 409 response, and that opening the database with a drifted model
+     * fails both {@link JdbcStorage#validateSchema()} and {@link JdbcStorage#initialize()}.
+     *
+     * @throws Exception if concurrent execution or storage checks fail unexpectedly
+     */
     @Test
     void refusesDriftAndReportsOneWinnerForConcurrentUniqueWrites() throws Exception {
         var checked = loadDirectory();
@@ -136,6 +175,10 @@ class JdbcStorageTest {
         storage.validateSchema();
     }
 
+    /**
+     * Verifies that {@link JdbcStorage#dialect()} maps SQLite, PostgreSQL, and MySQL
+     * JDBC URLs to their corresponding jOOQ {@link org.jooq.SQLDialect}.
+     */
     @Test
     void detectsDialectFromJdbcUrl() {
         assertEquals(org.jooq.SQLDialect.SQLITE, new JdbcStorage(files.resolve("a.sqlite"), List.of()).dialect());

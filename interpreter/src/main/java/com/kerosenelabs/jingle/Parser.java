@@ -31,14 +31,38 @@ final class Parser {
     private boolean usesJava;
     private Program.Method method;
 
+    /**
+     * Creates a parser using this class's {@link ClassLoader} and no external response shapes.
+     *
+     * @param file    source key or file path (may be {@code null})
+     * @param source  Jingle source text
+     * @param symbols shared symbol table for this compilation scope
+     */
     Parser(String file, String source, Symbols symbols) {
         this(file, source, symbols, Parser.class.getClassLoader());
     }
 
+    /**
+     * Creates a parser using the given class loader and no external response shapes.
+     *
+     * @param file      source key or file path (may be {@code null})
+     * @param source    Jingle source text
+     * @param symbols   shared symbol table for this compilation scope
+     * @param libraries class loader used to resolve {@code import java} bindings
+     */
     Parser(String file, String source, Symbols symbols, ClassLoader libraries) {
         this(file, source, symbols, libraries, Map.of());
     }
 
+    /**
+     * Creates a parser over the layout-processed token stream for {@code source}.
+     *
+     * @param file      source key or file path (may be {@code null})
+     * @param source    Jingle source text
+     * @param symbols   shared symbol table for this compilation scope
+     * @param libraries class loader used to resolve {@code import java} bindings
+     * @param shapes    project-wide declared {@code type} and {@code choice} shapes
+     */
     Parser(String file, String source, Symbols symbols, ClassLoader libraries, Map<String, Shape> shapes) {
         this.libraries = libraries;
         this.shapes = shapes == null ? Map.of() : shapes;
@@ -46,6 +70,12 @@ final class Parser {
         this.symbols = symbols;
     }
 
+    /**
+     * Copies a parser's token stream, cursor position, and context metadata so deferred bodies and
+     * endpoints can be parsed independently without mutating the parent cursor.
+     *
+     * @param source parser to snapshot
+     */
     private Parser(Parser source) {
         tokens = source.tokens;
         position = source.position;
@@ -56,10 +86,23 @@ final class Parser {
         section = source.section;
     }
 
+    /**
+     * Sets an optional nested directory section prefix (e.g. {@code "sales"}) prepended to generated
+     * resource route templates.
+     *
+     * @param section nested section prefix, or {@code null}/blank for top-level resources
+     */
     void section(String section) {
         this.section = (section == null || section.isBlank()) ? null : section;
     }
 
+    /**
+     * Parses a standalone {@code type} or {@code choice} declaration file, enforcing exactly one
+     * PascalCase declaration and no imports.
+     *
+     * @return parsed {@link Shape}
+     * @throws SourceError with {@code JGL203} or {@code JGL001} if malformed
+     */
     Shape shape() {
         blankLines();
         rejectImport("Type files cannot import names.");
@@ -104,7 +147,12 @@ final class Parser {
         return new Shape(name, java.util.Collections.unmodifiableMap(fields), previousLineEnd());
     }
 
-    /** Look past the imports without reading them. */
+    /**
+     * Looks past leading file imports without advancing this parser to check whether the source
+     * begins a {@code resource}, {@code web resource}, or {@code persistent resource} declaration.
+     *
+     * @return {@code true} if the source declares a resource
+     */
     boolean startsResource() {
         var ahead = new Parser(this);
         ahead.blankLines();
@@ -113,15 +161,30 @@ final class Parser {
         return first.equals("resource") || first.equals("web") || first.equals("persistent");
     }
 
-    /** An import from another Jingle file. A Java import is a declaration. */
+    /**
+     * Returns {@code true} when the cursor sits at a Jingle file import (distinguished from
+     * {@code import java} declarations).
+     *
+     * @return {@code true} at a file {@code import} statement
+     */
     private boolean atImport() {
         return current().text().equals("import") && !tokens.get(position + 1).text().equals("java");
     }
 
+    /**
+     * Throws a {@code JGL001} syntax error if the cursor is positioned at a file {@code import}.
+     *
+     * @param message diagnostic message
+     * @throws SourceError if at a file import
+     */
     private void rejectImport(String message) {
         if (atImport()) throw syntax(message);
     }
 
+    /**
+     * Parses all leading single-name file {@code import Name from "path"} statements and queues
+     * them in {@link #symbols}.
+     */
     private void imports() {
         blankLines();
         while (atImport()) {
@@ -137,6 +200,14 @@ final class Parser {
         }
     }
 
+    /**
+     * Parses a resource definition file header, optional persistent schema, nested declarations, and
+     * queues endpoint parsers into {@code endpoints}.
+     *
+     * @param endpoints collector receiving a snapshotted parser at each endpoint declaration
+     * @return resource name token
+     * @throws SourceError on invalid resource names, missing endpoints in non-persistent resources, or trailing tokens
+     */
     Token resource(List<Parser> endpoints) {
         imports();
         boolean stored = take("persistent");
@@ -158,25 +229,53 @@ final class Parser {
         return name;
     }
 
+    /**
+     * Returns the parsed persistent schema declaration for this resource, or {@code null} if not persistent.
+     *
+     * @return persistent declaration, or {@code null}
+     */
     Persistence.Declaration persistence() { return persistence; }
 
     private final AccessParser accessParser = new AccessParser(this);
     private final ModelParser modelParser = new ModelParser(this, accessParser);
 
+    /**
+     * Delegates parsing of a persistent resource's {@code has} fields and {@code access} block to
+     * {@link ModelParser}.
+     *
+     * @param resourceName resource name token
+     * @return parsed persistence declaration
+     */
     private Persistence.Declaration persistentModel(Token resourceName) {
         return modelParser.parse(resourceName, web, shapes, section);
     }
 
+    /**
+     * Returns {@code true} if the parsed resource was marked with {@code web}.
+     *
+     * @return whether the resource is exposed in the web console
+     */
     boolean web() {
         return web;
     }
 
+    /**
+     * Asserts that a reserved supporting file contains only blank lines and EOF.
+     *
+     * @throws SourceError with {@code JGL202} if any declaration or token is present
+     */
     void requireEmpty() {
         blankLines();
         if (!at(Kind.EOF)) throw new SourceError(current(), "JGL202",
                 "This supporting file is reserved. Put helper declarations in service.jgl or lib/.");
     }
 
+    /**
+     * Parses a resource helper file ({@code service.jgl} or {@code lib/*.jgl}), rejecting any
+     * endpoint declarations.
+     *
+     * @throws SourceError with {@code JGL202} if an endpoint is declared inside a helper file
+     */
     void helpers() {
         var endpoints = new ArrayList<Parser>();
         source(endpoints);
@@ -184,13 +283,23 @@ final class Parser {
                 "Declare endpoints in the resource definition.");
     }
 
-    /** A complete file of imports and declarations, without a resource around them. */
+    /**
+     * Parses a complete file of leading imports and top-level declarations without an enclosing
+     * {@code resource} block.
+     *
+     * @param endpoints collector receiving snapshotted parsers for any endpoint declarations
+     */
     void source(List<Parser> endpoints) {
         imports();
         declarations(endpoints);
     }
 
-    // Save a cursor at each initializer or function body. Resolve it after all files are indexed.
+    /**
+     * Indexes top-level declarations (endpoints, Java imports, scheduled jobs, functions, and shared
+     * constants), saving cursor snapshots so bodies are resolved after all files are discovered.
+     *
+     * @param endpoints collector for snapshotted endpoint parsers
+     */
     private void declarations(List<Parser> endpoints) {
         while (!at(Kind.EOF) && !at(Kind.DEDENT)) {
             if (take("endpoint")) {
@@ -230,6 +339,12 @@ final class Parser {
         }
     }
 
+    /**
+     * Parses an {@code every ...} or {@code schedule "cron"} background job declaration and queues
+     * it in {@link #symbols}.
+     *
+     * @throws SourceError with {@code JGL220} on invalid intervals, times, cron expressions, or missing {@code run} target
+     */
     private void jobDeclaration() {
         Token origin = current();
         String schedule;
@@ -300,6 +415,11 @@ final class Parser {
         symbols.addJob(new Job(schedule, target, origin));
     }
 
+    /**
+     * Parses zero or more {@code accepts <name> as <type>} parameter declarations into {@code parameters}.
+     *
+     * @param parameters ordered map collecting declared parameters
+     */
     private void readParameters(Map<String, Property> parameters) {
         while (take("accepts")) {
             Token parameter = newName(parameters);
@@ -309,6 +429,12 @@ final class Parser {
         }
     }
 
+    /**
+     * Parses an {@code import java "class.method" as name} binding, links it via {@link JavaBinding},
+     * and registers it immediately in {@link #symbols}.
+     *
+     * @throws SourceError with {@code JGL114} if the Java target or failure mappings are invalid
+     */
     private void javaImport() {
         expect("java");
         Token site = current();
@@ -337,8 +463,9 @@ final class Parser {
         symbols.declareImport(new Definition(name, inputs, true, result, List.of(), binding, end, true, boundary));
     }
 
-    // Index declarations before resolving any names inside function or endpoint bodies.
-    // The cursor starts inside the open block and stops after its matching DEDENT.
+    /**
+     * Skips over an already-opened indented block until its matching closing {@code DEDENT} is consumed.
+     */
     private void skipBody() {
         int depth = 1;
         while (depth > 0) {
@@ -354,11 +481,22 @@ final class Parser {
         }
     }
 
+    /** Advances past the remainder of the current logical line and any trailing blank lines. */
     private void skipLine() {
         while (!at(Kind.NEWLINE) && !at(Kind.EOF)) position++;
         endLine();
     }
 
+    /**
+     * Parses and type-checks a deferred function body or shared constant initializer.
+     *
+     * @param name       declaration name token
+     * @param parameters declared parameters (empty for shared constants)
+     * @param function   {@code true} for a function, {@code false} for a shared constant
+     * @param result     declared return or value type
+     * @return checked {@link Definition}
+     * @throws SourceError with {@code JGL114} if a shared constant calls Java
+     */
     Definition definition(Token name, Map<String, Property> parameters, boolean function, Type result) {
         var scope = new HashMap<>(parameters);
         List<Statement> statements = List.of();
@@ -379,6 +517,15 @@ final class Parser {
                 usesJava, boundary);
     }
 
+    /**
+     * Parses a function body consisting of statements followed by either {@code return} or {@code if / else}.
+     *
+     * @param scope  visible local bindings and parameters
+     * @param depth  current nesting depth
+     * @param arrays names of local list variables eligible for {@code add ... to}
+     * @param result declared return type enforced on every branch
+     * @return parsed {@link FunctionBody}
+     */
     private FunctionBody functionBlock(Map<String, Property> scope, int depth, Set<String> arrays, Type result) {
         var statements = statements(scope, depth, arrays);
         FunctionResult outcome;
@@ -394,6 +541,15 @@ final class Parser {
         return new FunctionBody(statements, outcome);
     }
 
+    /**
+     * Parses a {@code success(...)}/{@code failure(...)} literal when expecting a {@link ResultType},
+     * a {@code present(...)}/{@code absent} literal when expecting an {@link OptionalType}, or a
+     * general expression otherwise.
+     *
+     * @param scope    visible local bindings
+     * @param declared expected type guiding constructor resolution
+     * @return parsed expression
+     */
     private Expression resultValueOrExpression(Map<String, Property> scope, Type declared) {
         if (declared instanceof ResultType resultType) {
             Token head = current();
@@ -427,6 +583,16 @@ final class Parser {
         return expression(scope);
     }
 
+    /**
+     * Parses an {@code if / else [if]} branch inside a function body, enforcing a Boolean condition
+     * and maximum nesting depth of 32.
+     *
+     * @param scope  visible local bindings
+     * @param depth  current nesting depth
+     * @param arrays names of local list variables in scope
+     * @param result declared return type enforced on both branches
+     * @return parsed {@link FunctionBranch}
+     */
     private FunctionBranch functionBranch(Map<String, Property> scope, int depth, Set<String> arrays, Type result) {
         if (depth >= 32) throw new SourceError(current(), "JGL112", "Use at most 32 nested blocks.");
         Token start = current();
@@ -449,6 +615,12 @@ final class Parser {
         return new FunctionBranch(condition, yes, no);
     }
 
+    /**
+     * Returns the last real source token of a {@link FunctionBody}.
+     *
+     * @param body function body
+     * @return trailing token
+     */
     private static Token bodyEnd(FunctionBody body) {
         return switch (body.result()) {
             case FunctionReturn ret -> ret.value().last();
@@ -456,6 +628,14 @@ final class Parser {
         };
     }
 
+    /**
+     * Parses a variable or constant initializer matching {@code declared}, allowing untyped array
+     * literals {@code [...]} when {@code declared} is a {@link ListType}.
+     *
+     * @param scope    visible local bindings
+     * @param declared declared target type
+     * @return checked initializer expression
+     */
     private Expression initializer(Map<String, Property> scope, Type declared) {
         if (declared instanceof ListType list && current().text().equals("[")) {
             return array(scope, list);
@@ -465,12 +645,23 @@ final class Parser {
         return value;
     }
 
+    /**
+     * Walks backward from the cursor to find the last non-layout token on the preceding line.
+     *
+     * @return last real token before the current position
+     */
     Token previousLineEnd() {
         int index = position - 1;
         while (isLayout(tokens.get(index))) index--;
         return tokens.get(index);
     }
 
+    /**
+     * Returns {@code true} if {@code token} is a {@code NEWLINE}, {@code INDENT}, or {@code DEDENT} marker.
+     *
+     * @param token token to inspect
+     * @return {@code true} for layout tokens
+     */
     private static boolean isLayout(Token token) {
         return switch (token.kind()) {
             case NEWLINE, INDENT, DEDENT -> true;
@@ -478,15 +669,37 @@ final class Parser {
         };
     }
 
+    /**
+     * Returns the token at the current cursor position without advancing.
+     *
+     * @return current token
+     */
     Token current() {
         return tokens.get(position);
     }
 
+    /**
+     * Parses an endpoint using a snapshot parser so linking can be repeated after collecting
+     * additional declarations.
+     *
+     * @param routes existing route table updated to detect overlapping endpoints
+     * @param shapes project-wide declared shapes
+     * @return checked {@link Endpoint}
+     */
     Endpoint endpoint(Map<Route, Token> routes, Map<String, Shape> shapes) {
         // Linking can be repeated after collecting additional declarations.
         return new Parser(this).readEndpoint(routes, shapes);
     }
 
+    /**
+     * Parses an endpoint header (HTTP method, route template, optional response type), validates
+     * route non-overlap, and parses its body.
+     *
+     * @param routes existing route table updated with the new route
+     * @param shapes project-wide declared shapes
+     * @return checked {@link Endpoint}
+     * @throws SourceError with {@code JGL001}, {@code JGL103}, or {@code JGL203} on invalid endpoint headers
+     */
     private Endpoint readEndpoint(Map<Route, Token> routes, Map<String, Shape> shapes) {
         try {
             method = Program.Method.valueOf(current().text());
@@ -520,10 +733,23 @@ final class Parser {
         return endpointBody(route, path, returns, responseType);
     }
 
+    /**
+     * Parses a Jingle type expression starting at nesting depth 0.
+     *
+     * @return parsed {@link Type}
+     */
     private Type type() {
         return type(0);
     }
 
+    /**
+     * Parses a scalar, {@code List of}, {@code Result of ... or ...}, {@code Optional of}, or
+     * structural object type, enforcing a maximum nesting depth of 16.
+     *
+     * @param depth current type nesting depth
+     * @return parsed {@link Type}
+     * @throws SourceError with {@code JGL106} or {@code JGL112} on duplicate fields or excessive nesting
+     */
     private Type type(int depth) {
         Token start = current();
         checkDepth(start, depth);
@@ -557,6 +783,13 @@ final class Parser {
         return objectType(start, fields);
     }
 
+    /**
+     * Parses a built-in scalar type keyword ({@code Text}, {@code Number}, {@code Boolean},
+     * {@code Email}, {@code URL}, {@code Timestamp}, or {@code Decimal}).
+     *
+     * @return matching {@link Scalar}
+     * @throws SourceError with {@code JGL001} if the token is not a scalar type name
+     */
     private Scalar scalar() {
         Scalar type = switch (current().text()) {
             case "Text" -> Scalar.TEXT;
@@ -572,6 +805,17 @@ final class Parser {
         return type;
     }
 
+    /**
+     * Parses an endpoint body: optional {@code allow} directive, {@code accepts} input bindings,
+     * and the terminal control-flow/return block.
+     *
+     * @param route        parsed route template
+     * @param path         route string token
+     * @param returns      response type token, or {@code null}
+     * @param responseType resolved response shape, or {@code null}
+     * @return checked {@link Endpoint}
+     * @throws SourceError with {@code JGL105} on missing or invalid path/query/body bindings
+     */
     private Endpoint endpointBody(Route route, Token path, Token returns, Shape responseType) {
         String access = accessParser.parseEndpointAllow();
         var inputs = new ArrayList<Binding>();
@@ -611,6 +855,14 @@ final class Parser {
         return new Endpoint(route, List.copyOf(inputs), block, path, returns, responseType, end, boundary, null, access);
     }
 
+    /**
+     * Parses zero or more consecutive {@code let} bindings and {@code for each} loops.
+     *
+     * @param scope  mutable local scope updated with new bindings
+     * @param depth  current nesting depth (max 32)
+     * @param arrays mutable set tracking local list variables eligible for appending
+     * @return immutable list of parsed statements
+     */
     private List<Statement> statements(Map<String, Property> scope, int depth, Set<String> arrays) {
         if (depth > 32) throw syntax("Use at most 32 nested conditions and loops.");
         var statements = new ArrayList<Statement>();
@@ -633,6 +885,15 @@ final class Parser {
         }
     }
 
+    /**
+     * Parses a {@code for each item in source ... add expr to target} list comprehension loop.
+     *
+     * @param scope  outer local scope containing {@code target}
+     * @param depth  current nesting depth
+     * @param arrays names of local list variables declared in {@code scope}
+     * @return parsed {@link Loop}
+     * @throws SourceError with {@code JGL109} if {@code source} or {@code target} is not a compatible list
+     */
     private Loop loop(Map<String, Property> scope, int depth, Set<String> arrays) {
         expect("each");
         Token name = newName(scope);
@@ -662,6 +923,14 @@ final class Parser {
         return new Loop(item, source, statements, value, target, destination, target, close());
     }
 
+    /**
+     * Parses an endpoint block consisting of statements followed by {@code if}, {@code match}, or {@code return}.
+     *
+     * @param scope  visible local bindings
+     * @param depth  current nesting depth
+     * @param arrays names of local list variables in scope
+     * @return parsed {@link Block}
+     */
     private Block block(Map<String, Property> scope, int depth, Set<String> arrays) {
         var statements = statements(scope, depth, arrays);
         Result result;
@@ -677,6 +946,14 @@ final class Parser {
         return new Block(statements, result, current());
     }
 
+    /**
+     * Parses an {@code if / else [if]} branch inside an endpoint block.
+     *
+     * @param scope  visible local bindings
+     * @param depth  current nesting depth (max 32)
+     * @param arrays names of local list variables in scope
+     * @return parsed {@link Branch}
+     */
     private Branch branch(Map<String, Property> scope, int depth, Set<String> arrays) {
         if (depth >= 32) throw new SourceError(current(), "JGL112", "Use at most 32 nested blocks.");
         Token start = current();
@@ -699,6 +976,16 @@ final class Parser {
         return new Branch(condition, yes, no);
     }
 
+    /**
+     * Parses an exhaustive {@code match call(...) on ...} block over a fallible Java binding,
+     * {@code Result}, or {@code Optional} function call.
+     *
+     * @param scope  visible local bindings
+     * @param depth  current nesting depth
+     * @param arrays names of local list variables in scope
+     * @return parsed {@link Match}
+     * @throws SourceError with {@code JGL115} on non-fallible calls, duplicate/unknown arms, or missing arms
+     */
     private Match match(Map<String, Property> scope, int depth, Set<String> arrays) {
         Token name = newName(Map.of());
         if (scope.containsKey(name.text())) throw new SourceError(name, "JGL115", "Expected a fallible call.");
@@ -761,6 +1048,13 @@ final class Parser {
         return new Match(call, java.util.Collections.unmodifiableMap(arms), payload, failurePayload);
     }
 
+    /**
+     * Parses a {@code return { ... } with <status>} statement, enforcing allowed status codes and
+     * bodyless {@code 204} / {@code POST|PUT}-only {@code 201} rules.
+     *
+     * @param scope visible local bindings
+     * @return parsed {@link Return}
+     */
     private Return response(Map<String, Property> scope) {
         List<Field> fields = fields(scope);
         Token closingBrace = tokens.get(position - 1);
@@ -779,6 +1073,12 @@ final class Parser {
         return new Return(fields, closingBrace, code);
     }
 
+    /**
+     * Parses a brace-delimited JSON object field list, rejecting duplicate keys with {@code JGL106}.
+     *
+     * @param scope visible local bindings
+     * @return immutable list of parsed fields
+     */
     private List<Field> fields(Map<String, Property> scope) {
         expect("{");
         var fields = new ArrayList<Field>();
@@ -798,10 +1098,22 @@ final class Parser {
         return List.copyOf(fields);
     }
 
+    /**
+     * Parses a full expression starting at the lowest precedence ({@code or}).
+     *
+     * @param scope visible local bindings
+     * @return parsed expression
+     */
     private Expression expression(Map<String, Property> scope) {
         return orExpr(scope);
     }
 
+    /**
+     * Parses left-associative Boolean {@code or} expressions.
+     *
+     * @param scope visible local bindings
+     * @return parsed expression
+     */
     private Expression orExpr(Map<String, Property> scope) {
         Expression left = andExpr(scope);
         while (current().kind() == Kind.KEYWORD && current().text().equals("or")) {
@@ -816,6 +1128,12 @@ final class Parser {
         return left;
     }
 
+    /**
+     * Parses left-associative Boolean {@code and} expressions.
+     *
+     * @param scope visible local bindings
+     * @return parsed expression
+     */
     private Expression andExpr(Map<String, Property> scope) {
         Expression left = notExpr(scope);
         while (current().kind() == Kind.KEYWORD && current().text().equals("and")) {
@@ -830,6 +1148,12 @@ final class Parser {
         return left;
     }
 
+    /**
+     * Parses right-associative unary Boolean {@code not} expressions.
+     *
+     * @param scope visible local bindings
+     * @return parsed expression
+     */
     private Expression notExpr(Map<String, Property> scope) {
         if (current().kind() == Kind.KEYWORD && current().text().equals("not")) {
             Token operator = current();
@@ -842,6 +1166,13 @@ final class Parser {
         return comparison(scope);
     }
 
+    /**
+     * Parses non-chaining equality and ordered relational comparisons ({@code is}, {@code is not},
+     * {@code is less/greater than [or equal to]}).
+     *
+     * @param scope visible local bindings
+     * @return parsed expression
+     */
     private Expression comparison(Map<String, Property> scope) {
         Expression left = additive(scope);
         Token operator = current();
@@ -873,6 +1204,12 @@ final class Parser {
         return new Comparison(left, op, right);
     }
 
+    /**
+     * Parses left-associative integer {@code plus} and {@code minus} expressions.
+     *
+     * @param scope visible local bindings
+     * @return parsed expression
+     */
     private Expression additive(Map<String, Property> scope) {
         Expression left = multiplicative(scope);
         while (current().kind() == Kind.KEYWORD && (current().text().equals("plus") || current().text().equals("minus"))) {
@@ -888,6 +1225,12 @@ final class Parser {
         return left;
     }
 
+    /**
+     * Parses left-associative integer {@code times} and {@code divided by} expressions.
+     *
+     * @param scope visible local bindings
+     * @return parsed expression
+     */
     private Expression multiplicative(Map<String, Property> scope) {
         Expression left = joined(scope);
         while (current().kind() == Kind.KEYWORD && (current().text().equals("times") || current().text().equals("divided"))) {
@@ -910,6 +1253,12 @@ final class Parser {
         return left;
     }
 
+    /**
+     * Parses flattened {@code Text} concatenation expressions joined by {@code +}.
+     *
+     * @param scope visible local bindings
+     * @return parsed atom or {@link Join} expression
+     */
     private Expression joined(Map<String, Property> scope) {
         Token start = current();
         Expression first = atom(scope);
@@ -929,10 +1278,24 @@ final class Parser {
         return new Join(List.copyOf(parts));
     }
 
+    /**
+     * Enforces the maximum nesting depth of 16 for arrays and objects.
+     *
+     * @param token source token used for diagnostics
+     * @param depth nesting depth to check
+     * @throws SourceError with {@code JGL112} if {@code depth > 16}
+     */
     private static void checkDepth(Token token, int depth) {
         if (depth > 16) throw new SourceError(token, "JGL112", "Use at most 16 nested arrays or objects.");
     }
 
+    /**
+     * Constructs an immutable {@link ObjectType} after checking its structural nesting depth.
+     *
+     * @param start  opening brace or type token for diagnostics
+     * @param fields field types keyed by field name
+     * @return validated {@link ObjectType}
+     */
     private static ObjectType objectType(Token start, Map<String, Type> fields) {
         int depth = 1;
         for (Type type : fields.values()) depth = Math.max(depth, 1 + type.depth());
@@ -940,6 +1303,14 @@ final class Parser {
         return new ObjectType(java.util.Collections.unmodifiableMap(fields), depth);
     }
 
+    /**
+     * Parses an array literal {@code [...]}, requiring an explicit {@code as List of T} annotation
+     * when {@code declared} is {@code null}, and type-checks every element.
+     *
+     * @param scope    visible local bindings
+     * @param declared expected list type from context, or {@code null}
+     * @return parsed {@link ArrayLiteral}
+     */
     private ArrayLiteral array(Map<String, Property> scope, ListType declared) {
         Token start = current();
         expect("[");
@@ -967,6 +1338,13 @@ final class Parser {
         return new ArrayLiteral(start, List.copyOf(elements), declared, tokens.get(position - 1));
     }
 
+    /**
+     * Parses a brace-delimited object literal expression and derives its structural {@link ObjectType}.
+     *
+     * @param scope visible local bindings
+     * @param start opening brace token
+     * @return parsed {@link ObjectLiteral}
+     */
     private ObjectLiteral object(Map<String, Property> scope, Token start) {
         var fields = fields(scope);
         var types = new LinkedHashMap<String, Type>();
@@ -974,6 +1352,13 @@ final class Parser {
         return new ObjectLiteral(start, fields, objectType(start, types), tokens.get(position - 1));
     }
 
+    /**
+     * Parses a primary expression atom: parenthesized group, array/object literal, scalar literal,
+     * local variable, shared constant, or function call.
+     *
+     * @param scope visible local bindings
+     * @return parsed expression
+     */
     private Expression atom(Map<String, Property> scope) {
         Token token = current();
         if (token.text().equals("(")) {
@@ -1026,6 +1411,16 @@ final class Parser {
         };
     }
 
+    /**
+     * Parses a parenthesized argument list for a resolved function call, attaching incomplete-call
+     * metadata to any {@link SourceError} thrown mid-call.
+     *
+     * @param name     function identifier token
+     * @param function resolved target definition
+     * @param scope    visible local bindings
+     * @return parsed {@link Call}
+     * @throws SourceError with {@code JGL109} or {@code JGL113} on argument type or arity mismatch
+     */
     private Call call(Token name, Definition function, Map<String, Property> scope) {
         expect("(");
         var separators = new ArrayList<Token>();
@@ -1066,12 +1461,28 @@ final class Parser {
         return new Call(name, function, List.copyOf(args), List.copyOf(separators), close);
     }
 
+    /**
+     * Asserts that {@code value.type()} equals {@code expected}.
+     *
+     * @param token    token used for error reporting
+     * @param value    checked expression
+     * @param expected required type
+     * @param message  diagnostic message on mismatch
+     * @throws SourceError with {@code JGL109} if types do not match
+     */
     private void requireType(Token token, Expression value, Type expected, String message) {
         if (!expected.equals(value.type())) {
             throw new SourceError(token, "JGL109", message);
         }
     }
 
+    /**
+     * Consumes and JSON-decodes a double-quoted string literal token, rejecting unpaired UTF-16
+     * surrogates and invalid escapes.
+     *
+     * @return decoded string value
+     * @throws SourceError with {@code JGL002} on malformed JSON string escapes or unpaired surrogates
+     */
     String string() {
         Token token = current();
         if (!at(Kind.STRING)) {
@@ -1169,6 +1580,9 @@ final class Parser {
         blankLines();
     }
 
+    /**
+     * Consumes consecutive {@link Kind#NEWLINE} tokens following the end of a logical line.
+     */
     private void blankLines() {
         while (at(Kind.NEWLINE)) {
             position++;
@@ -1180,7 +1594,12 @@ final class Parser {
         return new SourceError(errorSite(), "JGL001", message);
     }
 
-    /** A DEDENT sits at the next declaration, so report a block that ends too early at its own last token. */
+    /**
+     * Returns the token to blame for a syntax error: {@link #previousLineEnd()} when at a
+     * {@link Kind#DEDENT} (which sits at the next declaration), or {@link #current()} otherwise.
+     *
+     * @return diagnostic anchor token
+     */
     private Token errorSite() {
         return at(Kind.DEDENT) ? previousLineEnd() : current();
     }

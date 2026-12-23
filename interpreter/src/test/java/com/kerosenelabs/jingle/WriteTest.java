@@ -10,7 +10,13 @@ import java.util.Map;
 import static com.kerosenelabs.jingle.Program.Method.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests HTTP write-method dispatch ({@code POST}, {@code PUT}, {@code PATCH}, {@code DELETE}),
+ * strict JSON request-body validation, media-type and size limits, and nested collection
+ * binding with resource response checking.
+ */
 class WriteTest {
+    /** Minimal public {@code POST /items} endpoint accepting a {@code Number} body field. */
     private static final String CREATE = """
             endpoint POST "/items"
                 allow public
@@ -18,6 +24,13 @@ class WriteTest {
                 return {"quantity": quantity} with 201
             """;
 
+    /**
+     * Verifies method/path dispatching, HTTP 405 {@code Allow} headers, 404 on unknown
+     * paths, 204/400 on {@code DELETE}, duplicate-route errors ({@code JGL103}), and
+     * rejection of invalid method/status combinations.
+     *
+     * @throws Exception if reading the store example file fails
+     */
     @Test void dispatchesByMethodAndPath() throws Exception {
         var program = Program.parse(Files.readString(Path.of("../docs/examples/store/resources/items/item.jgl")));
         var wrong = program.evaluate("/api/items/7");
@@ -32,6 +45,11 @@ class WriteTest {
         assertThrows(SourceError.class, () -> Program.parse(CREATE.replace("POST", "GET").replace("201", "200")));
     }
 
+    /**
+     * Verifies that malformed, empty, non-object, duplicate-key, unknown-field, or
+     * wrong-typed JSON bodies return 400, non-JSON content types return 415, and bodies
+     * exceeding the byte limit return 413.
+     */
     @Test void checksTheEntireJsonObjectBeforeExecution() {
         var program = Program.parse(CREATE);
         for (String body : List.of("", "{}", "[]", "null", "{", "{\"quantity\":1}{}",
@@ -46,6 +64,11 @@ class WriteTest {
                 "application/json")).response().status());
     }
 
+    /**
+     * Verifies binding of nested object lists alongside query parameters, case-insensitive
+     * JSON media-type headers with charset, and {@code JGL204} enforcement against resource
+     * response types.
+     */
     @Test void bindsNestedCollectionsAndQueryAndChecksResourceSuccessTypes() {
         var checker = new ResourceChecker();
         checker.type("Result.jgl", "type Result\n    has saved as Boolean\n");

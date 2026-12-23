@@ -34,7 +34,11 @@ public final class IndentationLayout {
         this(LayoutConfig.simple(width, blockOpeners));
     }
 
-    /** Returns the {@link LayoutConfig} governing this pass. */
+    /**
+     * Returns the {@link LayoutConfig} governing this pass.
+     *
+     * @return non-null layout configuration
+     */
     public LayoutConfig config() {
         return config;
     }
@@ -133,10 +137,27 @@ public final class IndentationLayout {
         return List.copyOf(out);
     }
 
+    /**
+     * Creates a zero-length synthetic layout marker ({@link TokenKind#INDENT} or
+     * {@link TokenKind#DEDENT}) anchored at {@code anchor}'s source position.
+     *
+     * @param kind   synthetic token kind to emit
+     * @param anchor first non-trivia token on the line triggering the indentation change
+     * @return synthetic layout marker token
+     */
     private static Token marker(TokenKind kind, Token anchor) {
         return new Token(kind, "", anchor.line(), anchor.column(), anchor.file());
     }
 
+    /**
+     * Builds a {@link SyntaxException} highlighting the offending leading whitespace prefix on
+     * {@code first}'s line using {@link LayoutConfig#indentErrorCode()}.
+     *
+     * @param first   first non-trivia token on the mis-indented line
+     * @param space   leading whitespace slice from column {@code 0} up to {@code first.column()}
+     * @param message actionable explanation of the indentation error
+     * @return new syntax exception anchored at column {@code 0} of the offending line
+     */
     private SyntaxException indentError(Token first, String space, String message) {
         return new SyntaxException(
                 new Token(TokenKind.INVALID, space, first.line(), 0, first.file()),

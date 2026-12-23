@@ -15,6 +15,7 @@ import java.nio.file.Path;
  * cannot inject terminal escape sequences.</p>
  */
 final class DiagnosticFormatter {
+    /** Prevents instantiation of this static utility class. */
     private DiagnosticFormatter() {}
 
     /**

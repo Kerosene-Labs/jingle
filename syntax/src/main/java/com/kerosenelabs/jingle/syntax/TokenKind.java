@@ -4,7 +4,7 @@ package com.kerosenelabs.jingle.syntax;
  * Classification of lexical and synthetic layout tokens produced from Jingle source code.
  *
  * <p>{@link #INDENT} and {@link #DEDENT} are synthetic block markers emitted by
- * {@link IndentationLayout}; they are not emitted directly by {@link JingleLexer}.</p>
+ * {@link IndentationLayout}; they are not emitted directly by {@link Scanner}.</p>
  */
 public enum TokenKind {
     /** Language keyword such as {@code resource}, {@code access}, {@code endpoint}, or {@code return}. */
@@ -19,7 +19,7 @@ public enum TokenKind {
     STRING,
     /** User-defined identifier such as a resource, field, function, or variable name. */
     NAME,
-    /** Single-character punctuation symbol: {@code { } [ ] : , + ( )}. */
+    /** Single-character punctuation symbol configured by {@link LexerRules#punctuation()} (by default {@code { } [ ] : , + ( )}). */
     SYMBOL,
     /** Line comment beginning with {@code #} and running to end of line. */
     COMMENT,

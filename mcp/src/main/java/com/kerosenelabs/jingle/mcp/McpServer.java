@@ -28,7 +28,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-/** Resolve the app independently for each call unless the operator pinned a directory at startup. */
+/**
+ * Read-only Model Context Protocol (MCP) server speaking newline-delimited JSON-RPC 2.0 over stdio
+ * (protocol version {@value #PROTOCOL_VERSION}, maximum input line size 8 MiB).
+ *
+ * <p>Resolves the Jingle application directory independently on every tool call unless the operator
+ * pinned a project root at startup via the constructor.
+ */
 public final class McpServer {
     private static final String PROTOCOL_VERSION = "2025-11-25";
     static final int MAX_LINE_BYTES = 8 * 1024 * 1024;
@@ -59,6 +65,13 @@ public final class McpServer {
             new Tool("call_hierarchy", "Show direct incoming and outgoing calls with argument dependencies and branch conditions.", SYMBOL),
             new Tool("preview_rename", "Check a rename and return proposed edits without writing files.", SYMBOL, NEW_NAME));
 
+    /**
+     * Validates that {@code files} is a non-empty JSON object mapping safe project-relative paths
+     * under {@code resources/} or {@code types/} to string contents.
+     *
+     * @param files candidate {@code files} argument node
+     * @return {@code true} if every entry key and value satisfies the source-file constraints
+     */
     private static boolean validFiles(JsonNode files) {
         if (!files.isObject() || files.isEmpty()) return false;
         for (var entry : files.properties()) {
@@ -69,18 +82,53 @@ public final class McpServer {
         return true;
     }
 
+    /**
+     * Schema and validator definition for a single MCP tool argument.
+     *
+     * @param name     JSON property name
+     * @param required whether the argument must be present
+     * @param schema   JSON Schema snippet describing the argument
+     * @param valid    predicate validating the argument value at runtime
+     */
     private record Argument(String name, boolean required, Map<String, Object> schema, Predicate<JsonNode> valid) {
+        /**
+         * Creates a non-empty string argument definition.
+         *
+         * @param name        JSON property name
+         * @param description human-readable schema description
+         * @param required    whether the argument is required
+         * @return configured string {@link Argument}
+         */
         static Argument text(String name, String description, boolean required) {
             return new Argument(name, required, Map.of("type", "string", "minLength", 1, "description", description),
                     value -> value.isTextual() && !value.textValue().isEmpty());
         }
     }
 
+    /**
+     * Metadata, input validation, and JSON Schema descriptor for one read-only MCP tool.
+     *
+     * @param name        MCP tool name
+     * @param description human-readable tool summary
+     * @param arguments   accepted arguments in schema order
+     */
     private record Tool(String name, String description, List<Argument> arguments) {
+        /**
+         * Creates a tool descriptor from vararg {@link Argument} definitions.
+         *
+         * @param name        MCP tool name
+         * @param description human-readable tool summary
+         * @param arguments   accepted arguments
+         */
         Tool(String name, String description, Argument... arguments) {
             this(name, description, List.of(arguments));
         }
 
+        /**
+         * Returns a copy of this tool with the required {@code project} path argument prepended.
+         *
+         * @return project-scoped tool definition
+         */
         Tool withProject() {
             var scoped = new ArrayList<Argument>();
             scoped.add(PROJECT);
@@ -88,6 +136,13 @@ public final class McpServer {
             return new Tool(name, description, List.copyOf(scoped));
         }
 
+        /**
+         * Verifies that {@code args} is a JSON object containing every required argument, no unknown
+         * properties, and values accepted by each argument's validator.
+         *
+         * @param args incoming tool arguments object
+         * @return {@code true} if {@code args} strictly conforms to this tool's schema
+         */
         boolean accepts(JsonNode args) {
             if (!args.isObject()) return false;
             int count = 0;
@@ -100,6 +155,12 @@ public final class McpServer {
             return count == args.size();
         }
 
+        /**
+         * Serializes this tool into the MCP {@code tools/list} descriptor object with
+         * {@code readOnlyHint=true} and {@code openWorldHint=false}.
+         *
+         * @return MCP tool descriptor map
+         */
         Map<String, Object> descriptor() {
             var properties = new LinkedHashMap<String, Object>();
             for (var arg : arguments) properties.put(arg.name(), arg.schema());
@@ -190,6 +251,17 @@ public final class McpServer {
         }
     }
 
+    /**
+     * Validates and dispatches a single JSON-RPC 2.0 MCP message.
+     *
+     * <p>Handles {@code initialize}, {@code notifications/initialized}, {@code ping},
+     * {@code tools/list}, and {@code tools/call}. Returns JSON-RPC errors {@code -32600} for invalid
+     * requests or uninitialized sessions, {@code -32601} for unknown methods, and {@code -32602} for
+     * unknown tools or invalid parameters/project paths.
+     *
+     * @param request decoded JSON-RPC message node
+     * @return JSON-RPC response node, or {@code null} for notifications
+     */
     private JsonNode dispatch(JsonNode request) {
         JsonNode id = request.get("id");
         if (!"2.0".equals(request.path("jsonrpc").asText()) || !request.path("method").isTextual()
@@ -273,6 +345,17 @@ public final class McpServer {
         }
     }
 
+    /**
+     * Executes static-analysis MCP tools ({@code check_project}, {@code check_changes},
+     * {@code analyze_project}, {@code list_symbols}, {@code analyze_impact}, {@code call_hierarchy},
+     * and {@code preview_rename}) against a loaded snapshot.
+     *
+     * @param id       JSON-RPC request ID
+     * @param name     MCP tool name
+     * @param args     validated tool arguments
+     * @param snapshot loaded project snapshot
+     * @return MCP {@code tools/call} response node
+     */
     private JsonNode analyze(JsonNode id, String name, JsonNode args, Sources.Snapshot snapshot) {
         var analysis = new StaticAnalysis(snapshot.program());
         var report = new AnalysisReport(analysis);
@@ -305,6 +388,15 @@ public final class McpServer {
         }
     }
 
+    /**
+     * Wraps {@code data} in an MCP {@code tools/call} result containing both serialized JSON text
+     * content and {@code structuredContent}.
+     *
+     * @param id     JSON-RPC request ID
+     * @param data   payload object to return
+     * @param failed {@code true} to set {@code isError} on the tool result
+     * @return JSON-RPC result node
+     */
     private JsonNode toolResult(JsonNode id, Object data, boolean failed) {
         return rpc.result(id, Map.of("content", List.of(Map.of("type", "text", "text", json.valueToTree(data).toString())),
                 "structuredContent", data, "isError", failed));

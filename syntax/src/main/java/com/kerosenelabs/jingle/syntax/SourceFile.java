@@ -15,7 +15,11 @@ import java.util.Objects;
  * @param content non-null source text of the document
  */
 public record SourceFile(String name, String content) {
-    /** Canonical constructor enforcing non-null source text. */
+    /**
+     * Canonical constructor enforcing non-null source text.
+     *
+     * @throws NullPointerException if {@code content} is {@code null}
+     */
     public SourceFile {
         Objects.requireNonNull(content, "content must not be null");
     }

@@ -27,12 +27,25 @@ final class RequestBuilder {
     private static final ObjectMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
 
+    /** Utility class; not instantiable. */
     private RequestBuilder() {}
 
-    /** Exactly one of input and errors is useful: errors is empty when the request can be sent. */
+    /**
+     * Result of converting a submitted form into an API request. Exactly one of {@code input} or
+     * {@code errors} is populated: {@code errors} is empty when the request can be sent.
+     *
+     * @param input  built {@link Program.Input}, or {@code null} on validation errors
+     * @param errors field-level validation error messages keyed by input name
+     */
     record Built(Program.Input input, Map<String, String> errors) {}
 
+    /** Stackless internal validation error carrying a user-facing field message. */
     private static final class Invalid extends RuntimeException {
+        /**
+         * Creates a validation error without capturing a stack trace.
+         *
+         * @param message user-facing error message
+         */
         Invalid(String message) {
             super(message, null, false, false);
         }
@@ -106,7 +119,12 @@ final class RequestBuilder {
         };
     }
 
-    /** The element type of a list that fits one entry per line, or null for any other type. */
+    /**
+     * Returns the element type of a list that fits one entry per line, or {@code null} for any other type.
+     *
+     * @param type Jingle inspection type name
+     * @return element scalar constant ({@link #TEXT}, {@link #INTEGER}, or {@link #BOOLEAN}), or {@code null}
+     */
     static String lineType(String type) {
         return switch (type) {
             case "List of Text" -> TEXT;
@@ -116,6 +134,15 @@ final class RequestBuilder {
         };
     }
 
+    /**
+     * Converts a raw form field string into a {@link JsonNode} matching {@code input.type()},
+     * handling scalars, line-delimited lists, and strict JSON values.
+     *
+     * @param input operation input metadata
+     * @param raw   raw submitted form string
+     * @return parsed JSON node
+     * @throws Invalid if the value is missing, malformed, or not valid JSON
+     */
     private static JsonNode value(Inspection.Input input, String raw) {
         String type = input.type();
         if (type.equals(TEXT) || type.equals(INTEGER) || type.equals(BOOLEAN)
@@ -138,6 +165,15 @@ final class RequestBuilder {
         }
     }
 
+    /**
+     * Parses a scalar form string into a Jackson {@link JsonNode}.
+     *
+     * @param type    scalar inspection type name
+     * @param raw     raw submitted string
+     * @param problem error message to report on invalid format
+     * @return scalar JSON node
+     * @throws Invalid if {@code raw} does not match {@code type} or overflows {@code long}
+     */
     private static JsonNode scalar(String type, String raw, String problem) {
         var nodes = JsonNodeFactory.instance;
         try {

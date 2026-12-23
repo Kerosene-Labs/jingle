@@ -66,7 +66,13 @@ public final class AuthStore {
 
     private final JdbcStorage storage;
 
-    /** Public user projection—never contains a password hash. */
+    /**
+     * Public user projection—never contains a password hash.
+     *
+     * @param id    unique user UUID string
+     * @param email normalized lowercase email address
+     * @param role  normalized lowercase role name (for example {@code "user"} or {@code "admin"})
+     */
     public record User(String id, String email, String role) {}
 
     /**
@@ -78,7 +84,11 @@ public final class AuthStore {
         this.storage = storage;
     }
 
-    /** Create {@code _jingle_users} and {@code _jingle_sessions} if they do not already exist. */
+    /**
+     * Creates {@code _jingle_users} and {@code _jingle_sessions} if they do not already exist.
+     *
+     * @throws IOException if the database connection or DDL execution fails
+     */
     public void initialize() throws IOException {
         try (var db = storage.openConnection(true)) {
             ensureTables(storage.dsl(db));
@@ -329,6 +339,13 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Returns whether {@code failure} or any cause in its chain indicates missing auth tables or an
+     * unopened/missing SQLite database file.
+     *
+     * @param failure exception thrown during a database query
+     * @return {@code true} if the failure represents missing auth storage rather than a hard error
+     */
     private static boolean isMissingAuthTable(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             String msg = cause.getMessage();
@@ -344,15 +361,34 @@ public final class AuthStore {
         return false;
     }
 
+    /**
+     * Deletes a single session row matching the SHA-256 token hash.
+     *
+     * @param sql       active jOOQ context
+     * @param tokenHash lowercase hex SHA-256 digest of the raw session token
+     */
     private static void deleteSessionRow(DSLContext sql, String tokenHash) {
         sql.deleteFrom(SESSIONS).where(SESSION_TOKEN_HASH.eq(tokenHash)).execute();
     }
 
+    /**
+     * Attempts to trim and lowercase an email address, returning {@code null} if invalid.
+     *
+     * @param email candidate email string
+     * @return normalized email, or {@code null} if null, blank, longer than 254 chars, or missing {@code '@'}
+     */
     private static String tryNormalizeEmail(String email) {
         if (email == null || email.isBlank() || email.length() > 254 || !email.contains("@")) return null;
         return email.strip().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * Trims and lowercases an email address, throwing if it fails basic validity checks.
+     *
+     * @param email candidate email string
+     * @return normalized email address
+     * @throws IllegalArgumentException if {@code email} is null, blank, over 254 characters, or lacks {@code '@'}
+     */
     private static String normalizeEmail(String email) {
         String normalized = tryNormalizeEmail(email);
         if (normalized == null) {
@@ -361,6 +397,12 @@ public final class AuthStore {
         return normalized;
     }
 
+    /**
+     * Runs a PBKDF2 derivation against random dummy salt/hash bytes to equalize timing on unknown
+     * users or malformed emails and avoid account-enumeration side channels.
+     *
+     * @param password plaintext password supplied during authentication
+     */
     private static void dummyVerify(String password) {
         byte[] derived = pbkdf2(password, DUMMY_SALT, ITERATIONS, KEY_BITS);
         MessageDigest.isEqual(DUMMY_HASH, derived);
@@ -412,6 +454,17 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Derives a key using {@code PBKDF2WithHmacSHA256}, clearing the temporary char buffer and
+     * {@link PBEKeySpec} password copy in a {@code finally} block.
+     *
+     * @param password   plaintext password
+     * @param salt       random salt bytes
+     * @param iterations PBKDF2 iteration count
+     * @param keyBits    derived key length in bits
+     * @return derived key bytes
+     * @throws IllegalStateException if {@code PBKDF2WithHmacSHA256} is unavailable in the JVM
+     */
     private static byte[] pbkdf2(String password, byte[] salt, int iterations, int keyBits) {
         char[] chars = password.toCharArray();
         var spec = new PBEKeySpec(chars, salt, iterations, keyBits);
@@ -425,6 +478,13 @@ public final class AuthStore {
         }
     }
 
+    /**
+     * Computes a lowercase hexadecimal SHA-256 digest of UTF-8 encoded {@code value}.
+     *
+     * @param value input text (for example a raw opaque session token)
+     * @return 64-character lowercase hex digest
+     * @throws IllegalStateException if {@code SHA-256} is unavailable in the JVM
+     */
     private static String sha256(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));

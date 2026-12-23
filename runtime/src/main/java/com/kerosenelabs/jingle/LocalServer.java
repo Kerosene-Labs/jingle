@@ -251,6 +251,15 @@ final class LocalServer extends RequestHandler {
         return true;
     }
 
+    /**
+     * Installs the transport error handler, registers the JVM shutdown hook, logs listener startup,
+     * and blocks inside {@code KindlingServer.serve(SSLServerSocket)}.
+     *
+     * @param server   active Kindling server instance
+     * @param listener bound TLS server socket
+     * @param bound    formatted {@code host:port} string for logging
+     * @throws IOException if the underlying socket accept loop fails
+     */
     private void serveLogged(KindlingServer server, SSLServerSocket listener, String bound) throws IOException {
         long started = System.nanoTime();
         server.setErrorHandler(new TransportErrors());
@@ -261,6 +270,12 @@ final class LocalServer extends RequestHandler {
 
     /** Failures outside {@link #handle}. Their messages can quote the client, so only the log's safe fields are kept. */
     private final class TransportErrors implements ErrorHandler {
+        /**
+         * Logs a malformed HTTP request rejected before routing and returns a structured JSON error.
+         *
+         * @param error rejection or parse exception
+         * @return JSON error response matching the rejected HTTP status
+         */
         @Override
         public HttpResponse onMalformedRequest(Exception error) {
             String id = workerId(Thread.currentThread());
@@ -270,6 +285,13 @@ final class LocalServer extends RequestHandler {
                     : status.name().toLowerCase(Locale.ROOT), status == HttpStatus.UNAUTHORIZED && access != null);
         }
 
+        /**
+         * Logs an uncaught failure thrown outside normal handler dispatch and returns a generic 500 JSON error.
+         *
+         * @param request incoming HTTP request (may be partially populated)
+         * @param error   uncaught throwable
+         * @return 500 JSON error response
+         */
         @Override
         public HttpResponse onHandlerFailure(HttpRequest request, Throwable error) {
             String id = workerId(Thread.currentThread());
@@ -277,13 +299,24 @@ final class LocalServer extends RequestHandler {
             return failure(id, HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", false);
         }
 
+        /**
+         * Logs a connection-level I/O failure occurring during TLS handshake, read, or write.
+         *
+         * @param phase transport connection phase where the failure occurred
+         * @param error I/O failure
+         */
         @Override
         public void onConnectionFailure(ConnectionPhase phase, IOException error) {
             log.connectionFailed(workerId(Thread.currentThread()), phase.name().toLowerCase(Locale.ROOT), error);
         }
     }
 
-    /** Kindling names each worker req:UUID. Sharing that ID ties a failed response write to its request. */
+    /**
+     * Extracts the request correlation ID from a Kindling worker thread name ({@code req:UUID}).
+     *
+     * @param worker active worker thread
+     * @return extracted UUID suffix, or the raw thread name if unprefixed
+     */
     private static String workerId(Thread worker) {
         String name = worker.getName();
         return name.startsWith("req:") ? name.substring(4) : name;
@@ -312,6 +345,16 @@ final class LocalServer extends RequestHandler {
         }
     }
 
+    /**
+     * Routes an incoming request across shared-access checks, built-in {@code /api/auth/*},
+     * {@code /api/_audit}, {@code /openapi.json}, {@code /web/*}, and the Jingle JSON API.
+     *
+     * @param request incoming HTTP request
+     * @param id      request correlation ID
+     * @param method  HTTP method name
+     * @param started monotonic start timestamp from {@link System#nanoTime()}
+     * @return dispatched HTTP response
+     */
     private HttpResponse dispatch(HttpRequest request, String id, String method, long started) {
         if (access != null && !access.accepts(request.getHeader("Authorization"))) {
             log.webRequest(id, method, null, 401, System.nanoTime() - started);
@@ -452,6 +495,14 @@ final class LocalServer extends RequestHandler {
         }
     }
 
+    /**
+     * Resolves the caller {@link Program.Principal} from a session token, falling back to an
+     * implicit {@code admin} principal when {@link SharedAccess} is enabled with zero configured users.
+     *
+     * @param request incoming HTTP request
+     * @return authenticated or anonymous principal
+     * @throws IOException if session lookup fails
+     */
     private Program.Principal resolvePrincipal(HttpRequest request) throws IOException {
         AuthStore auth = authSupplier.get();
         String token = AuthHandler.extractToken(request);
@@ -467,6 +518,12 @@ final class LocalServer extends RequestHandler {
         return Program.Principal.ANONYMOUS;
     }
 
+    /**
+     * Returns whether every declared API route requires authentication (used to decide whether
+     * {@code /openapi.json} requires a signed-in caller).
+     *
+     * @return {@code true} if at least one route exists and none are marked {@code public}
+     */
     private boolean allRoutesProtected() {
         if (programSupplier == null) return false;
         Program current = programSupplier.get();
@@ -475,6 +532,12 @@ final class LocalServer extends RequestHandler {
         return !routes.isEmpty() && routes.stream().noneMatch(r -> "public".equals(r.access()));
     }
 
+    /**
+     * Canonically parses and percent-decodes the path portion of {@code target} into segments.
+     *
+     * @param target raw request target (may include query string)
+     * @return decoded segment list, or {@code null} if {@code target} is null or malformed
+     */
     private static List<String> decodedPathSegments(String target) {
         if (target == null) return null;
         int q = target.indexOf('?');
@@ -486,6 +549,19 @@ final class LocalServer extends RequestHandler {
         }
     }
 
+    /**
+     * Dispatches an authorized {@code /web} request after verifying same-origin CSRF rules on
+     * non-GET requests.
+     *
+     * @param activeUi  active web console UI
+     * @param id        request correlation ID
+     * @param method    HTTP method name
+     * @param target    raw request target
+     * @param request   incoming HTTP request
+     * @param principal resolved caller principal
+     * @param started   monotonic start timestamp from {@link System#nanoTime()}
+     * @return HTTP response produced for the web UI
+     */
     private HttpResponse handleWeb(WebUi activeUi, String id, String method, String target,
                                    HttpRequest request, Program.Principal principal, long started) {
         String route = webRoute(target);
@@ -504,8 +580,22 @@ final class LocalServer extends RequestHandler {
         }
     }
 
+    /**
+     * Pairs an HTTP numeric status code with the materialized Kindling {@link HttpResponse}.
+     *
+     * @param status numeric HTTP status code
+     * @param http   materialized Kindling response
+     */
     private record Sent(int status, HttpResponse http) {}
 
+    /**
+     * Converts a transport-neutral {@link WebResponse} into a Kindling {@link HttpResponse} with
+     * request ID, {@code nosniff}, and optional {@code no-store} and HSTS headers.
+     *
+     * @param id  request correlation ID
+     * @param web response emitted by {@link WebUi}
+     * @return paired status code and HTTP response
+     */
     private Sent webResponse(String id, WebResponse web) {
         var headers = new HashMap<>(web.headers());
         headers.put(REQUEST_ID, id);
@@ -519,16 +609,34 @@ final class LocalServer extends RequestHandler {
         return new Sent(web.status(), builder.build());
     }
 
+    /**
+     * Checks {@code Sec-Fetch-Site}, {@code Origin}, and {@code Host} via {@link SharedAccess#allowsWrite}.
+     *
+     * @param request incoming HTTP request
+     * @return {@code true} if the write request is permitted
+     */
     private static boolean allowsSharedWrite(HttpRequest request) {
         return SharedAccess.allowsWrite(request.getHeader("Sec-Fetch-Site"), request.getHeader("Origin"),
                 request.getHeader("Host"));
     }
 
+    /**
+     * Returns whether the request includes browser origin metadata ({@code Origin} or
+     * {@code Sec-Fetch-Site: same-origin}).
+     *
+     * @param request incoming HTTP request
+     * @return {@code true} if browser origin metadata is present
+     */
     private static boolean hasBrowserOrigin(HttpRequest request) {
         return request.getHeader("Origin") != null || "same-origin".equals(request.getHeader("Sec-Fetch-Site"));
     }
 
-    /** Maps a web UI request target to a static category so raw paths, parameters and queries never enter logs. */
+    /**
+     * Maps a web UI request target to a static category so raw paths, parameters, and queries never enter logs.
+     *
+     * @param target raw request target
+     * @return sanitized static route label
+     */
     static String webRoute(String target) {
         if (target == null) return "/web/*";
         int query = target.indexOf('?');
@@ -548,7 +656,14 @@ final class LocalServer extends RequestHandler {
         };
     }
 
-    /** Runtime failures carry the ID in the body. A body returned by Jingle source stays exactly as written. */
+    /**
+     * Returns the JSON response body for {@code outcome}, attaching {@code requestId} only on
+     * runtime failures so user-defined response bodies stay untouched.
+     *
+     * @param id      request correlation ID
+     * @param outcome evaluated program outcome
+     * @return response body map
+     */
     private static Map<String, Object> body(String id, Program.Outcome outcome) {
         if (outcome.failure() == null) return outcome.response().body();
         var body = new LinkedHashMap<>(outcome.response().body());
@@ -556,6 +671,12 @@ final class LocalServer extends RequestHandler {
         return body;
     }
 
+    /**
+     * Maps a {@link WebResponse.Content} enum value to Kindling's {@link MimeType}.
+     *
+     * @param content web response content category
+     * @return matching Kindling MIME type
+     */
     private static MimeType mimeType(WebResponse.Content content) {
         return switch (content) {
             case HTML -> MimeType.TEXT_HTML;
@@ -564,6 +685,13 @@ final class LocalServer extends RequestHandler {
         };
     }
 
+    /**
+     * Maps a numeric HTTP status code to Kindling's {@link HttpStatus}.
+     *
+     * @param status numeric HTTP status code
+     * @return matching Kindling status enum
+     * @throws IllegalStateException if {@code status} is not in the supported set
+     */
     private static HttpStatus status(int status) {
         return switch (status) {
             case 200 -> HttpStatus.OK;
@@ -584,6 +712,12 @@ final class LocalServer extends RequestHandler {
         };
     }
 
+    /**
+     * Builds standard {@code no-store} security headers for this server's current HSTS mode.
+     *
+     * @param id request correlation ID
+     * @return mutable response header map
+     */
     private HashMap<String, String> responseHeaders(String id) {
         return responseHeaders(id, true, hsts);
     }
@@ -616,6 +750,15 @@ final class LocalServer extends RequestHandler {
         return headers;
     }
 
+    /**
+     * Builds a structured JSON error response using this server's current HSTS mode.
+     *
+     * @param id             request correlation ID
+     * @param status         HTTP error status
+     * @param code           machine-readable error code
+     * @param basicChallenge {@code true} to emit {@code WWW-Authenticate} on 401 responses
+     * @return JSON error response
+     */
     private HttpResponse failure(String id, HttpStatus status, String code, boolean basicChallenge) {
         return failure(id, status, code, true, basicChallenge, hsts);
     }

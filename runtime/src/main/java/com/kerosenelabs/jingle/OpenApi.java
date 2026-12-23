@@ -10,6 +10,7 @@ import java.util.Map;
  * Generates an OpenAPI 3.1.0 document directly from a checked Jingle {@link Inspection}.
  */
 final class OpenApi {
+    /** Utility class; not instantiable. */
     private OpenApi() {}
 
     /**
@@ -61,6 +62,13 @@ final class OpenApi {
         return doc;
     }
 
+    /**
+     * Converts a single {@link Inspection.Operation} into an OpenAPI Operation Object.
+     *
+     * @param route   inspected route metadata
+     * @param choices map of field name to allowed enum values for the route's resource
+     * @return OpenAPI operation map
+     */
     private static Map<String, Object> operation(Inspection.Operation route, Map<String, List<String>> choices) {
         var op = new LinkedHashMap<String, Object>();
         if (route.resource() != null) op.put("tags", List.of(route.resource()));
@@ -104,6 +112,13 @@ final class OpenApi {
         return op;
     }
 
+    /**
+     * Converts a Jingle type name (including {@code List of ...} and scalar formats) into an OpenAPI
+     * JSON Schema map.
+     *
+     * @param type Jingle type name
+     * @return OpenAPI schema map
+     */
     private static Map<String, Object> schema(String type) {
         if (type.startsWith("List of ")) {
             return Map.of("type", "array", "items", schema(type.substring("List of ".length())));

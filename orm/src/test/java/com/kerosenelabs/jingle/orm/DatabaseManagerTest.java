@@ -11,7 +11,19 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests non-destructive schema synchronization ({@link JdbcStorage#sync}), retired column
+ * preservation, safety backups, destructive-change refusals, and portable JSON backup/restore.
+ */
 class DatabaseManagerTest {
+    /**
+     * Verifies that removing a column retires rather than drops it, dry-run planning
+     * reports pending actions without mutating schema, applying sync creates a backup,
+     * and re-adding the column restores its preserved data.
+     *
+     * @param dir temporary directory for the SQLite database and generated backups
+     * @throws Exception if storage operations fail unexpectedly
+     */
     @Test
     void neverDropSyncPreservesRemovedColumnsAndRestoresThem(@TempDir Path dir) throws Exception {
         Path dbFile = dir.resolve("app.sqlite");
@@ -64,6 +76,14 @@ class DatabaseManagerTest {
         }
     }
 
+    /**
+     * Verifies that adding a required column without a default to a non-empty table is
+     * refused with an actionable message, and that {@link JdbcStorage#restore} saves a
+     * safety backup before replacing the database.
+     *
+     * @param dir temporary directory for the SQLite database and backups
+     * @throws Exception if storage operations fail unexpectedly
+     */
     @Test
     void refusesRequiredFieldWithoutDefaultOnNonEmptyTableAndSupportsBackupRestore(@TempDir Path dir) throws Exception {
         Path dbFile = dir.resolve("app.sqlite");
@@ -96,6 +116,14 @@ class DatabaseManagerTest {
         }
     }
 
+    /**
+     * Verifies portable JSON backup ({@code jingle-backup-v1}) and restore into a fresh
+     * database, preserving row values (including booleans) and {@code _jingle_audit_log}
+     * entries with actor metadata.
+     *
+     * @param dir temporary directory for both SQLite databases and the JSON export
+     * @throws Exception if storage or file operations fail unexpectedly
+     */
     @Test
     void portableJsonBackupAndRestorePreservesRowsAndAuditLog(@TempDir Path dir) throws Exception {
         Path dbFile = dir.resolve("app.sqlite");

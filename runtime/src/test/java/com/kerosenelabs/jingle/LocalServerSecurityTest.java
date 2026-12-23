@@ -17,10 +17,27 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Security tests for {@link LocalServer} and {@link LiveProgram}, covering fail-closed
+ * stateless routes, percent-decoded auth checks, CSRF/origin validation, {@code /api/_audit}
+ * admin gating, brute-force lockout, log redaction, and symlink refusal.
+ */
 class LocalServerSecurityTest {
+    /** Shared Jackson mapper for JSON responses and log parsing. */
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Temporary directory for SQLite databases and symlink test fixtures. */
     @TempDir Path temp;
 
+    /**
+     * Constructs a parsed {@link HttpRequest} from raw HTTP/1.1 request components.
+     *
+     * @param method  HTTP method verb
+     * @param path    request target URI
+     * @param headers optional CRLF-terminated header lines
+     * @param body    optional UTF-8 request body
+     * @return parsed {@link HttpRequest}
+     * @throws Exception if Kindling fails to parse the constructed request
+     */
     private static HttpRequest req(String method, String path, String headers, String body) throws Exception {
         String content = body == null ? "" : body;
         String raw = method + " " + path + " HTTP/1.1\r\n"
@@ -30,12 +47,25 @@ class LocalServerSecurityTest {
         return new HttpRequest(new ByteArrayInputStream(raw.getBytes(StandardCharsets.UTF_8)));
     }
 
+    /**
+     * Extracts the raw response body following the HTTP header separator ({@code \r\n\r\n}).
+     *
+     * @param res Kindling HTTP response
+     * @return body substring, or empty string if no separator is present
+     */
     private static String bodyOf(com.kerosenelabs.kindling.HttpResponse res) {
         String raw = res.toString();
         int split = raw.indexOf("\r\n\r\n");
         return split < 0 ? "" : raw.substring(split + 4);
     }
 
+    /**
+     * Verifies that non-persistent routes with default authenticated access, {@code /web},
+     * and {@code /openapi.json} (including percent-encoded variants) fail closed with 401
+     * even when no database or auth store is configured.
+     *
+     * @throws Exception if constructing or handling the test requests fails
+     */
     @Test
     void statelessProtectedRoutesFailClosedEvenWithoutDatabase() throws Exception {
         var stateless = Program.parse("""
@@ -58,6 +88,14 @@ class LocalServerSecurityTest {
         assertTrue(server.handle(req("GET", "/%6fpenapi.json", null, null)).toString().startsWith("HTTP/1.1 401"));
     }
 
+    /**
+     * Verifies percent-decoded auth enforcement on {@code /api} and {@code /web}, security
+     * headers without Basic challenges, login content-type/origin/form validation, cookie
+     * CSRF protection, admin-only {@code /api/_audit} with actor recording, brute-force
+     * lockout (503 after 10 failures), and redaction of query secrets from {@link ServerLog}.
+     *
+     * @throws Exception if storage, auth, or HTTP request handling fails unexpectedly
+     */
     @Test
     void enforcesPercentDecodingAuditAdminCsrfRateLimitHeadersAndLogRedaction() throws Exception {
         var program = Program.parse("""
@@ -159,6 +197,12 @@ class LocalServerSecurityTest {
         }
     }
 
+    /**
+     * Verifies that {@link LiveProgram#scan} skips symbolic links pointing outside the
+     * project tree and {@link LiveProgram#sourceFiles} rejects direct symlink arguments.
+     *
+     * @throws Exception if creating the temporary project layout or symlink fails
+     */
     @Test
     void liveProgramIgnoresAndRefusesSymlinks() throws Exception {
         Path project = temp.resolve("proj");

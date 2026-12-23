@@ -5,8 +5,10 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests canonical Jingle source formatting, idempotence, and syntax preservation in {@link Formatter}. */
 class FormatterTest {
 
+    /** Verifies indentation, whitespace, comments, and CRLF line endings are normalized idempotently into valid executable Jingle. */
     @Test
     void normalizesIndentationSpacingCommentsAndLineEndings() {
         String messy = """
@@ -44,6 +46,7 @@ class FormatterTest {
         assertEquals(200, Program.parse(formatted).evaluate("/api/hello/Ada").response().status());
     }
 
+    /** Verifies empty/whitespace-only files collapse to empty output while string literal contents remain untouched and calls tighten spacing. */
     @Test
     void preservesStringsFunctionCallsAndEmptyFiles() {
         assertEquals("", Formatter.format(""));
@@ -69,6 +72,7 @@ class FormatterTest {
         assertEquals(expected, Formatter.format(source));
     }
 
+    /** Verifies {@code Result} and {@code Optional} constructors format without spaces before opening parentheses and remain idempotent. */
     @Test
     void formatsResultAndOptionalConstructorsWithoutExtraSpaces() {
         String source = """

@@ -36,6 +36,12 @@ class LanguageServerFlowTest {
     private static final String IMPORT_LABEL = "import label from \"./lib/labels\"\n";
     private static final String IMPORT_SUMMARY = "import Summary from \"./types/summary\"\n";
 
+    /**
+     * Copies the catalog example project into {@code root}.
+     *
+     * @param root destination directory for the temporary workspace
+     * @throws IOException if walking or copying files fails
+     */
     private static void copyCatalog(Path root) throws IOException {
         Path example = EXAMPLES.resolve("catalog");
         try (var paths = Files.walk(example)) {
@@ -43,7 +49,15 @@ class LanguageServerFlowTest {
         }
     }
 
-    /** One frame, one listen step on the same server: the workspace and lifecycle state persist across calls. */
+    /**
+     * Encodes a single JSON-RPC frame with a {@code Content-Length} header into {@code frames}.
+     *
+     * @param frames buffer accumulating encoded LSP frames
+     * @param id optional request id, or {@code null} for a notification
+     * @param method JSON-RPC method name
+     * @param params request or notification payload
+     * @throws IOException if serialization or writing fails
+     */
     private static void send(ByteArrayOutputStream frames, Object id, String method, Object params) throws IOException {
         var message = JSON.createObjectNode().put("jsonrpc", "2.0").put("method", method);
         if (id != null) {
@@ -55,11 +69,25 @@ class LanguageServerFlowTest {
         frames.write(bytes);
     }
 
-    /** The frames written by the current step, as fresh stdin for the next listen call. */
+    /**
+     * Wraps the currently buffered frames as an {@link InputStream} for a single {@link LanguageServer#listen} call.
+     *
+     * @param frames encoded frame buffer
+     * @return input stream positioned at the start of {@code frames}
+     * @throws IOException if creating the stream fails
+     */
     private static InputStream channel(ByteArrayOutputStream frames) throws IOException {
         return new ByteArrayInputStream(frames.toByteArray());
     }
 
+    /**
+     * Parses any new {@code Content-Length}-framed JSON messages appended to {@code text} since cursor {@code at[0]} and advances {@code at[0]}.
+     *
+     * @param text cumulative UTF-8 output written by the server
+     * @param at single-element cursor holding the last parsed byte/character offset
+     * @return newly parsed JSON-RPC messages
+     * @throws com.fasterxml.jackson.core.JsonProcessingException if a frame body is invalid JSON
+     */
     private static List<JsonNode> parse(String text, int[] at) throws com.fasterxml.jackson.core.JsonProcessingException {
         var results = new ArrayList<JsonNode>();
         int cursor = at[0];
@@ -76,6 +104,14 @@ class LanguageServerFlowTest {
         return results;
     }
 
+    /**
+     * Drives an end-to-end LSP session covering initialization, duplicate-init rejection, document sync, hover, definition,
+     * references, symbols, error validation, call hierarchy, signature help, cross-file diagnostics, rename blocking/execution,
+     * quickfixes, completions, import quickfixes, watched-file refreshes, malformed frames, and graceful shutdown.
+     *
+     * @param temp temporary directory hosting the copied catalog project
+     * @throws Exception if workspace setup or protocol processing fails
+     */
     @Test
     void servesEverySemanticToolOverTheStioLifecycle(@TempDir Path temp) throws Exception {
         Path root = temp.resolve("work");

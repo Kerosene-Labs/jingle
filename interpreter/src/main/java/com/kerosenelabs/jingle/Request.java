@@ -97,7 +97,14 @@ public record Request(List<String> segments, Map<String, String> query) {
         return new Request(List.copyOf(segments), Map.copyOf(query));
     }
 
-    // Decode once, after splitting delimiters. Reject malformed UTF-8 rather than replacing bytes.
+    /**
+     * Percent-decodes a single path segment or query key/value once after delimiter splitting.
+     * Rejects malformed escape sequences and invalid UTF-8 byte sequences rather than substituting replacement characters.
+     *
+     * @param raw encoded component text
+     * @return decoded UTF-8 string
+     * @throws BadInput with {@code invalid_encoding} on truncated escapes, non-hex digits, or invalid UTF-8
+     */
     private static String decode(String raw) {
         if (!raw.contains("%")) {
             return raw;

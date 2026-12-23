@@ -11,7 +11,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Edits to the import lines of one file that otherwise parses. Line numbers are zero-based. */
+/**
+ * Constructs {@link Edit} operations against the import lines of a single Jingle file using
+ * zero-based line and column coordinates.
+ */
 final class ImportEdits {
     private static final Pattern LINE_ENDING = Pattern.compile("\r\n|\r|\n");
     private final String file;
@@ -36,7 +39,13 @@ final class ImportEdits {
         }
     }
 
-    /** Add a line after the last import. Without one, start the imports above the first declaration and its comment. */
+    /**
+     * Creates an edit inserting {@code statement} after the last existing Jingle import, or above the
+     * first declaration (and any leading comment block attached to it) when no imports exist yet.
+     *
+     * @param statement import statement without trailing line ending
+     * @return insertion edit preserving the document's line-ending style
+     */
     Edit insert(String statement) {
         int last = lines.length - 1;
         while (last >= 0 && !isImport(last)) last--;
@@ -47,7 +56,14 @@ final class ImportEdits {
         return edit(new Position(first, 0), new Position(first, 0), statement + eol + eol);
     }
 
-    /** Rewrite the statement on a line. Keep its comment and line ending. */
+    /**
+     * Creates an edit replacing the import statement tokens on zero-based {@code line} while
+     * preserving any trailing comment and line ending.
+     *
+     * @param line      zero-based line index of the import statement
+     * @param statement replacement import statement without trailing line ending
+     * @return replacement edit covering only the code tokens
+     */
     Edit replace(int line, String statement) {
         var code = tokens.get(line).stream().filter(token -> token.kind() != Kind.COMMENT).toList();
         var end = code.getLast();
@@ -55,7 +71,13 @@ final class ImportEdits {
                 new Position(line, end.column() + end.text().length()), statement);
     }
 
-    /** Delete a whole line. The only import also takes the blank line that set it apart. */
+    /**
+     * Creates an edit deleting the entire zero-based {@code line}. When removing the file's only
+     * import, also deletes a single immediately following blank separator line.
+     *
+     * @param line zero-based line index to remove
+     * @return deletion edit with empty replacement text
+     */
     Edit remove(int line) {
         int next = line + 1;
         boolean only = true;
@@ -66,16 +88,35 @@ final class ImportEdits {
         return edit(new Position(line, 0), end, "");
     }
 
-    /** An import from another Jingle file. A Java import is a declaration. */
+    /**
+     * Returns whether zero-based {@code line} begins with a Jingle file import rather than a Java import declaration.
+     *
+     * @param line zero-based line index
+     * @return {@code true} if the line is a Jingle import statement
+     */
     private boolean isImport(int line) {
         var code = tokens.get(line);
         return code.size() > 1 && code.getFirst().text().equals("import") && !code.get(1).text().equals("java");
     }
 
+    /**
+     * Returns whether the first token on zero-based {@code line} is a comment.
+     *
+     * @param line zero-based line index
+     * @return {@code true} if the line starts with a {@link Kind#COMMENT} token
+     */
     private boolean isComment(int line) {
         return !tokens.get(line).isEmpty() && tokens.get(line).getFirst().kind() == Kind.COMMENT;
     }
 
+    /**
+     * Wraps a span and replacement text into an {@link Edit} targeting this document's file path.
+     *
+     * @param start inclusive start position
+     * @param end   exclusive end position
+     * @param text  replacement text
+     * @return constructed {@link Edit}
+     */
     private Edit edit(Position start, Position end, String text) {
         return new Edit(new Span(file, start, end), text);
     }

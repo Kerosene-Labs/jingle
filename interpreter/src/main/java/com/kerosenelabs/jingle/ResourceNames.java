@@ -6,6 +6,7 @@ import java.util.Set;
 
 /** The scaffolder and the project loader must agree before either touches a definition. */
 public final class ResourceNames {
+    /** Reserved supporting file stems under a resource directory that cannot be used as resource names. */
     public static final Set<String> SUPPORT = Set.of("service", "validation", "policy", "events", "errors", "tests");
     private static final Set<String> RESERVED = Set.of("event", "error", "test");
     private static final Map<String, String> SPECIAL = Map.of(
@@ -70,5 +71,6 @@ public final class ResourceNames {
         }
     }
 
+    /** Prevents instantiation of this naming utility. */
     private ResourceNames() {}
 }

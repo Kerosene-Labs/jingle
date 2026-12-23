@@ -17,9 +17,22 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Security and correctness tests for {@link JdbcStorage} and {@link AuthStore}, covering
+ * password/session hardening, constraint-preserving sync, FK-ordered JSON restore,
+ * JDBC URL validation, and custom {@link ClassLoader} driver loading via HikariCP.
+ */
 class JdbcStorageSecurityTest {
+    /** Temporary directory for test SQLite databases, backups, and driver service files. */
     @TempDir Path dir;
 
+    /**
+     * Verifies graceful behavior before schema initialization, password length bounds,
+     * safe handling of blank/malformed emails on login, PBKDF2 iteration bounds, and
+     * eviction of oldest sessions when exceeding the per-user cap of 32.
+     *
+     * @throws Exception if database or auth setup fails unexpectedly
+     */
     @Test
     void hardensAuthPasswordsSessionsAndMissingTables() throws Exception {
         var model = new Storage.Model("Item", "items", true, List.of(
@@ -55,6 +68,14 @@ class JdbcStorageSecurityTest {
         }
     }
 
+    /**
+     * Verifies that {@link JdbcStorage#sync(boolean)} preserves unique and choice
+     * constraints and passes {@link JdbcStorage#validateSchema()}, exports backups with
+     * owner-only POSIX permissions, restores child/parent tables in topological FK order,
+     * records deleted row snapshots in the audit log, and rejects corrupted foreign keys.
+     *
+     * @throws Exception if storage or file operations fail unexpectedly
+     */
     @Test
     void syncPreservesConstraintsPassesValidateSchemaAndChecksFkOrderOnRestore() throws Exception {
         Path dbFile = dir.resolve("sync_fk.sqlite");
@@ -134,6 +155,13 @@ class JdbcStorageSecurityTest {
         }
     }
 
+    /**
+     * Verifies that {@link JdbcStorage#validateJdbcUrl} rejects dangerous MySQL and H2
+     * query/init parameters, and that {@link SQLite#get} fails cleanly when
+     * {@code JINGLE_SQLITE} is unset.
+     *
+     * @throws Exception if URL validation or environment checks fail unexpectedly
+     */
     @Test
     void rejectsUnsafeJdbcUrlsAndExercisesSqliteKvHelper() throws Exception {
         for (String unsafe : List.of(
@@ -155,20 +183,57 @@ class JdbcStorageSecurityTest {
         assertFalse(Files.exists(kv));
     }
 
+    /**
+     * Test {@link java.sql.Driver} delegating {@code jdbc:jingleext:} URLs to SQLite so
+     * tests can verify custom {@link ClassLoader} driver loading through HikariCP.
+     */
     public static final class DelegatingTestDriver implements java.sql.Driver {
+        /** Underlying SQLite JDBC driver instance. */
         private final org.sqlite.JDBC delegate = new org.sqlite.JDBC();
+        /**
+         * Opens a SQLite connection for URLs starting with {@code jdbc:jingleext:}.
+         *
+         * @param url  target JDBC URL
+         * @param info connection properties forwarded to SQLite
+         * @return delegated connection, or {@code null} if {@code url} is not accepted
+         * @throws java.sql.SQLException if SQLite fails to open the connection
+         */
         @Override public java.sql.Connection connect(String url, java.util.Properties info) throws java.sql.SQLException {
             if (!acceptsURL(url)) return null;
             return delegate.connect("jdbc:sqlite:" + url.substring("jdbc:jingleext:".length()), info);
         }
+        /**
+         * Returns {@code true} for URLs beginning with {@code jdbc:jingleext:}.
+         *
+         * @param url JDBC URL to inspect
+         * @return whether this driver handles the URL
+         */
         @Override public boolean acceptsURL(String url) { return url != null && url.startsWith("jdbc:jingleext:"); }
+        /**
+         * Returns an empty array because this delegating driver defines no custom properties.
+         *
+         * @param u JDBC URL
+         * @param i connection properties
+         * @return empty property info array
+         */
         @Override public java.sql.DriverPropertyInfo[] getPropertyInfo(String u, java.util.Properties i) { return new java.sql.DriverPropertyInfo[0]; }
+        /** {@inheritDoc} */
         @Override public int getMajorVersion() { return 1; }
+        /** {@inheritDoc} */
         @Override public int getMinorVersion() { return 0; }
+        /** {@inheritDoc} */
         @Override public boolean jdbcCompliant() { return false; }
+        /** {@inheritDoc} */
         @Override public java.util.logging.Logger getParentLogger() { return java.util.logging.Logger.getGlobal(); }
     }
 
+    /**
+     * Verifies that {@link JdbcStorage} loads an external JDBC driver declared under
+     * {@code META-INF/services/java.sql.Driver} from a custom {@link java.net.URLClassLoader}
+     * and executes CRUD and schema validation through HikariCP.
+     *
+     * @throws Exception if service file creation or storage operations fail
+     */
     @Test
     void loadsExternalJdbcDriverFromCustomClassLoaderViaHikariPool() throws Exception {
         Path svcFile = dir.resolve("svc/META-INF/services/java.sql.Driver");

@@ -13,7 +13,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Order is significant both for direct dependencies and for the resolved classpath. */
+/**
+ * Parsed representation of a {@code jingle.lock} file pinning transitive runtime JAR artifacts.
+ *
+ * <p>Order is significant both for direct dependencies (captured in {@code inputs}) and for the
+ * resolved classpath (captured in the iteration order of {@code jars}).</p>
+ *
+ * @param inputs header fingerprint line in {@code jingle-v1 <sha256>} form representing the ordered
+ *               direct dependencies from {@code jingle.toml}
+ * @param jars   ordered map from validated release JAR coordinates to lowercase 64-character
+ *               hexadecimal SHA-256 digests
+ */
 record DependencyLock(String inputs, Map<String, String> jars) {
     /**
      * Computes the lockfile header fingerprint for the ordered list of direct coordinates.
@@ -46,6 +56,11 @@ record DependencyLock(String inputs, Map<String, String> jars) {
         return new DependencyLock(lines.getFirst(), jars);
     }
 
+    /**
+     * Creates a standard exception for malformed {@code jingle.lock} contents.
+     *
+     * @return new {@link IOException} instructing the user to restore or remove {@code jingle.lock}
+     */
     private static IOException invalid() {
         return new IOException("Invalid jingle.lock. Restore the committed file or remove it to resolve again.");
     }
@@ -86,6 +101,11 @@ record DependencyLock(String inputs, Map<String, String> jars) {
         return HexFormat.of().formatHex(hash.digest());
     }
 
+    /**
+     * Returns a new {@link MessageDigest} instance configured for SHA-256.
+     *
+     * @return SHA-256 message digest
+     */
     private static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");

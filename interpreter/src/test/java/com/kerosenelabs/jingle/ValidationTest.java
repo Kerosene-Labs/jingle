@@ -6,32 +6,61 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests format validation and normalization for {@code Email}, {@code URL},
+ * {@code Timestamp}, and {@code Decimal} values at both helper and endpoint/resource boundaries.
+ */
 class ValidationTest {
 
+    /**
+     * Verifies that well-formed email addresses are accepted unchanged.
+     *
+     * @param email valid email address candidate
+     */
     @ParameterizedTest
     @ValueSource(strings = {"ada@example.com", "a.b+c@sub.domain.co", "user@localhost.local"})
     void acceptsValidEmails(String email) {
         assertEquals(email, Validation.email(email));
     }
 
+    /**
+     * Verifies that blank, malformed, or whitespace-containing email addresses return {@code null}.
+     *
+     * @param email invalid email address candidate
+     */
     @ParameterizedTest
     @ValueSource(strings = {"", "   ", "plain", "a@@b.com", "@b.com", "a@", "a@nodot", "a@.com", "a@b.", "a@b..com", "a b@c.com"})
     void rejectsInvalidEmails(String email) {
         assertNull(Validation.email(email));
     }
 
+    /**
+     * Verifies that {@code http} and {@code https} URLs are accepted unchanged.
+     *
+     * @param url valid URL candidate
+     */
     @ParameterizedTest
     @ValueSource(strings = {"https://example.com", "http://localhost:8080/api?x=1"})
     void acceptsValidUrls(String url) {
         assertEquals(url, Validation.url(url));
     }
 
+    /**
+     * Verifies that empty, non-HTTP(S), dangerous-scheme ({@code javascript:}), or malformed
+     * URLs return {@code null}.
+     *
+     * @param url invalid URL candidate
+     */
     @ParameterizedTest
     @ValueSource(strings = {"", "ftp://example.com", "javascript:alert(1)", "https://", "not a url", "https://ex ample.com"})
     void rejectsInvalidUrls(String url) {
         assertNull(Validation.url(url));
     }
 
+    /**
+     * Verifies ISO-8601 UTC timestamp normalization and {@code Decimal} precision/scale
+     * enforcement (max 15 integer digits, max 4 fractional digits, no scientific notation).
+     */
     @Test
     void validatesAndNormalizesTimestampsAndDecimals() {
         assertEquals("2026-12-20T12:00:00Z", Validation.timestamp("2026-12-20T12:00:00Z"));
@@ -48,6 +77,10 @@ class ValidationTest {
         assertNull(Validation.decimal("abc"));
     }
 
+    /**
+     * Verifies that validated scalar types are enforced on both JSON request body fields
+     * and URL query parameters, returning HTTP 400 with the offending field name on error.
+     */
     @Test
     void validatesQueryAndBodyBoundariesInEndpoints() {
         var program = Program.parse("""
@@ -79,6 +112,10 @@ class ValidationTest {
         assertEquals(400, program.evaluate("/api/lookup?email=invalid").response().status());
     }
 
+    /**
+     * Verifies that persistent resources accept valid validated-scalar column declarations
+     * and defaults while rejecting invalid defaults at parse time.
+     */
     @Test
     void validatesPersistentResourceFieldsAndDefaults() {
         var program = Program.parse("""

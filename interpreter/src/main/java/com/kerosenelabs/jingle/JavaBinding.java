@@ -12,7 +12,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** A call site linked to the exact public static method that an import declares. */
+/**
+ * A call site linked to the exact {@code public static} Java method declared by an {@code import java} statement.
+ *
+ * @param first      string token naming the Java target, used for diagnostics
+ * @param type       declared Jingle return type
+ * @param parameters declared Jingle parameter signatures
+ * @param handle     resolved {@link MethodHandle} for invocation
+ * @param failures   checked exception classes mapped to declared Jingle failure variant names
+ */
 record JavaBinding(Token first, Type type, List<Property> parameters, MethodHandle handle,
                    Map<Class<?>, String> failures) implements Expression {
     /**
@@ -82,10 +90,25 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
         }
     }
 
+    /**
+     * Creates a {@code JGL114} Java-binding diagnostic anchored at {@code site}.
+     *
+     * @param site    declaration token
+     * @param message diagnostic message
+     * @return constructed {@link SourceError}
+     */
     private static SourceError invalid(Token site, String message) {
         return new SourceError(site, "JGL114", message);
     }
 
+    /**
+     * Maps a Jingle type to the raw Java {@link Class} expected in a {@code public static} method signature.
+     *
+     * @param site declaration token for diagnostics
+     * @param type Jingle type to convert
+     * @return corresponding raw Java class
+     * @throws SourceError with {@code JGL114} for unsupported types (objects, {@code Result}, {@code Optional})
+     */
     private static Class<?> raw(Token site, Type type) {
         return switch (type) {
             case Scalar scalar -> scalarClass(scalar, false);
@@ -99,6 +122,13 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
         };
     }
 
+    /**
+     * Maps a Jingle {@link Scalar} to its primitive or boxed Java class.
+     *
+     * @param scalar Jingle scalar type
+     * @param boxed  {@code true} to return {@link Long}/{@link Boolean} for generic list arguments
+     * @return Java class representing {@code scalar}
+     */
     private static Class<?> scalarClass(Scalar scalar, boolean boxed) {
         return switch (scalar) {
             case TEXT, EMAIL, URL, TIMESTAMP, DECIMAL -> String.class;
@@ -107,6 +137,13 @@ record JavaBinding(Token first, Type type, List<Property> parameters, MethodHand
         };
     }
 
+    /**
+     * Verifies that a reflected Java generic return or parameter type matches the declared Jingle type exactly.
+     *
+     * @param expected declared Jingle type
+     * @param actual   reflected Java generic type
+     * @return {@code true} if the types match
+     */
     private static boolean matches(Type expected, java.lang.reflect.Type actual) {
         return switch (expected) {
             case Scalar scalar -> actual == scalarClass(scalar, false);

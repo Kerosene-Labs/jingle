@@ -9,20 +9,44 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@code import java} bindings, overload selection, exception-to-match translation,
+ * exhaustiveness checks, cross-file resolution, and restrictions against shared calls.
+ */
 class JavaBindingTest {
-    /** The declarations inside the resource, so that tests can add to them or split them across files. */
+    /**
+     * Loads the declarations inside the documented {@code whole_number.jgl} example so
+     * tests can extend them or split them across multiple files.
+     *
+     * @return resource body without the outer {@code resource} header
+     * @throws IOException if the example file cannot be read
+     */
     private static String example() throws IOException {
         String resource = Files.readString(Path.of("../docs/examples/numbers/resources/whole_numbers/whole_number.jgl"));
         return resource.substring(resource.indexOf('\n') + 1).indent(-4)
                 .replace("\"/{raw}\"", "\"/whole_numbers/{raw}\"");
     }
 
+    /**
+     * Asserts that parsing {@code source} fails with the expected diagnostic code.
+     *
+     * @param source invalid Jingle source text
+     * @param code   expected diagnostic code
+     * @return the thrown {@link SourceError} for further inspection
+     */
     private static SourceError rejected(String source, String code) {
         var error = assertThrows(SourceError.class, () -> Program.parse(source));
         assertEquals(code, error.diagnostic().code(), error.getMessage());
         return error;
     }
 
+    /**
+     * Verifies exact {@code long} overload resolution, declared exception matching, absence
+     * of a runtime failure when caught by {@code match}, and {@link SemanticModel} metadata
+     * for imported Java symbols and match payload visibility.
+     *
+     * @throws Exception if reading the example file fails
+     */
     @Test
     void matchesTheDeclaredExceptionAndUsesTheExactLongOverload() throws Exception {
         var program = Program.parse(example());
@@ -40,6 +64,12 @@ class JavaBindingTest {
         assertEquals(new SemanticModel.Position(17, 8), payload.visibility().end());
     }
 
+    /**
+     * Verifies that missing, duplicated, or unexpected match arms, un-matched throwing
+     * calls, escaping payload bindings, and matching non-throwing calls are rejected.
+     *
+     * @throws Exception if reading the example or fixture file fails
+     */
     @Test
     void rejectsIncompleteDuplicatedOrDiscardedMatchesAndEscapingPayloads() throws Exception {
         var source = example();
@@ -55,6 +85,13 @@ class JavaBindingTest {
         rejected(source.replace("match parseInteger(raw)", "match maximum(1, 2)"), "JGL115");
     }
 
+    /**
+     * Verifies cross-file resolution of Java imports via {@link Program#parseFiles} and
+     * checks that every success branch in a resource endpoint is validated against its
+     * declared response type ({@code JGL204}).
+     *
+     * @throws Exception if reading the example file fails
+     */
     @Test
     void checksEverySuccessResponseAndResolvesImportsAcrossFiles() throws Exception {
         String text = example();
@@ -81,6 +118,12 @@ class JavaBindingTest {
         assertEquals(2, error.failures().size());
     }
 
+    /**
+     * Verifies that any public static method on the classpath can be imported directly
+     * and that missing classes report {@code JGL114} with a clear diagnostic message.
+     *
+     * @throws Exception if reading the example file fails
+     */
     @Test
     void importsAnyPublicStaticMethodWithoutHostSettings() throws Exception {
         var program = Program.parse(example().replace("java.lang.Math.max", "java.lang.Long.sum"));
@@ -89,6 +132,13 @@ class JavaBindingTest {
         assertTrue(missing.getMessage().contains("example.Missing is not on the classpath"), missing.getMessage());
     }
 
+    /**
+     * Verifies rejection of mismatched Java method signatures, missing {@code fails with}
+     * declarations, wrong argument types, direct/indirect calls in shared initializers,
+     * and duplicate symbol names.
+     *
+     * @throws Exception if reading the example file fails
+     */
     @Test
     void rejectsWrongSignaturesAndIndirectSharedCalls() throws Exception {
         var source = example();
@@ -106,6 +156,10 @@ class JavaBindingTest {
         rejected(source + "let maximum as Text be \"collision\"\n", "JGL110");
     }
 
+    /**
+     * Verifies that imported Java functions can be called from ordinary helper functions
+     * and inside {@code for each} loop bodies.
+     */
     @Test
     void allowsCallsInsideLoopsAndOrdinaryHelpers() {
         var program = Program.parse("""

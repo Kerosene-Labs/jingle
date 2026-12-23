@@ -4,8 +4,10 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests source-snippet diagnostic formatting in both plain and ANSI-colored modes. */
 class DiagnosticFormatTest {
 
+    /** Verifies {@link Main#formatDiagnostic} renders diagnostic code, line snippet, caret pointer, and optional ANSI color codes. */
     @Test
     void formatsSourceSnippetCaretAndHintPlainAndColored() {
         SourceError error;

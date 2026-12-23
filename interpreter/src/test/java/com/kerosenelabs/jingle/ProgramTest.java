@@ -16,8 +16,15 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * End-to-end tests for {@link Program} parsing, routing, percent-decoding, query handling,
+ * type checking, diagnostics, UTF-16 spans, concurrency isolation, text limits, and
+ * {@link SemanticModel} variable visibility ranges.
+ */
 class ProgramTest {
+    /** Base path to the repository's executable documentation examples. */
     private static final Path EXAMPLES = Path.of("../docs/examples");
+    /** Sample public greeting endpoint exercising path, query, local, and branch syntax. */
     private static final String HELLO = """
             endpoint GET "/hello/{who}"
                 allow public
@@ -30,6 +37,12 @@ class ProgramTest {
                     return {"value": "Hi " + who, "formal": formal} with 200
             """;
 
+    /**
+     * Executes the documented {@code health.jgl} and {@code greeting.jgl} examples and
+     * verifies both matching responses and 404 handling for missing or unprefixed paths.
+     *
+     * @throws Exception if reading the example files fails
+     */
     @Test
     void runsBothDocumentedPrograms() throws Exception {
         var health = Program.parse(Files.readString(EXAMPLES.resolve("greeting/resources/health/health.jgl")));
@@ -45,6 +58,11 @@ class ProgramTest {
         assertEquals(404, greeting.get("/").status());
     }
 
+    /**
+     * Verifies single-pass percent-decoding of path and query values, literal {@code +}
+     * preservation in paths, form-style {@code +} decoding in queries, and rejection of
+     * malformed or duplicate query parameters.
+     */
     @Test
     void decodesOnlyOnceAndKeepsPathPlusLiteral() {
         var app = Program.parse(HELLO.replace("\n", "\r\n"));
@@ -64,6 +82,10 @@ class ProgramTest {
         assertEquals(400, echo.get("/api/").status());
     }
 
+    /**
+     * Verifies typed numeric comparisons, nested {@code if}/{@code else} branches, and
+     * strict 64-bit signed integer path parameter parsing.
+     */
     @Test
     void interpretsBothSidesOfTypedComparisonsAndNestedBranches() {
         var app = Program.parse("""
@@ -87,6 +109,10 @@ class ProgramTest {
         assertEquals(400, app.get("/api/+1").status());
     }
 
+    /**
+     * Verifies string escapes, Unicode characters, inline comments, optional trailing
+     * newline, and {@link Inspection} route path normalization.
+     */
     @Test
     void handlesEscapesUnicodeCommentsAndOptionalFinalNewline() {
         var app = Program.parse("""
@@ -100,6 +126,13 @@ class ProgramTest {
         assertEquals("/api/hello/{who}", Inspection.of(Program.parse(HELLO)).routes().getFirst().path());
     }
 
+    /**
+     * Verifies that missing, malformed, duplicate, unknown, or unsafe path/query request
+     * targets return HTTP 400 with the expected error code.
+     *
+     * @param target raw request target URI
+     * @param code   expected JSON failure code
+     */
     @ParameterizedTest
     @CsvSource({
             "/api/hello/A,missing_input",
@@ -126,6 +159,16 @@ class ProgramTest {
         assertEquals(code, result.body().get("code"));
     }
 
+    /**
+     * Verifies that invalid fixture files report the expected diagnostic code, line, and
+     * column of the offending token.
+     *
+     * @param fixture base name of the file under {@code ../fixtures/invalid/}
+     * @param code    expected Jingle diagnostic code
+     * @param line    expected 1-based line number
+     * @param column  expected 1-based column number
+     * @throws Exception if reading the fixture file fails
+     */
     @ParameterizedTest
     @CsvSource({"unknown-name,JGL108,4,22", "ambiguous,JGL103,6,14",
             "reserved-name,JGL001,1,5"})
@@ -137,6 +180,13 @@ class ProgramTest {
         assertEquals(column, problem.column());
     }
 
+    /**
+     * Verifies that empty sources, unclosed strings, invalid escapes, and duplicate path
+     * parameters fail with their expected diagnostic codes.
+     *
+     * @param header header snippet to parse (with a valid body appended for endpoints)
+     * @param code   expected diagnostic code
+     */
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
             ``                        | JGL001
@@ -151,6 +201,12 @@ class ProgramTest {
         assertEquals(code, error.diagnostic().code());
     }
 
+    /**
+     * Verifies that endpoints missing a body or lacking 4-space indentation fail with
+     * {@code JGL003}.
+     *
+     * @param source invalid endpoint snippet
+     */
     @ParameterizedTest
     @ValueSource(strings = {"endpoint GET \"/\"", "endpoint POST \"/\"",
             "endpoint GET \"/\"\nallow public\nreturn {} with 200"})
@@ -159,6 +215,10 @@ class ProgramTest {
         assertEquals("JGL003", error.diagnostic().code());
     }
 
+    /**
+     * Verifies that diagnostic columns and lengths are reported in UTF-16 code units
+     * following non-BMP emoji characters on CRLF lines.
+     */
     @Test
     void reportsUtf16ColumnsAndSpansAfterNonBmpTextOnCrLfLines() {
         String prefix = "    return {\"👋\": ";
@@ -170,6 +230,10 @@ class ProgramTest {
         assertEquals(4, problem.length());
     }
 
+    /**
+     * Verifies that exponential string doubling fails with HTTP 500 {@code text_limit}
+     * only when the expanding branch is actually taken.
+     */
     @Test
     void limitsTextExpansionAndOnlyEvaluatesTheChosenBranch() {
         StringBuilder source = new StringBuilder("""
@@ -190,6 +254,10 @@ class ProgramTest {
         }
     }
 
+    /**
+     * Verifies that declaration keywords are consistently rejected as {@code let} binding
+     * names ({@code JGL001}) and route path parameter names ({@code JGL101}).
+     */
     @Test
     void consistentlyReservesDeclarationKeywordsInBindingsAndPathParameters() {
         for (var word : new String[]{"resource", "type", "has", "function", "returns", "for", "each", "in", "add", "to", "List", "of"}) {
@@ -200,6 +268,11 @@ class ProgramTest {
         }
     }
 
+    /**
+     * Verifies static rejection of duplicate endpoints, invalid access clauses, unbound
+     * or shadowed inputs, type mismatches, missing {@code else} branches, unsupported
+     * status codes, duplicate response keys, and integer overflow literals.
+     */
     @Test
     void checksNamesTypesAndControlFlowBeforeExecution() {
         for (String invalid : new String[]{
@@ -222,6 +295,10 @@ class ProgramTest {
         }
     }
 
+    /**
+     * Verifies that parallel request evaluation against a single {@link Program} instance
+     * isolates per-request variable bindings completely.
+     */
     @Test
     void isolatesVariablesBetweenConcurrentRequests() {
         var app = Program.parse(HELLO);
@@ -231,6 +308,10 @@ class ProgramTest {
         });
     }
 
+    /**
+     * Verifies that {@link Program#evaluate} reports the matched endpoint signature and
+     * distinguishes returned 4xx payloads from runtime validation or routing failures.
+     */
     @Test
     void outcomesNameTheEndpointAndSeparateRuntimeFailuresFromReturnedErrors() {
         var program = Program.parse("""
@@ -256,6 +337,10 @@ class ProgramTest {
         assertEquals(new Program.Failure("not_found", null), unprefixed.failure());
     }
 
+    /**
+     * Verifies that a legacy {@code end} terminator after an endpoint is rejected with
+     * {@code JGL001} on the line where it appears.
+     */
     @Test
     void rejectsAnOldTerminatorWhereItAppears() {
         var error = assertThrows(SourceError.class, () -> Program.parse("""
@@ -268,6 +353,12 @@ class ProgramTest {
         assertEquals(4, error.diagnostic().line());
     }
 
+    /**
+     * Verifies that when multiple legacy {@code end} terminators appear in a file,
+     * {@code JGL001} reports the first offending line and token.
+     *
+     * @param source snippet containing one or more legacy {@code end} lines
+     */
     @ParameterizedTest
     @ValueSource(strings = {
             """
@@ -322,6 +413,10 @@ class ProgramTest {
         assertEquals("end", error.token());
     }
 
+    /**
+     * Verifies that a legacy {@code end} line after a {@code type} declaration fails with
+     * {@code JGL001} on line 3.
+     */
     @Test
     void reportsAnOldTerminatorAfterAType() {
         var error = assertThrows(SourceError.class, () ->
@@ -330,6 +425,9 @@ class ProgramTest {
         assertEquals(3, error.diagnostic().line());
     }
 
+    /**
+     * Verifies that {@code end} remains valid as a path parameter and JSON field name.
+     */
     @Test
     void allowsEndAsAName() {
         var app = Program.parse("""
@@ -341,6 +439,10 @@ class ProgramTest {
         assertEquals(Map.of("end", "x"), app.get("/api/x").body());
     }
 
+    /**
+     * Verifies that shifting any {@code return} or {@code add} statement inward or outward
+     * by one indentation level causes a {@link SourceError}.
+     */
     @Test
     void rejectsTerminalStatementsMovedAcrossABlock() {
         String source = """
@@ -400,6 +502,10 @@ class ProgramTest {
         assertEquals(14, moved);
     }
 
+    /**
+     * Verifies that {@link SemanticModel} computes exact declaration extents and lexical
+     * visibility ranges ending at the next token or EOF for parameters, locals, and loop variables.
+     */
     @Test
     void keepsLocalsVisibleUntilTheNextToken() {
         String source = """
@@ -436,6 +542,9 @@ class ProgramTest {
                 symbols.get("GET /").extent().end());
     }
 
+    /**
+     * Verifies that local bindings remain visible on a trailing indented blank line at EOF.
+     */
     @Test
     void keepsLocalsVisibleOnAFinalBlankLine() {
         String source = """
@@ -457,6 +566,16 @@ class ProgramTest {
         assertEquals(List.of("q", "outer", "inner"), visible);
     }
 
+    /**
+     * Verifies that unfinished blocks report their missing terminator or statement at the
+     * block's last token whether followed by EOF, trailing whitespace, or another endpoint.
+     *
+     * @param block   unfinished block source with escaped newlines
+     * @param line    expected 1-based line number
+     * @param column  expected 1-based column number
+     * @param length  expected span length
+     * @param message expected diagnostic message
+     */
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
             'function f returns Text\\n    let a as Text be "x"' | 2 | 22 | 3 | Expected 'return'.

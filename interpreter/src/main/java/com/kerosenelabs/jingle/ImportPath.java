@@ -8,9 +8,19 @@ public final class ImportPath {
     private static final String EXTENSION = ".jgl";
     private static final String BELOW = "./";
 
+    /** Prevents instantiation of this import-path utility. */
     private ImportPath() {}
 
-    /** The source key an import names. Its text is the decoded path. This never looks for the file. */
+    /**
+     * Resolves and validates the canonical source key named by an import statement.
+     * The {@code text} must be the decoded string literal; this method never accesses the filesystem.
+     *
+     * @param path string literal token used for {@code JGL205} diagnostics
+     * @param text decoded import path text
+     * @param from source key of the importing file
+     * @return canonical target source key ending in {@code .jgl}
+     * @throws SourceError with {@code JGL205} if segments are invalid, {@code .jgl} is included, or spelling is non-canonical
+     */
     static String resolve(Token path, String text, String from) {
         String steps = text.startsWith(BELOW) ? text.substring(BELOW.length()) : text;
         for (String step : steps.split("/", -1)) {
@@ -25,7 +35,14 @@ public final class ImportPath {
         return target;
     }
 
-    /** The source key a path seems to mean, even when it breaks the rules. Use it only to choose a repair. */
+    /**
+     * Computes the source key a path appears to intend, even if it violates canonicalization rules.
+     * Intended only for selecting repair suggestions.
+     *
+     * @param text decoded import path text
+     * @param from source key of the importing file
+     * @return best-effort target source key ending in {@code .jgl}
+     */
     static String requested(String text, String from) {
         String key = text.startsWith(BELOW) ? directory(from) + text.substring(BELOW.length()) : text;
         return key.endsWith(EXTENSION) ? key : key + EXTENSION;
@@ -44,7 +61,14 @@ public final class ImportPath {
         return path.startsWith(directory) ? BELOW + path.substring(directory.length()) : path;
     }
 
-    /** The complete line that imports a declaration into a file, or null when no valid path reaches its source name. */
+    /**
+     * Returns the complete import statement line for {@code declaration} from {@code from}, or
+     * {@code null} when no valid canonical path reaches the declaration's source key.
+     *
+     * @param from        source key of the importing file
+     * @param declaration target declaration token
+     * @return formatted {@code import Name from "..."} line, or {@code null}
+     */
     public static String line(String from, Token declaration) {
         String path = spelling(from, declaration.file());
         try {
@@ -56,14 +80,27 @@ public final class ImportPath {
                 + new String(JsonStringEncoder.getInstance().quoteAsString(path)) + "\"";
     }
 
-    /** Whether the target belongs to another resource and isn't one of its types. The target needn't exist. */
+    /**
+     * Reports whether {@code target} belongs to a different resource and is not inside that resource's
+     * {@code types/} directory. The target file need not exist.
+     *
+     * @param from   source key of the importing file
+     * @param target candidate target source key
+     * @return {@code true} if the target is private to another resource
+     */
     public static boolean isPrivate(String from, String target) {
         String owner = resource(target);
         // These directories are lowercase, so different letter case is a misspelling. It gets a correction instead.
         return owner != null && !owner.equalsIgnoreCase(resource(from)) && !isResourceType(target);
     }
 
-    /** Whether a file holds a resource's helpers. It has no endpoints, so it can't use a type. */
+    /**
+     * Reports whether {@code file} holds resource helpers ({@code service.jgl} or files under {@code lib/}),
+     * which declare no endpoints and therefore cannot use response types.
+     *
+     * @param file project-relative source key, or {@code null}
+     * @return {@code true} if {@code file} is a resource helper file
+     */
     public static boolean isHelperFile(String file) {
         if (file == null || !file.startsWith("resources/")) return false;
         var steps = file.split("/");
@@ -75,6 +112,12 @@ public final class ImportPath {
         return false;
     }
 
+    /**
+     * Returns {@code true} if {@code file} resides under a resource's {@code types/} directory (and not {@code lib/}).
+     *
+     * @param file candidate source key
+     * @return {@code true} if the path is a resource type file
+     */
     private static boolean isResourceType(String file) {
         var steps = file.split("/");
         for (int i = 1; i < steps.length - 1; i++) {
@@ -84,6 +127,13 @@ public final class ImportPath {
         return false;
     }
 
+    /**
+     * Extracts the owning resource directory prefix (e.g. {@code "resources/items"}) for {@code file},
+     * or {@code null} if {@code file} is not under a resource directory.
+     *
+     * @param file source key, or {@code null}
+     * @return resource directory prefix, or {@code null}
+     */
     private static String resource(String file) {
         if (file == null) return null;
         var steps = file.split("/");
@@ -96,10 +146,23 @@ public final class ImportPath {
         return String.join("/", java.util.Arrays.copyOfRange(steps, 0, steps.length - 1));
     }
 
+    /**
+     * Returns the parent directory prefix of {@code file}, including its trailing slash.
+     *
+     * @param file source key
+     * @return directory prefix
+     */
     private static String directory(String file) {
         return file.substring(0, file.lastIndexOf('/') + 1);
     }
 
+    /**
+     * Creates a {@code JGL205} invalid-import diagnostic anchored at {@code path}.
+     *
+     * @param path    offending path token
+     * @param message diagnostic message
+     * @return constructed {@link SourceError}
+     */
     private static SourceError invalid(Token path, String message) {
         return new SourceError(path, "JGL205", message);
     }

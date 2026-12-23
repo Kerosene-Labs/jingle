@@ -8,7 +8,13 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-/** What the console offers: the endpoints of web resources, with a section for each resource. */
+/**
+ * What the console offers: the endpoints of web resources, grouped into a navigation section for
+ * each resource.
+ *
+ * @param name     human-readable application display name
+ * @param sections ordered console sections
+ */
 record Console(String name, List<Section> sections) {
     /**
      * A console navigation section corresponding to one resource or endpoint group.
@@ -40,7 +46,12 @@ record Console(String name, List<Section> sections) {
             return Program.WEB_PREFIX + "/" + slug;
         }
 
-        /** The section opens on content that needs no input when it has any. */
+        /**
+         * Returns the default action shown when opening this section: the first no-input {@code GET}
+         * view action if present, otherwise the first declared action.
+         *
+         * @return default section action
+         */
         Action first() {
             return actions.stream().filter(Action::view).findFirst().orElse(actions.getFirst());
         }
@@ -57,11 +68,20 @@ record Console(String name, List<Section> sections) {
     }
 
     /**
-     * @param noun what the action works on, such as item, or null when the path does not say
-     * @param done the sentence shown after a write succeeds
+     * A single console operation within a {@link Section}.
+     *
+     * @param operation inspected route metadata
+     * @param slug      unique URL slug for this action within its section
+     * @param label     human-readable button/tab label
+     * @param noun      what the action works on (such as {@code "item"}), or {@code null} when unspecified
+     * @param done      completion sentence shown after a write succeeds, or {@code null} for reads
      */
     record Action(Inspection.Operation operation, String slug, String label, String noun, String done) {
-        /** A GET without inputs loads with the page. */
+        /**
+         * Returns whether this action is a no-input {@code GET} that renders immediately on load.
+         *
+         * @return {@code true} for parameterless {@code GET} actions
+         */
         boolean view() {
             return operation.method().equals("GET") && operation.inputs().isEmpty();
         }
@@ -137,6 +157,12 @@ record Console(String name, List<Section> sections) {
         return new Console(name, List.copyOf(sections));
     }
 
+    /**
+     * Derives the section slug (including any parent directory prefix) for {@code operation}.
+     *
+     * @param operation inspected route metadata
+     * @return URL slug for the owning section
+     */
     private static String resourceSlug(Inspection.Operation operation) {
         var segs = segments(operation);
         if (operation.resource() != null) {
@@ -158,6 +184,15 @@ record Console(String name, List<Section> sections) {
         return sections.stream().filter(section -> section.slug().equals(slug)).findFirst().orElse(null);
     }
 
+    /**
+     * Builds an {@link Action} descriptor with a human-readable label, noun, and completion phrase
+     * derived from the HTTP method and path segments.
+     *
+     * @param slug     owning section slug
+     * @param operation target route metadata
+     * @param siblings all operations belonging to the same section (used to disambiguate PUT vs PATCH)
+     * @return constructed action descriptor
+     */
     private static Action action(String slug, Inspection.Operation operation, List<Inspection.Operation> siblings) {
         var segs = segments(operation);
         // Strip leading section prefix so the noun/label uses the resource directory itself.
@@ -190,21 +225,52 @@ record Console(String name, List<Section> sections) {
         };
     }
 
+    /**
+     * Builds a mutating {@link Action} descriptor from a verb and past-tense completion word.
+     *
+     * @param operation target route metadata
+     * @param verb      imperative verb (e.g. {@code "Update"}, {@code "Delete"})
+     * @param done      past-tense word (e.g. {@code "updated"}, {@code "deleted"})
+     * @param noun      singular resource noun, or {@code null}
+     * @param plain     fallback path word when {@code noun} is {@code null}
+     * @return constructed action descriptor
+     */
     private static Action write(Inspection.Operation operation, String verb, String done, String noun, String plain) {
         String subject = noun == null ? plain : noun;
         return named(operation, verb + " " + subject, subject, subject + " " + done);
     }
 
+    /**
+     * Creates an {@link Action} whose slug and capitalization are normalized via {@link Wording}.
+     *
+     * @param operation target route metadata
+     * @param label     raw display label
+     * @param noun      singular resource noun, or {@code null}
+     * @param done      optional completion sentence
+     * @return constructed action descriptor
+     */
     private static Action named(Inspection.Operation operation, String label, String noun, String done) {
         return new Action(operation, Wording.slug(label), Wording.sentence(label), noun,
                 done == null ? null : Wording.sentence(done));
     }
 
+    /**
+     * Splits the route path after {@link Program#API_PREFIX} into raw path segments.
+     *
+     * @param operation inspected route metadata
+     * @return segment list (empty for the API root)
+     */
     private static List<String> segments(Inspection.Operation operation) {
         String path = operation.path().substring(Program.API_PREFIX.length());
         return path.isEmpty() ? List.of() : List.of(path.substring(1).split("/"));
     }
 
+    /**
+     * Returns whether a route path segment represents a path parameter placeholder ({@code {name}}).
+     *
+     * @param segment raw route path segment
+     * @return {@code true} if {@code segment} starts with an opening brace
+     */
     private static boolean parameter(String segment) {
         return segment.startsWith("{");
     }

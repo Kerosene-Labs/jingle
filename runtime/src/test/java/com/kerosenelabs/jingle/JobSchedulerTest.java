@@ -13,7 +13,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@link JobScheduler} cron parsing, single-flight overlap prevention, failure
+ * isolation, scheduled interval execution, and clean shutdown.
+ */
 class JobSchedulerTest {
+    /**
+     * Verifies parsing and matching of complex 5-field cron expressions (including Sunday
+     * as both {@code 0} and {@code 7}) and rejection of malformed or out-of-range fields.
+     */
     @Test
     void cronParserHandlesComplexExpressionsAndRejectsInvalidOnes() {
         var cron = JobScheduler.Cron.parse("*/15 9-17 1,15 * 1-5");
@@ -45,6 +53,13 @@ class JobSchedulerTest {
         }
     }
 
+    /**
+     * Verifies that overlapping triggers for the same job are skipped rather than run
+     * concurrently, and that exceptions thrown by the program supplier are logged and
+     * counted without stopping subsequent invocations.
+     *
+     * @throws Exception if awaiting the test synchronization latches is interrupted
+     */
     @Test
     void preventsConcurrentOverlapAndIsolatesFailures() throws Exception {
         var started = new CountDownLatch(1);
@@ -108,6 +123,12 @@ class JobSchedulerTest {
         }
     }
 
+    /**
+     * Verifies that a 1-second interval job executes automatically while running and
+     * shuts down cleanly without escaping exceptions when closed.
+     *
+     * @throws Exception if sleeping during the scheduler observation window is interrupted
+     */
     @Test
     void runsFastIntervalAndStopsCleanlyOnClose() throws Exception {
         var checker = new ResourceChecker();

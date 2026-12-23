@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests routing, rendering, form validation, escaping, CSP compliance, and pinned assets in {@link WebUi}. */
 class WebUiTest {
     private static final String FORM = "application/x-www-form-urlencoded";
     private final WebUi writes = new WebUi(example("store/resources/items/item.jgl"), "Corner store");
@@ -19,6 +20,7 @@ class WebUiTest {
     private final WebUi arrays = new WebUi(example("people/resources/people/person.jgl"), "People");
     private final WebUi shop = new WebUi(shop(), WebUi.nameOf(Path.of("projects/corner_shop")));
 
+    /** Verifies {@link WebUi#handles} matches only {@code /} and {@code /web} paths and rejects API or unrelated prefixes. */
     @Test
     void claimsOnlyTheRootAndWebPaths() {
         for (String target : new String[]{"/", "/?x=1", "/web", "/web?x=1", "/web/", "/web/anything"}) {
@@ -30,6 +32,7 @@ class WebUiTest {
         assertFalse(writes.handles(null));
     }
 
+    /** Verifies {@code GET /} redirects to {@code /web} and {@code POST /} returns {@code 405}. */
     @Test
     void rootRedirectsToTheOverview() {
         for (String target : new String[]{"/", "/?x=1"}) {
@@ -41,6 +44,7 @@ class WebUiTest {
         assertEquals(405, shop.handle("POST", "/", null, null, false).status());
     }
 
+    /** Verifies the start page displays the app name and links every web action, while single-section apps redirect directly. */
     @Test
     void startPageNamesTheAppAndEveryAction() {
         for (String target : new String[]{"/web", "/web/", "/web?tab=1"}) {
@@ -56,6 +60,7 @@ class WebUiTest {
         assertEquals("/web/items", get(writes, "/web").headers().get("Location"));
     }
 
+    /** Verifies non-web resources remain hidden from {@code /web} while staying reachable under {@code /api}. */
     @Test
     void onlyWebResourcesAppearAndOthersKeepTheirApi() {
         assertFalse(get(shop, "/web").body().toLowerCase().contains("health"));
@@ -63,6 +68,7 @@ class WebUiTest {
         assertEquals(200, shop().evaluate("/api/health").response().status());
     }
 
+    /** Verifies rendered visible text avoids leaking HTTP verbs, status terminology, {@code /api} paths, or raw type names. */
     @Test
     void peopleNeverSeeHttpDetails() {
         for (var page : pages()) {
@@ -72,6 +78,7 @@ class WebUiTest {
         }
     }
 
+    /** Verifies sections with a zero-input GET endpoint open directly on rendered content instead of an empty form. */
     @Test
     void sectionsOpenOnContentThatNeedsNoInput() {
         for (String target : new String[]{"/web/items", "/web/items/view-items"}) {
@@ -82,6 +89,7 @@ class WebUiTest {
         assertTrue(get(shop, "/web/reports").body().contains("<form"));
     }
 
+    /** Verifies unknown routes return {@code 404} and unsupported methods return {@code 405} with an accurate {@code Allow} header. */
     @Test
     void unknownPagesAre404AndWrongMethodsNameTheAllowedOnes() {
         for (String target : new String[]{"/web/nope", "/web/items/nope", "/web/items/", "/web/items/add-item/more",
@@ -98,6 +106,7 @@ class WebUiTest {
         assertEquals("GET, POST", put.headers().get("Allow"));
     }
 
+    /** Verifies create, replace, update, and delete actions return human-readable confirmation messages and render confirm modals. */
     @Test
     void writesSayWhatHappened() {
         var added = run(writes, "items/add-item", "in.title=Caf%C3%A9+table&in.quantity=3");
@@ -123,6 +132,7 @@ class WebUiTest {
         assertTrue(page.contains("/web/_assets/console.js?v="), page);
     }
 
+    /** Verifies {@code /web/_audit} renders audit entries with CSP headers when an audit reader is configured. */
     @Test
     void rendersAuditLogPageWhenReaderConfigured() {
         var audited = new WebUi(shop(), "Corner store").withAuditReader((resource, recordId, limit) ->
@@ -138,6 +148,7 @@ class WebUiTest {
         assertEquals(WebUi.CSP, response.headers().get("Content-Security-Policy"));
     }
 
+    /** Verifies invalid, missing, overflow, malformed percent-encoded, wrong content-type, and oversized form submissions return inline errors and preserve input. */
     @Test
     void invalidInputIsExplainedBesideTheFieldAndKept() {
         var wrong = run(writes, "items/add-item", "in.title=Desk+%26+chair&in.quantity=three");
@@ -159,6 +170,7 @@ class WebUiTest {
         assertEquals(413, run(writes, "items/add-item", "in.title=" + "a".repeat(FormDecoder.MAX_BYTES)).status());
     }
 
+    /** Verifies application-level {@code 400} and {@code 404} refusals display friendly messages while retaining submitted input. */
     @Test
     void refusalsShowTheAppsOwnMessage() {
         var positive = run(greeting, "greetings/find-greeting", "in.name=Ada&in.visits=0");
@@ -169,6 +181,7 @@ class WebUiTest {
         assertTrue(missing.body().contains("We couldn&#39;t find that report"), missing.body());
     }
 
+    /** Verifies form inputs map to appropriate HTML controls by type and parse boolean and newline-delimited list values. */
     @Test
     void formsUseAControlForEachType() {
         String add = get(shop, "/web/items/add-item").body();
@@ -182,6 +195,7 @@ class WebUiTest {
         assertTrue(run(arrays, "people/find-people", "in.empty=true").body().contains("Nothing here yet."));
     }
 
+    /** Verifies special characters in path and query values are encoded exactly once before reaching the endpoint. */
     @Test
     void pathAndQueryValuesAreEncodedOnce() {
         var plus = run(greeting, "greetings/find-greeting", "in.name=a%2Bb+c%3F%26&in.visits=2");
@@ -189,6 +203,7 @@ class WebUiTest {
         assertTrue(plus.body().contains("Hello, a+b c?&amp;"), plus.body());
     }
 
+    /** Verifies untrusted input is HTML-escaped in both htmx fragments and full-page responses. */
     @Test
     void escapesInputInFragmentsAndFullPages() {
         String form = "in.name=%3Cimg+src%3Dx%3E";
@@ -200,12 +215,14 @@ class WebUiTest {
         }
     }
 
+    /** Verifies transport failures render full HTML documents for normal requests and fragment divs for htmx requests. */
     @Test
     void transportFailuresArePagesToo() {
         assertTrue(shop.failure(403, false).body().startsWith("<!doctype html>"));
         assertTrue(shop.failure(500, true).body().startsWith("<div id=\"action\""));
     }
 
+    /** Verifies every rendered page sends strict security headers and contains no inline styles, event handlers, inline scripts, or external URLs. */
     @Test
     void pagesSatisfyTheContentSecurityPolicy() {
         for (var page : pages()) {
@@ -221,6 +238,7 @@ class WebUiTest {
         }
     }
 
+    /** Verifies pinned htmx, console script, and Tailwind stylesheet assets serve with expected MIME types, cache headers, and {@code 405} on POST. */
     @Test
     void servesPinnedAssets() {
         var js = get(shop, "/web/_assets/htmx.min.js");
@@ -254,6 +272,11 @@ class WebUiTest {
         assertEquals(Set.of(), missing);
     }
 
+    /**
+     * Collects a representative array of rendered console pages across success, error, form, and transport-failure paths.
+     *
+     * @return rendered {@link WebResponse} instances to inspect
+     */
     private WebResponse[] pages() {
         return new WebResponse[]{
                 get(shop, "/web"), get(shop, "/web/items"), get(shop, "/web/items/add-item"), get(shop, "/web/reports"),
@@ -264,14 +287,34 @@ class WebUiTest {
                 run(greeting, "greetings/find-greeting", "in.name=Ada&in.visits=0"), run(arrays, "people/find-people", "in.empty=false")};
     }
 
+    /**
+     * Dispatches a non-htmx {@code GET} request against {@code ui}.
+     *
+     * @param ui web UI instance to query
+     * @param target request path and optional query string
+     * @return rendered response
+     */
     private static WebResponse get(WebUi ui, String target) {
         return ui.handle("GET", target, null, null, false);
     }
 
+    /**
+     * Dispatches an htmx form {@code POST} request against {@code /web/<action>}.
+     *
+     * @param ui web UI instance to query
+     * @param action section and action path relative to {@code /web/}
+     * @param form URL-encoded form body
+     * @return rendered response
+     */
     private static WebResponse run(WebUi ui, String action, String form) {
         return ui.handle("POST", "/web/" + action, form, FORM, true);
     }
 
+    /**
+     * Constructs an in-memory shop program containing web {@code Item} and {@code Report} resources plus a non-web {@code Health} resource.
+     *
+     * @return type-checked {@link Program}
+     */
     private static Program shop() {
         var project = new ResourceChecker();
         project.newScope().definition("resources/items/item.jgl", """
@@ -321,6 +364,12 @@ class WebUiTest {
         return project.check();
     }
 
+    /**
+     * Parses a Jingle source file located under {@code ../docs/examples}.
+     *
+     * @param name path relative to {@code ../docs/examples}
+     * @return parsed {@link Program}
+     */
     private static Program example(String name) {
         try {
             return Program.parse(Files.readString(Path.of("../docs/examples").resolve(name)));

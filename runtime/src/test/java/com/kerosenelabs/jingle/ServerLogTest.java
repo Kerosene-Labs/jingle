@@ -14,14 +14,34 @@ import java.net.SocketException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests structured JSON and text logging in {@link ServerLog}, verifying traceability
+ * via request IDs, transport failure classification, static web route categories, and
+ * strict omission of exception messages, tokens, query parameters, and form inputs.
+ */
 class ServerLogTest {
+    /** Shared Jackson mapper for writing and parsing JSON log entries. */
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Captures log output written during each test. */
     private final ByteArrayOutputStream output = new ByteArrayOutputStream();
 
+    /**
+     * Creates a {@link ServerLog} writing into {@link #output} using the requested format.
+     *
+     * @param format output log format
+     * @return configured logger instance
+     */
     private ServerLog log(ServerLog.Format format) {
         return new ServerLog(new PrintStream(output, true), format, JSON);
     }
 
+    /**
+     * Verifies that unexpected handler exceptions emit an {@code ERROR} JSON record with
+     * matching {@code requestId}, exception class, and caller frame while excluding the
+     * exception message, URL query, and {@code Authorization} header.
+     *
+     * @throws Exception if parsing the request, response, or log output fails
+     */
     @Test
     void unexpectedFailuresAreTraceableWithoutTheirMessage() throws Exception {
         var server = new LocalServer(target -> {
@@ -42,6 +62,10 @@ class ServerLogTest {
         assertFalse((output + response).contains("sentinel"), output + response);
     }
 
+    /**
+     * Verifies log severity levels and redaction of exception messages for write failures,
+     * EOF reads, malformed requests, and fatal worker errors in text format.
+     */
     @Test
     void transportFailuresOmitMessagesAndSeparateUnusedConnections() {
         var log = log(ServerLog.Format.TEXT);
@@ -57,6 +81,13 @@ class ServerLogTest {
         assertFalse(output.toString().contains("sentinel"));
     }
 
+    /**
+     * Verifies that {@code /web} requests log static route templates rather than raw
+     * section/action values, queries, or form inputs, and that CSS assets include the
+     * expected {@code text/css} content type header.
+     *
+     * @throws Exception if loading the greeting example or handling requests fails
+     */
     @Test
     void webUiRequestsLogStaticRouteCategoriesWithoutLeakingInputs() throws Exception {
         var program = com.kerosenelabs.jingle.project.Sources.load(java.nio.file.Path.of("../docs/examples/greeting"));

@@ -18,7 +18,17 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
-/** Installs one resource project's Java dependencies. Only explicit installation can approve a lock. */
+/**
+ * Manages Java Maven dependencies for a single Jingle resource project.
+ *
+ * <p>Coordinates {@code jingle.toml} (declared direct dependencies, project name, and database
+ * settings), {@code jingle.lock} (ordered transitive JAR pins with SHA-256 hashes), a local
+ * content-addressed library cache under {@code <home>/lib/<sha256>.jar}, and a per-project approval
+ * receipt under {@code <home>/projects/<sha256(projectRoot)>}. Only explicit installation calls
+ * ({@link #install()}, {@link #install(String)}, or {@link #remove(String)}) can approve a lock;
+ * {@link #classLoader()} operates strictly offline and refuses missing, unapproved, or tampered
+ * artifacts.</p>
+ */
 public final class Dependencies {
     private static final ConcurrentHashMap<List<String>, URLClassLoader> CLASS_LOADERS = new ConcurrentHashMap<>();
     private final Path manifest;
@@ -88,11 +98,34 @@ public final class Dependencies {
         return apply(dependencies -> dependencies.remove(key));
     }
 
+    /**
+     * Functional callback representing a single mutation to the parsed {@link Manifest}.
+     */
     @FunctionalInterface
     private interface Edit {
+        /**
+         * Applies a dependency edit to {@code dependencies}.
+         *
+         * @param dependencies parsed manifest to mutate in memory
+         * @throws IOException if the edit is invalid (for example, malformed coordinate or absent key)
+         */
         void apply(Manifest dependencies) throws IOException;
     }
 
+    /**
+     * Executes an install, add, remove, or restore transaction against {@code jingle.toml},
+     * {@code jingle.lock}, the content-addressed library cache, and the local approval receipt.
+     *
+     * <p>When {@code change} is {@code null} and an existing lockfile matches the current direct
+     * dependency fingerprint ({@link DependencyLock#inputs(List)}), resolution runs in locked restore
+     * mode using the exact pinned coordinates without POM traversal. All downloaded JARs are hashed
+     * and staged before any project metadata is updated.</p>
+     *
+     * @param change optional manifest mutation, or {@code null} for plain install/restore
+     * @return number of resolved JAR artifacts
+     * @throws IOException if manifest/lock consistency checks fail, a SHA-256 mismatch occurs,
+     *                     resolution fails, or metadata cannot be published
+     */
     private int apply(Edit change) throws IOException {
         String original = read(manifest);
         String previous = read(lock);
@@ -126,7 +159,20 @@ public final class Dependencies {
         return jars.size();
     }
 
-    // Stage all downloads before touching the project. Roll back metadata on a failed write.
+    /**
+     * Atomically publishes updated {@code jingle.toml}, {@code jingle.lock}, and approval receipt
+     * files after all artifacts have been staged.
+     *
+     * <p>Detects concurrent modifications to either metadata file before writing and rolls back
+     * {@code jingle.lock} and/or {@code jingle.toml} to their previous contents if a later write
+     * fails.</p>
+     *
+     * @param original previous {@code jingle.toml} content, or {@code null} if absent
+     * @param updated  new {@code jingle.toml} content to write
+     * @param previous previous {@code jingle.lock} content, or {@code null} if absent
+     * @param resolved new {@code jingle.lock} content to write
+     * @throws IOException if the files changed concurrently or writing fails
+     */
     private void publish(String original, String updated, String previous, String resolved) throws IOException {
         if (!java.util.Objects.equals(original, read(manifest)) || !java.util.Objects.equals(previous, read(lock))) {
             throw new IOException("Dependencies changed during installation. Run jingle install again.");
@@ -148,22 +194,52 @@ public final class Dependencies {
         }
     }
 
-    /** Database connection settings declared under {@code [database]} in {@code jingle.toml}. */
+    /**
+     * Database connection settings declared under {@code [database]} in {@code jingle.toml}.
+     *
+     * @param url      JDBC connection URL beginning with {@code jdbc:}
+     * @param username optional database username, or {@code null} when omitted
+     * @param password optional database password, or {@code null} when omitted
+     */
     public record Database(String url, String username, String password) {}
 
-    /** The name declared in jingle.toml, if any. */
+    /**
+     * Returns the project display name declared in {@code jingle.toml}, if present.
+     *
+     * @return optional project name
+     * @throws IOException if {@code jingle.toml} cannot be read or fails validation
+     */
     public Optional<String> projectName() throws IOException {
         String text = read(manifest);
         return text == null ? Optional.empty() : Optional.ofNullable(new Manifest(text).name());
     }
 
-    /** The {@code [database]} settings declared in {@code jingle.toml}, if any. */
+    /**
+     * Returns the {@code [database]} settings declared in {@code jingle.toml}, if present.
+     *
+     * @return optional database connection settings
+     * @throws IOException if {@code jingle.toml} cannot be read or fails validation
+     */
     public Optional<Database> database() throws IOException {
         String text = read(manifest);
         return text == null ? Optional.empty() : Optional.ofNullable(new Manifest(text).database());
     }
 
-    /** Offline. Do not let an untrusted checkout supply executable bytes or select another project's lock. */
+    /**
+     * Returns an offline {@link ClassLoader} backed by the verified dependency JARs pinned in
+     * {@code jingle.lock} and optionally prefixed with entries from {@code JINGLE_JAVA_CLASSPATH}.
+     *
+     * <p>When no dependencies are declared and no lockfile exists, returns this class's loader.
+     * Otherwise verifies that the lockfile matches the current {@code jingle.toml} input digest,
+     * matches the local approval receipt written during installation, and that every cached JAR
+     * matches its recorded SHA-256 hash. Cached {@link URLClassLoader} instances are reused by
+     * host-entry path/mtime and JAR content hash, parented to the platform class loader so
+     * project dependencies remain isolated from the CLI runtime.</p>
+     *
+     * @return verified dependency class loader
+     * @throws IOException if the manifest, lockfile, approval receipt, or cached JARs are missing,
+     *                     modified, or stale
+     */
     public ClassLoader classLoader() throws IOException {
         String text = read(manifest);
         String saved = read(lock);
@@ -201,14 +277,37 @@ public final class Dependencies {
                 ignored -> new URLClassLoader(resolvedUrls, ClassLoader.getPlatformClassLoader()));
     }
 
+    /**
+     * Creates a standard exception instructing the user to review metadata and re-run installation.
+     *
+     * @return new {@link IOException} describing missing, modified, or stale dependencies
+     */
     private IOException missing() {
         return new IOException("Missing, modified or stale dependencies. Review jingle.toml and jingle.lock, then run jingle install.");
     }
 
+    /**
+     * Resolves the content-addressed cache location for a JAR with the given SHA-256 digest.
+     *
+     * @param hash lowercase 64-character hexadecimal SHA-256 digest
+     * @return path {@code <home>/lib/<hash>.jar}
+     */
     private Path library(String hash) {
         return home.resolve("lib").resolve(hash + ".jar");
     }
 
+    /**
+     * Copies a resolved JAR into the content-addressed cache under {@code hash}, verifying both
+     * its digest and the absence of embedded {@code Class-Path} manifest attributes or
+     * {@code META-INF/INDEX.LIST} entries before atomically moving it into place.
+     *
+     * <p>Skips copying if a regular file with the matching digest already exists at the target
+     * path.</p>
+     *
+     * @param source resolved artifact path in the local Maven repository
+     * @param hash   expected lowercase 64-character hexadecimal SHA-256 digest
+     * @throws IOException if the file changes during copy, embeds a classpath/index, or cannot be stored
+     */
     private void store(Path source, String hash) throws IOException {
         Path target = library(hash);
         if (Files.isRegularFile(target, NOFOLLOW_LINKS) && hash.equals(digest(target))) return;
@@ -230,12 +329,27 @@ public final class Dependencies {
         }
     }
 
+    /**
+     * Reads a regular file (without following symbolic links) as a UTF-8 string.
+     *
+     * @param file path to read
+     * @return file contents, or {@code null} if {@code file} does not exist
+     * @throws IOException if {@code file} is not a regular file (e.g., symlink or directory) or reading fails
+     */
     private static String read(Path file) throws IOException {
         if (Files.notExists(file, NOFOLLOW_LINKS)) return null;
         if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) throw new IOException("Expected a regular file: " + file);
         return Files.readString(file);
     }
 
+    /**
+     * Atomically writes {@code content} to {@code file} via a sibling temporary file, or deletes
+     * {@code file} when {@code content} is {@code null}.
+     *
+     * @param file    target file path
+     * @param content text to write, or {@code null} to delete {@code file}
+     * @throws IOException if directory creation, writing, moving, or deletion fails
+     */
     private static void write(Path file, String content) throws IOException {
         if (content == null) {
             Files.deleteIfExists(file);

@@ -12,7 +12,13 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** Tests JSON-RPC protocol handling, analysis tools, formatting, and input bounds in {@link McpServer}. */
 class McpServerTest {
+    /**
+     * Verifies {@link McpServer} initializes and executes {@code inspect_resource} and {@code explain_route} directly against the catalog example project.
+     *
+     * @throws Exception if JSON parsing or stream handling fails
+     */
     @Test
     void servesTheCatalogWithoutTheCli() throws Exception {
         var json = new ObjectMapper();
@@ -38,6 +44,11 @@ class McpServerTest {
         assertEquals(true, json.readTree(lines.get(3)).at("/result/isError").asBoolean());
     }
 
+    /**
+     * Verifies JSON-RPC error codes ({@code -32600}, {@code -32601}, {@code -32602}) plus {@code format_source}, {@code check_project}, {@code check_changes}, {@code list_symbols}, and {@code analyze_impact}.
+     *
+     * @throws Exception if JSON parsing or stream handling fails
+     */
     @Test
     void answersWithErrorsAndAnalysis() throws Exception {
         var json = new ObjectMapper();
@@ -74,6 +85,11 @@ class McpServerTest {
         assertEquals(true, json.readTree(lines.get(9)).at("/result/isError").asBoolean());
     }
 
+    /**
+     * Verifies symbol listing, project analysis, unknown-symbol error handling, and follow-up impact/hierarchy/rename queries on a discovered symbol identifier.
+     *
+     * @throws Exception if JSON parsing or stream handling fails
+     */
     @Test
     void analyzesSymbolsFromTheCatalog() throws Exception {
         var json = new ObjectMapper();
@@ -109,6 +125,11 @@ class McpServerTest {
         assertEquals(false, json.readTree(lines2.get(3)).at("/result/isError").asBoolean());
     }
 
+    /**
+     * Verifies lines exceeding {@link McpServer#MAX_LINE_BYTES} return {@code -32600} without breaking subsequent requests, and invalid UTF-8 returns {@code -32700}.
+     *
+     * @throws Exception if JSON parsing or stream handling fails
+     */
     @Test
     void rejectsOversizedLinesAndInvalidUtf8WithoutCrashing() throws Exception {
         var json = new ObjectMapper();

@@ -19,11 +19,24 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 
-/** Use the same discovery rules for execution and inspection. Keep inspection paths project-relative. */
+/**
+ * Project discovery, loading, checking, and scaffolding utilities shared by the CLI and tooling.
+ *
+ * <p>Uses the same discovery rules for execution and inspection while keeping all inspection and
+ * diagnostic paths project-relative with forward slashes.</p>
+ */
 public final class Sources {
+    /** Prevents instantiation of this static utility class. */
     private Sources() {}
 
-    /** Load a project directory for execution or inspection. */
+    /**
+     * Loads and type-checks a Jingle project directory for execution or inspection.
+     *
+     * @param project path to the project root directory
+     * @return checked {@link Program}
+     * @throws IOException if {@code project} is not a directory, layout validation fails, or files
+     *                     cannot be read
+     */
     public static Program load(Path project) throws IOException {
         if (!Files.isDirectory(project)) {
             throw new IOException("Expected a project directory, not " + project + "."
@@ -43,13 +56,30 @@ public final class Sources {
         return Inspection.of(load(project));
     }
 
-    /** Validate a project or one file. A file inside a project is checked with the types and helpers it uses. */
+    /**
+     * Validates a project directory or a single {@code .jgl} file.
+     *
+     * <p>When {@code input} lies inside a {@code resources/} or {@code types/} directory of an
+     * enclosing project, the entire enclosing project is loaded so cross-file types and helpers are
+     * verified together; otherwise the file is parsed standalone.</p>
+     *
+     * @param input project directory or single {@code .jgl} file
+     * @return checked {@link Program}
+     * @throws IOException if files cannot be read or layout/semantic checking fails
+     */
     public static Program check(Path input) throws IOException {
         if (Files.isDirectory(input)) return load(input);
         var project = enclosingProject(input.toAbsolutePath().normalize());
         return project.isPresent() ? load(project.get()) : Program.parseFiles(Map.of(name(input), read(input)));
     }
 
+    /**
+     * Walks upward from a normalized file path to locate an enclosing Jingle project root whose
+     * {@code resources/} directory exists without symbolic links.
+     *
+     * @param file normalized absolute path to a {@code .jgl} file
+     * @return enclosing project root, or empty if {@code file} is standalone
+     */
     private static Optional<Path> enclosingProject(Path file) {
         for (Path root = file.getParent(); root != null; root = root.getParent()) {
             String first = root.relativize(file).getName(0).toString();
@@ -98,7 +128,16 @@ public final class Sources {
         }
     }
 
-    /** Read the same project as the CLI with unsaved, project-relative document contents overlaid. */
+    /**
+     * Loads and checks the project at {@code root} with unsaved, project-relative document contents
+     * overlaid on top of disk files.
+     *
+     * @param root      project root directory
+     * @param documents map of validated project-relative {@code .jgl} paths to unsaved source text
+     * @return checked {@link Snapshot} containing the loaded {@link Program} and source texts
+     * @throws IOException              if loading fails or an overlaid document could not be visited
+     * @throws IllegalArgumentException if any document key fails {@link #relativeSource(String)}
+     */
     public static Snapshot loadProject(Path root, Map<String, String> documents) throws IOException {
         Path base = root.toAbsolutePath().normalize();
         var buffers = buffers(base, documents);
@@ -113,6 +152,14 @@ public final class Sources {
         return new Snapshot(base, program, texts);
     }
 
+    /**
+     * Validates project-relative source keys and resolves them to absolute paths under {@code base}.
+     *
+     * @param base      normalized project root directory
+     * @param documents map of project-relative {@code .jgl} keys to source text
+     * @return mutable map of resolved absolute paths to source text
+     * @throws IllegalArgumentException if any key is not a valid canonical relative {@code .jgl} path
+     */
     private static Map<Path, String> buffers(Path base, Map<String, String> documents) {
         var buffers = new HashMap<Path, String>();
         documents.forEach((name, source) -> {
@@ -123,8 +170,17 @@ public final class Sources {
     }
 
     /**
-     * Sources under resources/ and types/ with unsaved contents overlaid, whether or not the project is valid.
-     * Skips symlinks and files that cannot be read.
+     * Collects all {@code .jgl} source texts under {@code resources/} and {@code types/} with
+     * unsaved document contents overlaid, regardless of whether the project currently compiles.
+     *
+     * <p>Skips symbolic links and unreadable files so callers such as language servers can still
+     * inspect partial or broken workspaces.</p>
+     *
+     * @param root      project root directory
+     * @param documents map of validated project-relative {@code .jgl} keys to unsaved source text
+     * @return immutable map of project-relative source keys to text
+     * @throws IOException              if walking the directory tree fails unexpectedly
+     * @throws IllegalArgumentException if any document key fails {@link #relativeSource(String)}
      */
     public static Map<String, String> texts(Path root, Map<String, String> documents) throws IOException {
         Path base = root.toAbsolutePath().normalize();
@@ -154,6 +210,14 @@ public final class Sources {
         return Map.copyOf(texts);
     }
 
+    /**
+     * Reports whether any path segment strictly below {@code base} up to and including {@code file}
+     * is a symbolic link.
+     *
+     * @param base ancestor directory at which traversal stops
+     * @param file descendant path to test
+     * @return {@code true} if any checked segment is a symbolic link
+     */
     private static boolean throughLink(Path base, Path file) {
         for (Path path = file; !path.equals(base); path = path.getParent()) {
             if (Files.isSymbolicLink(path)) return true;
@@ -161,7 +225,14 @@ public final class Sources {
         return false;
     }
 
-    /** Source keys use canonical forward slashes and never leave the project. */
+    /**
+     * Checks that {@code name} is a canonical, relative, forward-slash {@code .jgl} path that does
+     * not escape the project root.
+     *
+     * @param name candidate source key
+     * @return {@code true} if {@code name} ends with {@code .jgl}, uses only {@code '/'} separators,
+     *         is normalized and relative, and does not start with {@code ".."}
+     */
     public static boolean relativeSource(String name) {
         if (!name.endsWith(".jgl") || name.contains("\\")) return false;
         try {
@@ -173,7 +244,15 @@ public final class Sources {
         }
     }
 
-    /** Find the enclosing project inside a client-provided workspace without traversing directory links. */
+    /**
+     * Finds the enclosing Jingle project root for {@code document} inside a client-provided
+     * {@code workspace} without traversing directory symbolic links.
+     *
+     * @param workspace workspace root directory
+     * @param document  document path inside {@code workspace}
+     * @return enclosing project root, or empty if {@code document} is outside {@code workspace} or
+     *         no project root is found before a symlink
+     */
     public static Optional<Path> projectRoot(Path workspace, Path document) {
         if (!document.startsWith(workspace) || document.equals(workspace)) return Optional.empty();
         Path folder = workspace;

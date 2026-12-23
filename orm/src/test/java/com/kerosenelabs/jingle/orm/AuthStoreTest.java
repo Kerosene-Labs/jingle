@@ -11,9 +11,22 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@link AuthStore} user management, PBKDF2 password verification, session lifecycle,
+ * cascading deletion, and compatibility with {@link JdbcStorage#validateSchema()}.
+ */
 class AuthStoreTest {
+    /** Temporary directory holding the test SQLite database file. */
     @TempDir Path files;
 
+    /**
+     * Verifies user creation with lowercased email normalization, duplicate rejection,
+     * password verification, redaction of password hashes from {@link AuthStore#listUsers()},
+     * session creation/lookup/expiry/logout, cascading removal on user delete, and that
+     * internal auth tables are ignored during schema validation.
+     *
+     * @throws Exception if database initialization or auth operations fail unexpectedly
+     */
     @Test
     void managesUsersSessionsAndIgnoresInternalTablesInSchemaValidation() throws Exception {
         var program = Program.parse("""

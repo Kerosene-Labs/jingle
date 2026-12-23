@@ -26,7 +26,16 @@ public record LayoutConfig(
         String syntaxErrorCode,
         String indentErrorCode
 ) {
-    /** Canonical constructor validating width and non-null collections/codes. */
+    /**
+     * Canonical constructor validating width and non-null collections and diagnostic codes.
+     *
+     * <p>Copies {@code blockOpeners} defensively and substitutes a no-op predicate when
+     * {@code extraBlockOpener} is {@code null}.</p>
+     *
+     * @throws IllegalArgumentException if {@code width} is not positive
+     * @throws NullPointerException     if {@code blockOpeners}, {@code syntaxErrorCode}, or
+     *                                  {@code indentErrorCode} is {@code null}
+     */
     public LayoutConfig {
         if (width <= 0) throw new IllegalArgumentException("width must be positive");
         blockOpeners = Set.copyOf(Objects.requireNonNull(blockOpeners, "blockOpeners must not be null"));

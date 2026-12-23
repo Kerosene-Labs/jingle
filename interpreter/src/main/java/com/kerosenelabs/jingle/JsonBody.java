@@ -66,6 +66,18 @@ final class JsonBody {
         }
     }
 
+    /**
+     * Parses a JSON object matching {@code fields}, rejecting unknown keys, duplicate keys, missing
+     * required keys, and any uncoerced value mismatches.
+     *
+     * @param parser   streaming JSON parser positioned at {@code START_OBJECT}
+     * @param fields   expected field names mapped to their declared types
+     * @param owner    enclosing top-level input name for error attribution, or {@code null} at root
+     * @param optional field names allowed to be absent at this object level
+     * @return decoded field values keyed by field name
+     * @throws IOException      if Jackson encounters malformed JSON
+     * @throws Request.BadInput on unknown fields, missing required fields, or invalid values
+     */
     private Map<String, Object> object(JsonParser parser, Map<String, Type> fields, String owner, Set<String> optional) throws IOException {
         var result = new LinkedHashMap<String, Object>();
         while (parser.nextToken() != JsonToken.END_OBJECT) {
@@ -82,6 +94,17 @@ final class JsonBody {
         return result;
     }
 
+    /**
+     * Parses a single JSON value strictly against {@code type}, decrementing the node budget to bound
+     * total decoded elements. Rejects NUL characters and unpaired UTF-16 surrogates in {@code Text} values.
+     *
+     * @param parser streaming JSON parser positioned at the value token
+     * @param type   expected Jingle type
+     * @param field  top-level input name used in failure payloads
+     * @return decoded runtime value
+     * @throws IOException      if Jackson encounters malformed JSON
+     * @throws Request.BadInput on {@code collection_limit} or {@code invalid_input}
+     */
     private Object value(JsonParser parser, Type type, String field) throws IOException {
         if (--remaining < 0) throw new Request.BadInput("collection_limit", field);
         if (type == Scalar.TEXT && parser.hasToken(JsonToken.VALUE_STRING)) {

@@ -67,6 +67,11 @@ final class HtmlRenderer {
         this.models = map;
     }
 
+    /**
+     * Builds the shared Pebble template engine with classpath loading and HTML auto-escaping enabled.
+     *
+     * @return configured {@link PebbleEngine}
+     */
     private static PebbleEngine buildEngine() {
         var loader = new ClasspathLoader(HtmlRenderer.class.getClassLoader());
         loader.setPrefix("com/kerosenelabs/jingle/ui/templates/");
@@ -96,7 +101,15 @@ final class HtmlRenderer {
         return render("home.peb", baseModel(console.name(), null, principal));
     }
 
-    /** The whole page for one action. The panel is what a submitted form replaces. */
+    /**
+     * Renders the whole page for one action using the CLI principal. The panel is what a submitted
+     * form replaces via HTMX.
+     *
+     * @param section active console section
+     * @param action  active action within {@code section}
+     * @param panel   pre-rendered inner panel HTML
+     * @return rendered HTML page
+     */
     String action(Console.Section section, Console.Action action, String panel) {
         return action(section, action, panel, Program.Principal.CLI);
     }
@@ -491,7 +504,13 @@ final class HtmlRenderer {
         return render("value.peb", model);
     }
 
-    /** A problem with no form to return to, as the replacement for the panel of an open page. */
+    /**
+     * Renders a problem alert with no form to return to, replacing the panel of an open page.
+     *
+     * @param heading problem heading
+     * @param detail  explanatory detail text
+     * @return rendered problem panel HTML fragment
+     */
     static String problemPanel(String heading, String detail) {
         var model = new HashMap<String, Object>();
         model.put("problem", problem(heading, detail, ""));
@@ -569,6 +588,15 @@ final class HtmlRenderer {
         return AuditViewRenderer.renderHistory(entries);
     }
 
+    /**
+     * Constructs the common Pebble template model for page chrome, CSP/HTMX config, and
+     * principal-filtered navigation sections and groups.
+     *
+     * @param title     document title
+     * @param current   currently active section (may be {@code null})
+     * @param principal caller principal controlling visible navigation and the admin Audit log link
+     * @return mutable template model map
+     */
     private Map<String, Object> baseModel(String title, Console.Section current, Program.Principal principal) {
         Program.Principal caller = principal == null ? Program.Principal.CLI : principal;
         var model = new HashMap<String, Object>();
@@ -619,6 +647,14 @@ final class HtmlRenderer {
         return model;
     }
 
+    /**
+     * Evaluates a named Pebble template against {@code model}.
+     *
+     * @param template classpath-relative template file name
+     * @param model    template variable map
+     * @return rendered HTML string
+     * @throws UncheckedIOException if template evaluation fails
+     */
     private static String render(String template, Map<String, Object> model) {
         try {
             var writer = new StringWriter();
@@ -629,6 +665,16 @@ final class HtmlRenderer {
         }
     }
 
+    /**
+     * Formats a 4xx/5xx action refusal into a user-friendly problem alert block, hiding raw runtime
+     * details on framework-generated failures.
+     *
+     * @param status  numeric HTTP error status code
+     * @param runtime {@code true} if the failure originated in the Jingle runtime rather than user code
+     * @param body    decoded response body map
+     * @param action  action metadata supplying the resource noun
+     * @return rendered problem HTML fragment
+     */
     private static String refusal(int status, boolean runtime, Map<String, Object> body, Console.Action action) {
         String noun = action.noun() == null ? "that" : "that " + action.noun();
         String heading = switch (status) {
@@ -662,11 +708,28 @@ final class HtmlRenderer {
         return problem(heading, detail, extra);
     }
 
-    /** A response with one list is that list. Its key would only repeat the section name. */
+    /**
+     * Returns whether an input type requires a raw JSON text area rather than a scalar field or
+     * line-delimited list.
+     *
+     * @param type Jingle inspection type name
+     * @return {@code true} for structured non-scalar, non-line-list types
+     */
     private static boolean structured(String type) {
         return RequestBuilder.lineType(type) == null && ScalarType.parse(type).isEmpty();
     }
 
+    /**
+     * Resolves dropdown {@code <select>} options for a field backed by either declared choices or a
+     * foreign-key reference to another persistent resource (evaluated as {@code principal}).
+     *
+     * @param action       target console action
+     * @param inputName    form field name
+     * @param currentValue currently selected value to mark {@code selected}
+     * @param principal    caller principal used when querying referenced resources
+     * @return list of option maps ({@code value}, {@code label}, {@code selected}), or {@code null}
+     *         if the field is not choice/reference-backed or cannot be loaded
+     */
     private List<Map<String, Object>> referenceOptions(Console.Action action, String inputName,
                                                         String currentValue, Program.Principal principal) {
         if (program == null || action.operation().resource() == null) return null;
@@ -716,6 +779,14 @@ final class HtmlRenderer {
         }
     }
 
+    /**
+     * Chooses the most human-readable display label from a referenced resource row, checking common
+     * naming fields before falling back to the first non-empty string field or record ID.
+     *
+     * @param row        referenced record field map
+     * @param fallbackId record UUID fallback
+     * @return option label string
+     */
     private static String displayLabel(Map<?, ?> row, String fallbackId) {
         for (String preferred : List.of("name", "title", "fullName", "email", "label", "summary")) {
             Object v = row.get(preferred);

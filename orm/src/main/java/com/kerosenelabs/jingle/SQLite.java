@@ -13,7 +13,13 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 
-/** Text storage for explicit Java imports. Each call owns one connection and one atomic operation. */
+/**
+ * Minimal key-value text storage exposed for explicit Java imports from Jingle code.
+ *
+ * <p>Reads the database file path from the {@code JINGLE_SQLITE} environment variable on every
+ * call, opens a dedicated JDBC connection with a 5-second busy timeout, and executes one atomic
+ * SQL statement against the {@code jingle_entries} table.</p>
+ */
 public final class SQLite {
     private static final Set<Path> INITIALIZED = Collections.synchronizedSet(
             Collections.newSetFromMap(new LinkedHashMap<Path, Boolean>(64, 0.75f, true) {
@@ -23,6 +29,7 @@ public final class SQLite {
                 }
             }));
 
+    /** Utility class; not instantiable. */
     private SQLite() {}
 
     /**
@@ -80,10 +87,34 @@ public final class SQLite {
         });
     }
 
+    /**
+     * Functional interface representing a single SQLite JDBC operation on an open connection.
+     *
+     * @param <T> result value type returned by the operation
+     */
     private interface Operation<T> {
+        /**
+         * Executes SQL work against the supplied connection.
+         *
+         * @param db open SQLite JDBC connection owned by the caller
+         * @return operation result
+         * @throws SQLException if any JDBC statement fails
+         */
         T run(Connection db) throws SQLException;
     }
 
+    /**
+     * Resolves {@code JINGLE_SQLITE}, ensures the {@code jingle_entries} table exists (caching up
+     * to 64 normalized paths in an LRU set), and runs {@code operation} on a fresh connection.
+     *
+     * <p>If an {@link SQLException} occurs, the path is evicted from the initialized cache so the
+     * next call re-runs schema initialization before retrying.</p>
+     *
+     * @param operation JDBC callback to execute
+     * @param <T>       result value type
+     * @return value produced by {@code operation}
+     * @throws IllegalStateException if {@code JINGLE_SQLITE} is unset/blank or the SQLite call fails
+     */
     private static <T> T execute(Operation<T> operation) {
         String file = System.getenv("JINGLE_SQLITE");
         if (file == null || file.isBlank()) throw new IllegalStateException("Set JINGLE_SQLITE to a database file.");

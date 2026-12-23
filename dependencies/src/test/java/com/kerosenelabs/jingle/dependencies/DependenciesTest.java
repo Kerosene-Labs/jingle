@@ -13,12 +13,18 @@ import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests dependency resolution, lockfile verification, manifest editing, and rollback behavior in {@link Dependencies}. */
 class DependenciesTest {
     @TempDir Path temp;
     private Path project;
     private Path home;
     private Dependencies dependencies;
 
+    /**
+     * Creates an isolated project directory and Jingle home directory before each test.
+     *
+     * @throws IOException if directory creation fails
+     */
     @BeforeEach
     void prepare() throws IOException {
         project = temp.resolve("test project");
@@ -27,6 +33,11 @@ class DependenciesTest {
         dependencies = new Dependencies(project, home);
     }
 
+    /**
+     * Verifies malformed coordinates, duplicate manifest entries, and traversal lockfile entries are rejected before writing any files.
+     *
+     * @throws IOException if an unexpected I/O error occurs
+     */
     @Test
     void validatesBeforeWriting() throws IOException {
         assertEquals(0, dependencies.install());
@@ -41,6 +52,11 @@ class DependenciesTest {
                 + "\n../../bad:a:jar:1 " + "1".repeat(64)));
     }
 
+    /**
+     * Verifies only runtime dependencies are resolved, lockfile installs succeed without POMs, parent classloading stays isolated, and tampered checksums fail.
+     *
+     * @throws IOException if an unexpected I/O error occurs
+     */
     @Test
     void resolvesRuntimeOnlyAndRestoresWithoutPoms() throws IOException {
         seed("child", "", false);
@@ -67,6 +83,11 @@ class DependenciesTest {
         assertEquals(0, dependencies.remove("example:parent"));
     }
 
+    /**
+     * Verifies JARs declaring a manifest {@code Class-Path} are rejected without corrupting an existing working installation.
+     *
+     * @throws IOException if an unexpected I/O error occurs
+     */
     @Test
     void rejectsHiddenClasspathWithoutChangingWorkingInstallation() throws IOException {
         seed("valid", "", false);
@@ -80,6 +101,11 @@ class DependenciesTest {
         assertThrows(IOException.class, dependencies::classLoader);
     }
 
+    /**
+     * Verifies dependency updates preserve manifest formatting/comments and re-running install repairs a corrupted cached JAR.
+     *
+     * @throws IOException if an unexpected I/O error occurs
+     */
     @Test
     void updatesInPlaceAndRepairsACorruptInstalledCopy() throws IOException {
         seed("valid", "", false);
@@ -95,6 +121,11 @@ class DependenciesTest {
         assertNotNull(dependencies.classLoader());
     }
 
+    /**
+     * Verifies manifest and lockfile changes are rolled back if recording the install under the Jingle home directory fails.
+     *
+     * @throws IOException if an unexpected I/O error occurs
+     */
     @Test
     void rollsBackMetadataWhenTheHostCannotRecordTheInstall() throws IOException {
         seed("valid", "", false);
@@ -104,11 +135,23 @@ class DependenciesTest {
         assertFalse(Files.exists(project.resolve("jingle.lock")));
     }
 
+    /**
+     * Formats a Maven POM {@code <dependency>} XML fragment for {@code example:<name>:1} in the given scope.
+     *
+     * @param name artifact identifier
+     * @param scope Maven dependency scope
+     * @return XML element string
+     */
     private String dependency(String name, String scope) {
         return "<dependency><groupId>example</groupId><artifactId>" + name
                 + "</artifactId><version>1</version><scope>" + scope + "</scope></dependency>";
     }
 
+    /**
+     * Verifies optional project {@code name} parsing, validation errors, and preservation when adding dependencies to {@code jingle.toml}.
+     *
+     * @throws IOException if an unexpected I/O error occurs
+     */
     @Test
     void readsTheNameWithoutRequiringDependenciesAndKeepsItWhenAddingOne() throws IOException {
         Path manifest = project.resolve("jingle.toml");
@@ -130,6 +173,11 @@ class DependenciesTest {
         assertEquals(java.util.List.of("org.example:library:1"), reread.coordinates());
     }
 
+    /**
+     * Verifies optional {@code [database]} section parsing, validation errors, and preservation when adding dependencies.
+     *
+     * @throws IOException if an unexpected I/O error occurs
+     */
     @Test
     void parsesOptionalDatabaseSectionAndPreservesItWhenAddingDependency() throws IOException {
         Path manifest = project.resolve("jingle.toml");
@@ -165,6 +213,14 @@ class DependenciesTest {
         }
     }
 
+    /**
+     * Seeds a synthetic Maven artifact POM and JAR into the test local repository under {@link #home}.
+     *
+     * @param name artifact identifier
+     * @param children raw XML dependency elements to embed in the POM
+     * @param hiddenClasspath whether to add a manifest {@code Class-Path} header
+     * @throws IOException if writing the POM or JAR fails
+     */
     private void seed(String name, String children, boolean hiddenClasspath) throws IOException {
         Path directory = Files.createDirectories(home.resolve("repository/example/" + name + "/1"));
         Files.writeString(directory.resolve(name + "-1.pom"), """

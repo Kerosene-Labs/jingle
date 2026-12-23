@@ -18,6 +18,7 @@ final class FormDecoder {
     private static final Pattern FORM_URLENCODED = Pattern.compile(
             "(?i)application/x-www-form-urlencoded(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|\"utf-8\"))?");
 
+    /** Utility class; not instantiable. */
     private FormDecoder() {}
 
     /** Runtime failure carrying the HTTP status code for malformed, oversized, or unsupported form inputs. */
@@ -99,6 +100,15 @@ final class FormDecoder {
         return decodeComponent(raw, false);
     }
 
+    /**
+     * Strictly percent-decodes a form or path component as UTF-8, rejecting truncated escapes,
+     * invalid hex digits, and malformed UTF-8 byte sequences.
+     *
+     * @param raw         raw encoded string
+     * @param plusAsSpace whether {@code '+'} decodes to a space character
+     * @return decoded text
+     * @throws FormException with status {@code 400} on invalid percent-encoding or UTF-8
+     */
     private static String decodeComponent(String raw, boolean plusAsSpace) {
         if (raw.isEmpty()) return "";
         if (!raw.contains("%") && (!plusAsSpace || !raw.contains("+"))) {
@@ -145,6 +155,12 @@ final class FormDecoder {
         }
     }
 
+    /**
+     * Converts a single ASCII hexadecimal digit character to its integer value ({@code 0..15}).
+     *
+     * @param ch candidate hex digit
+     * @return numeric value {@code 0..15}, or {@code -1} if not a valid hex digit
+     */
     private static int hexDigit(char ch) {
         if (ch >= '0' && ch <= '9') return ch - '0';
         if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
@@ -152,7 +168,13 @@ final class FormDecoder {
         return -1;
     }
 
-    /** Encodes a value for a path segment or a query. */
+    /**
+     * Percent-encodes a UTF-8 value for safe use in a URL path segment or query parameter, leaving
+     * only RFC 3986 unreserved characters literal.
+     *
+     * @param value plain string value
+     * @return percent-encoded string
+     */
     static String encodeComponent(String value) {
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         var out = new StringBuilder(bytes.length);

@@ -11,7 +11,19 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests partial {@code UPDATE} (PATCH) persistence semantics and newest-first audit
+ * trail recording in {@link JdbcStorage}.
+ */
 class PatchAndAuditTest {
+    /**
+     * Verifies that {@code UPDATE} modifies only explicitly supplied columns while
+     * preserving omitted fields, and that {@code CREATE}, {@code UPDATE}, and {@code DELETE}
+     * mutations are recorded in {@link JdbcStorage#auditLog} newest-first with actors and payloads.
+     *
+     * @param dir temporary directory for the test SQLite database
+     * @throws Exception if storage operations fail unexpectedly
+     */
     @Test
     void partialUpdatePreservesOmittedFieldsAndRecordsAuditTrail(@TempDir Path dir) throws Exception {
         var model = new Storage.Model("Ticket", "tickets", true, List.of(

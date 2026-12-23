@@ -16,11 +16,18 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** End-to-end integration tests invoking the packaged {@code target/jingle.jar} CLI across projects, SQLite, dependencies, and diagnostics. */
 class CliIT {
     static final ObjectMapper JSON = new ObjectMapper();
     static final Path EXAMPLES = Path.of("../docs/examples");
     @TempDir Path directory;
 
+    /**
+     * Builds a {@link ProcessBuilder} running the packaged Jingle CLI JAR with credential environment variables cleared.
+     *
+     * @param args CLI arguments to pass after {@code -jar target/jingle.jar}
+     * @return configured {@link ProcessBuilder}
+     */
     static ProcessBuilder command(String... args) {
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "--enable-native-access=ALL-UNNAMED", "-jar", Path.of("target/jingle.jar").toAbsolutePath().toString()));
@@ -31,10 +38,28 @@ class CliIT {
         return process;
     }
 
+    /**
+     * Runs the packaged CLI with {@code args}, asserts exit code {@code status} and single-stream output, and returns the trimmed output.
+     *
+     * @param status expected process exit code
+     * @param args CLI arguments
+     * @return trimmed stdout or stderr output
+     * @throws IOException if spawning or reading process output fails
+     * @throws InterruptedException if waiting for the process is interrupted
+     */
     private String invoke(int status, String... args) throws IOException, InterruptedException {
         return invoke(status, command(args));
     }
 
+    /**
+     * Runs {@code command}, asserts exit code {@code status} and single-stream output, and returns the trimmed output.
+     *
+     * @param status expected process exit code
+     * @param command prepared {@link ProcessBuilder}
+     * @return trimmed stdout or stderr output
+     * @throws IOException if spawning or reading process output fails
+     * @throws InterruptedException if waiting for the process is interrupted
+     */
     private String invoke(int status, ProcessBuilder command) throws IOException, InterruptedException {
         Path stdout = directory.resolve("out");
         Path stderr = directory.resolve("err");
@@ -54,6 +79,11 @@ class CliIT {
         }
     }
 
+    /**
+     * Verifies non-loopback binds require both TLS keystore and shared password and that TLS keystore errors never echo the password.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void refusesNetworkBindWithoutCredentialsAndConfiguredTls() throws Exception {
         String project = EXAMPLES.resolve("greeting").toString();
@@ -72,6 +102,11 @@ class CliIT {
         assertFalse(error.contains("local-test-only"));
     }
 
+    /**
+     * Verifies relational model checking, inspection, {@code db-init} idempotence, and cross-process CRUD evaluation on SQLite.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void initializesRelationalModelsAndOpensThemAcrossProcesses() throws Exception {
         String project = EXAMPLES.resolve("directory").toString();
@@ -97,6 +132,11 @@ class CliIT {
         assertFalse(loaded.path("body").has("nickname"));
     }
 
+    /**
+     * Exercises the CRM example from company creation through contact, deal, activity follow-up, update, and foreign-key delete conflicts.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void crmTracksADealFromAccountToFollowUp() throws Exception {
         String project = EXAMPLES.resolve("crm").toString();
@@ -136,6 +176,18 @@ class CliIT {
                 .path("code").asText());
     }
 
+    /**
+     * Evaluates one HTTP request against the CRM example backed by {@code database} and asserts its HTTP status.
+     *
+     * @param database path to the SQLite database file
+     * @param status expected HTTP status code
+     * @param method HTTP method
+     * @param target request path
+     * @param body optional JSON request body
+     * @return parsed JSON response body
+     * @throws IOException if invoking the CLI fails
+     * @throws InterruptedException if waiting for the CLI is interrupted
+     */
     private JsonNode crmRequest(String database, int status, String method, String target, String body)
             throws IOException, InterruptedException {
         var args = new ArrayList<>(List.of("eval", EXAMPLES.resolve("crm").toString(), target,
@@ -146,6 +198,11 @@ class CliIT {
         return response.path("body");
     }
 
+    /**
+     * Verifies SQLite databases are not created during {@code check} or rejected requests and persist CRUD operations across CLI processes.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void sqlitePersistsAcrossProcessesAndOnlyOpensDuringExecution() throws Exception {
         String project = EXAMPLES.resolve("sqlite").toString();
@@ -175,6 +232,15 @@ class CliIT {
         assertEquals(404, note(file, "DELETE", null).path("status").asInt());
     }
 
+    /**
+     * Evaluates one request against the SQLite notes example with {@code JINGLE_SQLITE} pointing to {@code file}.
+     *
+     * @param file SQLite database file path
+     * @param method HTTP method
+     * @param body optional JSON request body
+     * @return parsed JSON evaluation envelope
+     * @throws Exception if invoking the CLI fails
+     */
     private JsonNode note(Path file, String method, String body) throws Exception {
         var request = command("eval", EXAMPLES.resolve("sqlite").toString(), "/api/notes/a", "--method", method);
         request.environment().put("JINGLE_SQLITE", file.toString());
@@ -182,6 +248,11 @@ class CliIT {
         return JSON.readTree(invoke(0, request));
     }
 
+    /**
+     * Verifies offline Java dependency installation, lockfile match, checking, evaluation, removal, and invalid-coordinate rejection.
+     *
+     * @throws Exception if copying fixtures or running the CLI fails
+     */
     @Test
     void installsAndChecksTheDocumentedLibraryWithoutNetworkOrHostSettings() throws Exception {
         Path project = directory.resolve("reverse app");
@@ -212,12 +283,24 @@ class CliIT {
         invoke(2, libraryCommand(project, "install", "bad"));
     }
 
+    /**
+     * Builds a CLI command scoped to {@code project} with {@code user.home} redirected into {@link #directory}.
+     *
+     * @param project working directory for the project
+     * @param args CLI arguments
+     * @return configured {@link ProcessBuilder}
+     */
     private ProcessBuilder libraryCommand(Path project, String... args) {
         var builder = command(args).directory(project.toFile());
         builder.command().add(1, "-Duser.home=" + directory);
         return builder;
     }
 
+    /**
+     * Verifies empty and populated typed array responses and rejection of mixed-type arrays with {@code JGL109}.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void evaluatesEmptyAndPopulatedArrays() throws Exception {
         String source = EXAMPLES.resolve("people").toString();
@@ -229,6 +312,11 @@ class CliIT {
         assertTrue(invoke(1, "check", "../fixtures/invalid/mixed-array.jgl").contains("JGL109"));
     }
 
+    /**
+     * Verifies evaluation works with {@code --limit-modules=java.base} and empty {@code PATH} without leaving artifacts in the project directory.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void interpretsEditsWithOnlyJavaBaseAndLeavesTheSourceDirectoryUntouched() throws Exception {
         Path project = directory.resolve("small app");
@@ -246,6 +334,11 @@ class CliIT {
         }
     }
 
+    /**
+     * Verifies {@code check} accepts single files while {@code run}, {@code eval}, {@code inspect}, and {@code analyze} require project directories.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void runsProjectsAndOnlyChecksSingleFiles() throws Exception {
         String project = EXAMPLES.resolve("greeting").toString();
@@ -259,6 +352,11 @@ class CliIT {
         }
     }
 
+    /**
+     * Verifies exit code {@code 1} is reserved for source errors while invalid paths, ports, log formats, and unknown commands exit {@code 2}.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void distinguishesSourceFailuresFromInvocationFailures() throws Exception {
         String bad = "../fixtures/invalid/unknown-name.jgl";
@@ -274,6 +372,11 @@ class CliIT {
         assertEquals("jingle 0.1.0", invoke(0, "--version"));
     }
 
+    /**
+     * Verifies response-field mismatch JSON reports primary and additional branch mismatches with declaration locations and reasons.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void reportsEveryMismatchInBothBranchesWithTypedSourceLinks() throws Exception {
         String project = "../fixtures/invalid/response-fields";
@@ -304,6 +407,11 @@ class CliIT {
         assertTrue(invoke(1, "eval", project, "/api/reports?active=true").contains("JGL204"));
     }
 
+    /**
+     * Verifies {@code analyze} reports impact and call traces, and typo suggestions are emitted only for unambiguous visible names.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void analyzesImpactAndOnlySuggestsUnambiguousVisibleRepairs() throws Exception {
         String project = EXAMPLES.resolve("analysis").toString();
@@ -335,6 +443,11 @@ class CliIT {
         }
     }
 
+    /**
+     * Verifies {@code --help} matches default output, documents commands, and supports {@code --} for dash-prefixed paths.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void helpAndInputBindingFollowTheRegisteredCommands() throws Exception {
         String help = invoke(0, "--help");
@@ -354,6 +467,11 @@ class CliIT {
         assertEquals("Hello, A--B", reply.path("body").path("message").asText());
     }
 
+    /**
+     * Verifies malformed or duplicate CLI arguments exit {@code 2} with no stdout output or filesystem side effects.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void invalidArgumentsHaveNoSideEffectsOrProtocolOutput() throws Exception {
         Path file = directory.resolve("must-not-exist.jgl");
@@ -370,6 +488,11 @@ class CliIT {
         assertFalse(Files.exists(file));
     }
 
+    /**
+     * Verifies {@code jingle new} matches the catalog example, supports {@code add resource}, and refuses to overwrite an existing directory.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void createsAnExtensibleResourceProjectAndNeverOverwritesAnExistingDirectory() throws Exception {
         Path project = directory.resolve("sample app");
@@ -393,6 +516,11 @@ class CliIT {
         assertEquals("Summary for Ada", JSON.readTree(reply).path("body").path("label").asText());
     }
 
+    /**
+     * Verifies project directories without {@code resources/} fail with {@code JGL202} while loose files check standalone.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void requiresResourcesForDirectoriesAndChecksLooseFilesAlone() throws Exception {
         Path legacy = Path.of("../fixtures/invalid/legacy-project");
@@ -408,6 +536,11 @@ class CliIT {
         assertTrue(invoke(1, "check", route).contains("JGL108"));
     }
 
+    /**
+     * Verifies syntax and UTF-8 diagnostics pinpoint the actual offending file instead of concatenating sibling helpers.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void reportsTheActualSourceAndNeverCombinesUnfinishedFiles() throws Exception {
         Path project = directory.resolve("my service");
@@ -429,6 +562,11 @@ class CliIT {
         assertEquals("OK " + project, invoke(0, "check", project.toString()));
     }
 
+    /**
+     * Verifies invalid UTF-8 input fails with exit code {@code 2} and names the offending file path.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void reportsInvalidUtf8WithTheSourcePath() throws Exception {
         Path file = directory.resolve("invalid encoding.jgl");
@@ -436,6 +574,11 @@ class CliIT {
         assertEquals("jingle: " + file + " must be UTF-8.", invoke(2, "check", file.toString()));
     }
 
+    /**
+     * Verifies attempting to bind an already-occupied port exits {@code 2} with a clear bind failure message.
+     *
+     * @throws Exception if binding the test socket or running the CLI fails
+     */
     @Test
     void reportsAnOccupiedPortWithoutAnnouncingReadiness() throws Exception {
         try (var listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -445,6 +588,11 @@ class CliIT {
         }
     }
 
+    /**
+     * Verifies missing helper and type imports emit exact {@code import} fix lines while absent names and unused imports omit the field.
+     *
+     * @throws Exception if running the CLI fails
+     */
     @Test
     void reportsTheLineThatAddsAMissingImport() throws Exception {
         Path project = directory.resolve("imports");

@@ -9,9 +9,18 @@ import java.util.Optional;
 
 /**
  * Project-level settings loaded from {@code jingle.toml}.
+ *
+ * @param name     optional configured display name for the project
+ * @param database optional JDBC database settings from the {@code [database]} table
  */
 public record ProjectConfig(Optional<String> name, Optional<Database> database) {
-    /** Database server settings declared under {@code [database]} in {@code jingle.toml}. */
+    /**
+     * Database server settings declared under {@code [database]} in {@code jingle.toml}.
+     *
+     * @param url      JDBC connection URL beginning with {@code jdbc:}
+     * @param username optional database username, or {@code null} when omitted
+     * @param password optional database password, or {@code null} when omitted
+     */
     public record Database(String url, String username, String password) {}
 
     /**
@@ -28,7 +37,15 @@ public record ProjectConfig(Optional<String> name, Optional<Database> database) 
         return new ProjectConfig(dependencies.projectName(), db);
     }
 
-    /** The configured display name, or a human-friendly version of the project directory name. */
+    /**
+     * Returns the configured display name, or a capitalized, human-friendly label derived from the
+     * project directory name by replacing hyphens and underscores with spaces.
+     *
+     * <p>Falls back to {@code "Jingle"} if the directory name is absent or blank after cleanup.</p>
+     *
+     * @param project path to the Jingle project root
+     * @return non-empty display name
+     */
     public String displayName(Path project) {
         return name.orElseGet(() -> {
             Path fileName = project.toAbsolutePath().normalize().getFileName();

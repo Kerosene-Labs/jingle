@@ -21,9 +21,13 @@ public final class Program {
     private static final String API_SEGMENT = "api";
     private static final int MAX_TEXT = 1_048_576;
     private static final int MAX_ITEMS = 10_000;
+    /** Signals that runtime collection element or nesting limits were exceeded. */
     private static final class CollectionLimit extends RuntimeException {}
+    /** Placeholder holding only UTF-16 length during compile-time shared-constant budget checks. */
     private record TextLength(int units) {}
+    /** Signals that runtime generated text exceeded {@link #MAX_TEXT}. */
     private static final class TextLimit extends RuntimeException {}
+    /** Signals that runtime call depth or step count exceeded safety limits. */
     private static final class CallLimit extends RuntimeException {}
 
     /** Runtime representation of a Jingle {@code Result of T or E} value. */
@@ -70,9 +74,15 @@ public final class Program {
     }
 
     /**
-     * One evaluated request. The endpoint is its declared template, such as GET /hello/{name}, or null when none matched.
-     * Runtime requests are mounted under {@link #API_PREFIX}. A failure is a response produced by the runtime.
-     * Responses returned by Jingle source carry no failure.
+     * Evaluates a single request. {@code endpoint} is the declared template (such as
+     * {@code GET /hello/{name}}), or {@code null} when no route matched. Runtime requests are mounted
+     * under {@link #API_PREFIX}. {@code failure} is non-null only for runtime-generated error responses;
+     * responses returned by Jingle source carry no failure.
+     *
+     * @param endpoint matched endpoint template, or {@code null}
+     * @param failure  runtime failure code/field, or {@code null}
+     * @param response evaluated HTTP response
+     * @param allowed  permitted HTTP methods when status is {@code 405}
      */
     public record Outcome(String endpoint, Failure failure, Response response, List<Method> allowed) {
         /**
@@ -93,9 +103,16 @@ public final class Program {
     /**
      * Authenticated caller identity for access-rule enforcement and audit attribution.
      * Direct in-process/CLI calls use {@link #CLI}; HTTP requests pass {@link #ANONYMOUS} or an authenticated user.
+     *
+     * @param id           unique caller ID, or {@code null}
+     * @param email        caller email address, or {@code null}
+     * @param role         normalized lowercase role name, or {@code null}
+     * @param bypassAccess {@code true} only for trusted internal/CLI invocations
      */
     public record Principal(String id, String email, String role, boolean bypassAccess) {
+        /** Trusted principal used by direct in-process and CLI calls (bypasses HTTP access rules). */
         public static final Principal CLI = new Principal(null, null, null, true);
+        /** Unauthenticated HTTP caller principal. */
         public static final Principal ANONYMOUS = new Principal(null, null, null, false);
 
         /**
@@ -146,7 +163,16 @@ public final class Program {
         }
     }
 
-    /** Body and content type are null when absent. */
+    /**
+     * Normalized HTTP request input for {@link #evaluate(Input)}. {@code body} and {@code contentType}
+     * are {@code null} when absent.
+     *
+     * @param method      HTTP method
+     * @param target      raw request target starting with {@code /}
+     * @param body        raw request body string, or {@code null}
+     * @param contentType raw {@code Content-Type} header value, or {@code null}
+     * @param principal   caller identity (defaults to {@link Principal#CLI} when {@code null})
+     */
     public record Input(Method method, String target, String body, String contentType, Principal principal) {
         /** Defaults a {@code null} principal to {@link Principal#CLI}. */
         public Input {
@@ -176,7 +202,12 @@ public final class Program {
         }
     }
 
-    /** A runtime failure code and, for input failures, the declared input name. Neither contains request values. */
+    /**
+     * Runtime failure code and, for input failures, the declared input name. Neither contains request values.
+     *
+     * @param code  machine-readable failure code
+     * @param field declared input name for input failures, or {@code null}
+     */
     public record Failure(String code, String field) {}
 
     final Ast tree;
@@ -196,6 +227,13 @@ public final class Program {
         this(new Ast(List.copyOf(scopes), Collections.unmodifiableMap(new LinkedHashMap<>(shapes))), null);
     }
 
+    /**
+     * Creates a copy of {@code tree} bound to {@code storage}, indexing endpoints and persistent
+     * models and validating shared-constant evaluation budgets using text lengths only.
+     *
+     * @param tree    checked AST
+     * @param storage backing storage implementation, or {@code null}
+     */
     private Program(Ast tree, Storage storage) {
         this.tree = tree;
         this.storage = storage;
@@ -223,7 +261,11 @@ public final class Program {
      */
     public List<Storage.Model> models() { return models; }
 
-    /** All scheduled background jobs declared across the program's resources. */
+    /**
+     * Returns all scheduled background jobs declared across the program's resources.
+     *
+     * @return immutable list of scheduled job metadata
+     */
     public List<Inspection.Job> jobs() {
         var result = new ArrayList<Inspection.Job>();
         for (var scope : tree.scopes()) {
@@ -235,7 +277,13 @@ public final class Program {
         return List.copyOf(result);
     }
 
-    /** Execute a scheduled background job's zero-argument function and return its value. */
+    /**
+     * Executes a scheduled background job's zero-argument function and returns its evaluated value.
+     *
+     * @param job job metadata identifying the owning resource and target function
+     * @return evaluated return value of the job function
+     * @throws IllegalArgumentException if the target resource or zero-argument function does not exist
+     */
     public Object runJob(Inspection.Job job) {
         initializeConstants();
         for (var scope : tree.scopes()) {
@@ -272,14 +320,27 @@ public final class Program {
         return single(null, source);
     }
 
-    /** A resource definition can be checked on its own when it needs no types or helpers from a project. */
+    /**
+     * Parses a single source file as either a standalone resource definition or a flat endpoint file.
+     *
+     * @param name   optional source key (may be {@code null})
+     * @param source Jingle source text
+     * @return checked {@link Program}
+     */
     private static Program single(String name, String source) {
         var symbols = new Symbols();
         var parser = new Parser(name, source, symbols);
         return parser.startsResource() ? new ResourceChecker().single(name, source) : link(List.of(parser), symbols, Set.of());
     }
 
-    /** Check a set of named sources as one program, in stable file name order. */
+    /**
+     * Parses and checks a set of named sources as one program in stable filename order.
+     *
+     * @param sources map from source keys to Jingle source text
+     * @return checked {@link Program}
+     * @throws IllegalArgumentException if {@code sources} is empty
+     * @throws SourceError              if parsing, linking, or checking fails
+     */
     public static Program parseFiles(Map<String, String> sources) {
         if (sources.isEmpty()) throw new IllegalArgumentException("No Jingle sources supplied.");
         if (sources.size() == 1) {
@@ -292,6 +353,15 @@ public final class Program {
         return link(files, symbols, sources.keySet());
     }
 
+    /**
+     * Links declarations, imports, and endpoints across flat (non-resource) source parsers.
+     *
+     * @param files      parsers created for each source file
+     * @param symbols    shared symbol table for all files
+     * @param importable source keys allowed as import targets
+     * @return checked {@link Program}
+     * @throws SourceError if no endpoints are declared or checking fails
+     */
     private static Program link(List<Parser> files, Symbols symbols, Set<String> importable) {
         var pending = new ArrayList<Parser>();
         for (Parser file : files) file.source(pending);
@@ -307,12 +377,23 @@ public final class Program {
         return new Program(List.of(scope), Map.of());
     }
 
-    /** Evaluate a GET request target such as /api/hello/Ada?visits=2 without opening a socket. */
+    /**
+     * Evaluates a {@code GET} request target such as {@code /api/hello/Ada?visits=2} without opening a socket.
+     *
+     * @param target raw request target
+     * @return evaluated HTTP response
+     */
     public Response get(String target) {
         return evaluate(target).response();
     }
 
-    /** Evaluate a GET under {@link #API_PREFIX} and identify what handled it, without exposing the raw target. */
+    /**
+     * Evaluates a {@code GET} request under {@link #API_PREFIX} and identifies what handled it,
+     * without exposing the raw target.
+     *
+     * @param target raw request target
+     * @return evaluation outcome
+     */
     public Outcome evaluate(String target) {
         return evaluate(new Input(Method.GET, target, null, null));
     }
@@ -374,6 +455,15 @@ public final class Program {
         }
     }
 
+    /**
+     * Constructs a runtime failure {@link Outcome} with a JSON body containing {@code code} and
+     * optional {@code field}.
+     *
+     * @param endpoint matched endpoint template, or {@code null}
+     * @param status   HTTP status code
+     * @param failure  failure code and optional field
+     * @return failure outcome
+     */
     private static Outcome failed(String endpoint, int status, Failure failure) {
         var body = new LinkedHashMap<String, Object>();
         body.put("code", failure.code());
@@ -381,6 +471,17 @@ public final class Program {
         return new Outcome(endpoint, failure, new Response(status, body));
     }
 
+    /**
+     * Binds path, query, and body inputs for a matched endpoint and executes either its persistence
+     * operation or its Jingle AST block.
+     *
+     * @param endpoint  matched endpoint definition
+     * @param captures  captured path parameters
+     * @param query     decoded query parameters
+     * @param body      raw request body, or {@code null}
+     * @param principal caller identity
+     * @return evaluation outcome
+     */
     private Outcome execute(Endpoint endpoint, Map<String, String> captures, Map<String, String> query, String body,
                             Principal principal) {
         var locals = JsonBody.bind(endpoint.inputs(), body);
@@ -400,6 +501,14 @@ public final class Program {
         return new Outcome(endpoint.name(), null, new Evaluation(constants, false).execute(endpoint.block(), locals));
     }
 
+    /**
+     * Executes a synthetic persistence CRUD endpoint against the wired {@link Storage} backend.
+     *
+     * @param endpoint persistence-backed endpoint
+     * @param locals   bound path, query, and body values
+     * @param actor    authenticated actor identifier for audit attribution, or {@code null}
+     * @return evaluation outcome mapped from the {@link Storage.Result}
+     */
     private Outcome stored(Endpoint endpoint, Map<String, Object> locals, String actor) {
         var call = Persistence.bind(storedEndpoints.get(endpoint), endpoint.storage(), locals, actor);
         if (storage == null) return failed(endpoint.name(), 503, new Failure("storage_unavailable", null));
@@ -419,11 +528,18 @@ public final class Program {
         };
     }
 
+    /** Lazily evaluates and caches shared constant values once on first execution. */
     private synchronized void initializeConstants() {
         if (constants == null) constants = constants(false);
     }
 
-    // The resolver orders definitions after their dependencies, including forward references.
+    /**
+     * Evaluates all top-level shared constants in dependency order (already ordered by the resolver).
+     *
+     * @param lengthsOnly {@code true} during construction to validate budgets without allocating strings
+     * @return immutable map from declaration token to evaluated value or {@link TextLength}
+     * @throws SourceError with {@code JGL112} if a shared initializer exceeds evaluation limits
+     */
     private Map<Token, Object> constants(boolean lengthsOnly) {
         var values = new HashMap<Token, Object>();
         for (var scope : tree.scopes()) {
@@ -440,6 +556,7 @@ public final class Program {
         return Map.copyOf(values);
     }
 
+    /** Per-request evaluator enforcing call, text, and collection budgets. */
     private static final class Evaluation {
         private final Map<Token, Object> constants;
         private final boolean lengthsOnly;
@@ -449,11 +566,18 @@ public final class Program {
         private int collectionDepth;
         private int generatedText = MAX_TEXT;
 
+        /**
+         * Creates an evaluator for a single request or shared-constant pass.
+         *
+         * @param constants   pre-evaluated shared constant map
+         * @param lengthsOnly {@code true} to measure string lengths instead of materializing strings
+         */
         Evaluation(Map<Token, Object> constants, boolean lengthsOnly) {
             this.constants = constants;
             this.lengthsOnly = lengthsOnly;
         }
 
+        /** Executes a sequence of local bindings and loops in order. */
         private void execute(List<Statement> statements, Map<String, Object> locals, int depth) {
             for (var statement : statements) {
                 switch (statement) {
@@ -463,6 +587,7 @@ public final class Program {
             }
         }
 
+        /** Evaluates a list comprehension loop, publishing the updated list only after all iterations complete. */
         private void append(Loop loop, Map<String, Object> locals, int depth) {
             if (++collectionDepth > 64) throw new CollectionLimit();
             var source = (List<?>) value(loop.source(), locals, depth);
@@ -486,6 +611,7 @@ public final class Program {
             collectionDepth--;
         }
 
+        /** Executes an endpoint block to produce an HTTP {@link Response}. */
         Response execute(Block block, Map<String, Object> locals) {
             execute(block.statements(), locals, 0);
             if (block.result() instanceof Branch(var condition, var yes, var no)) {
@@ -529,15 +655,17 @@ public final class Program {
             return new Response(Integer.parseInt(response.status().text()), body);
         }
 
+        /** Reserves {@code count} collection slots against the per-request {@link #MAX_ITEMS} budget. */
         private void reserve(int count) {
             if ((slots -= count) < 0) throw new CollectionLimit();
         }
 
-        // Count repeated references each time a comparison or serialization would visit them.
+        /** Recursive traversal budget charged on repeated references during comparisons and serialization. */
         private static final class ValueBudget {
             private int items = MAX_ITEMS;
             private int text = MAX_TEXT;
 
+            /** Charges text length and container element counts recursively against this budget. */
             void charge(Object value) {
                 if (value instanceof String string && (text -= string.length()) < 0) throw new TextLimit();
                 if (value instanceof TextLength length && (text -= length.units()) < 0) throw new TextLimit();
@@ -555,6 +683,7 @@ public final class Program {
             }
         }
 
+        /** Validates and copies a raw return value from a Java binding into an immutable Jingle runtime value. */
         private Object javaResult(Type type, Object result) {
             if (type == Scalar.TEXT && result instanceof String text) {
                 if ((generatedText -= text.length()) < 0) throw new TextLimit();
@@ -581,6 +710,7 @@ public final class Program {
             throw new JavaBinding.Failure(null);
         }
 
+        /** Evaluates a typed expression node within {@code locals} at call nesting {@code depth}. */
         Object value(Expression expression, Map<String, Object> locals, int depth) {
             boolean collection = expression instanceof ArrayLiteral || expression instanceof ObjectLiteral;
             if (collection && ++collectionDepth > 64) throw new CollectionLimit();
@@ -714,6 +844,7 @@ public final class Program {
             return evaluated;
         }
 
+        /** Evaluates a branching function body within {@code locals} at call nesting {@code depth}. */
         private Object evaluateBody(FunctionBody body, Map<String, Object> locals, int depth) {
             execute(body.statements(), locals, depth);
             return switch (body.result()) {

@@ -8,7 +8,16 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests OpenAPI 3.1 document generation in {@link OpenApi}.
+ */
 class OpenApiTest {
+    /**
+     * Verifies that {@link OpenApi#spec} produces an OpenAPI {@code 3.1.0} document for
+     * the CRM example containing its nested section routes and {@code components} block.
+     *
+     * @throws Exception if loading the CRM example fails
+     */
     @Test
     @SuppressWarnings("unchecked")
     void generatesOpenApi31SpecForCrmExample() throws Exception {

@@ -9,6 +9,7 @@ import java.util.List;
 
 /** Check every success branch against its declared shape, including branches that cannot run today. */
 final class ResponseChecker {
+    /** Prevents instantiation of this response checker utility. */
     private ResponseChecker() {}
 
     /**
@@ -32,6 +33,15 @@ final class ResponseChecker {
         }
     }
 
+    /**
+     * Compares each returned field of a typed success response against the endpoint's declared
+     * {@link Shape}, recording {@link Mismatch#UNEXPECTED}, {@link Mismatch#WRONG_TYPE}, and
+     * {@link Mismatch#MISSING} diagnostics in {@code failures}.
+     *
+     * @param endpoint endpoint declaring the expected response shape
+     * @param response typed success return statement ({@code 200} or {@code 201})
+     * @param failures collector for field mismatch diagnostics
+     */
     private static void checkFields(Endpoint endpoint, Return response, List<SourceError> failures) {
         Shape shape = endpoint.responseType();
         String route = endpoint.name();

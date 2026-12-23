@@ -76,9 +76,15 @@ public final class ResourceChecker {
         private Persistence.Declaration persistence;
         private String section;
 
+        /** Creates an empty private resource scope. */
         private Scope() {}
 
-        /** Optional nested directory prefix relative to {@code resources/} (e.g. {@code "sales"}). */
+        /**
+         * Sets an optional nested directory prefix relative to {@code resources/} (e.g. {@code "sales"}).
+         *
+         * @param section nested section prefix, or {@code null}/blank for top-level resources
+         * @return this scope for chaining
+         */
         public Scope section(String section) {
             this.section = (section == null || section.isBlank()) ? null : section;
             return this;
@@ -107,6 +113,15 @@ public final class ResourceChecker {
             definition(file, source, true);
         }
 
+        /**
+         * Parses a resource's primary definition file and optionally enforces that its filename matches
+         * the resource's snake_case stem.
+         *
+         * @param file   source key or file path
+         * @param source Jingle source text
+         * @param named  {@code true} to validate the filename against {@link ResourceNames#stem(String)}
+         * @throws SourceError with {@code JGL202} if {@code named} is {@code true} and the filename mismatches
+         */
         private void definition(String file, String source, boolean named) {
             var parser = new Parser(file, source, symbols, libraries, shapes);
             parser.section(section);

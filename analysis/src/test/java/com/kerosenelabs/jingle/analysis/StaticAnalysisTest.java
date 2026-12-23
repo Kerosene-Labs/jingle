@@ -12,13 +12,22 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests {@link StaticAnalysis}, {@link AnalysisReport}, {@link SemanticTools}, and {@link Rename} across valid and invalid Jingle projects. */
 class StaticAnalysisTest {
     private static final Path EXAMPLES = Path.of("../docs/examples");
 
+    /**
+     * Finds the first symbol in {@code analysis} matching {@code name}.
+     *
+     * @param analysis the completed static analysis to query
+     * @param name exact symbol name to look up
+     * @return the first matching {@link Symbol}
+     */
     private static Symbol symbol(StaticAnalysis analysis, String name) {
         return analysis.model().symbols().stream().filter(s -> s.name().equals(name)).findFirst().orElseThrow();
     }
 
+    /** Verifies partial-link models index only resolved field uses during response-field mismatches and return no linked model when unrelated errors are mixed in. */
     @Test
     void indexesOnlyResolvedUsesDuringAFieldChangeAndRejectsIncompleteLinks() {
         var project = Path.of("../fixtures/invalid/response-fields");
@@ -50,6 +59,11 @@ class StaticAnalysisTest {
         assertNull(mixed.linkedModel());
     }
 
+    /**
+     * Verifies static analysis distinguishes call sites from reads, classifies effects and execution tiers, and traces indirect impact through initializers.
+     *
+     * @throws Exception if loading the example project fails
+     */
     @Test
     void separatesCallsFromReadsAndTracesIndirectImpactThroughInitializers() throws Exception {
         var analysis = StaticAnalysis.check(EXAMPLES.resolve("analysis"));
@@ -69,6 +83,11 @@ class StaticAnalysisTest {
         assertTrue(analysis.warnings().isEmpty());
     }
 
+    /**
+     * Verifies guard dependencies are separated from independent call arguments and joined results in the call hierarchy and impact report.
+     *
+     * @throws Exception if loading the example project fails
+     */
     @Test
     void separatesGuardDependenciesFromIndependentInputsAndJoinsResults() throws Exception {
         var program = Sources.load(EXAMPLES.resolve("tags"));
@@ -99,6 +118,7 @@ class StaticAnalysisTest {
         assertEquals(400, program.get("/api/tags?left=&right=two").status());
     }
 
+    /** Verifies prerequisite tracking follows aliased constants and nested calls inside an {@code else} branch with negated guard expectation. */
     @Test
     void followsAliasedConstantsAndNestedCallsInTheElseBranch() {
         var program = Program.parse("""
@@ -125,6 +145,7 @@ class StaticAnalysisTest {
                 calls.get(1).arguments().getFirst().requiredCalls());
     }
 
+    /** Verifies function parameters remain distinct from endpoint path inputs and unused helpers/bindings produce diagnostics. */
     @Test
     void keepsFunctionParametersSeparateFromEndpointInputsAndHighlightsDeadHelpers() {
         var program = Program.parse("""
@@ -151,6 +172,7 @@ class StaticAnalysisTest {
         assertTrue(tools.at("", new Position(9, 25)).isEmpty());
     }
 
+    /** Verifies completions and renames stay scoped to a single conditional branch even when sibling branches reuse the same identifier spelling. */
     @Test
     void scopesCompletionsAndRenamesToOneBranchEvenWithSameSpelling() {
         var snapshot = Sources.Snapshot.standalone(Map.of("file", """
@@ -178,6 +200,7 @@ class StaticAnalysisTest {
         assertThrows(IllegalArgumentException.class, () -> Rename.preview(snapshot, tools, yes, "suffix"));
     }
 
+    /** Verifies renaming a path parameter edits only the raw parameter span inside Unicode-escaped path templates without corrupting surrounding escapes. */
     @Test
     void renamesOnlyTheRawParameterSpanInsideEscapedPathTemplates() {
         String path = "\"\\/api/\\u007bna\\u006de\\u007d/{id}\"";
@@ -201,6 +224,7 @@ class StaticAnalysisTest {
         assertEquals("Ada", Program.parse(text).get("/api/api/Ada/1").body().get("name"));
     }
 
+    /** Verifies renaming rejects silent variable capture and reserved keywords even when the resulting program would still type-check. */
     @Test
     void rejectsSilentCaptureEvenWhenTheNewProgramTypeChecks() {
         var snapshot = Sources.Snapshot.standalone(Map.of("file", """
@@ -223,6 +247,11 @@ class StaticAnalysisTest {
         assertEquals(2, Rename.preview(snapshot, tools, prefix, "start").size());
     }
 
+    /**
+     * Verifies typed response keys resolve to their field declarations for hover, completion, and rename, while unrelated error payloads are skipped.
+     *
+     * @throws Exception if loading the catalog example project fails
+     */
     @Test
     void resolvesTypedKeysButSkipsUnrelatedErrorPayloads() throws Exception {
         Path catalog = EXAMPLES.resolve("catalog");
@@ -251,6 +280,11 @@ class StaticAnalysisTest {
         assertTrue(tools.complete("resources/health/health.jgl", new Position(5, 5), false).isEmpty());
     }
 
+    /**
+     * Verifies response impact traces connect helpers and guard inputs only to the specific response fields and branches they feed.
+     *
+     * @throws Exception if loading the catalog example project fails
+     */
     @Test
     void tracesOnlyTheFieldsFedByAHelperAndTheBranchesSelectedByAnInput() throws Exception {
         String report = "resources/reports/report.jgl";
@@ -292,6 +326,7 @@ class StaticAnalysisTest {
         assertEquals(4, analysis.responsesFor(symbol(analysis, "Summary")).size());
     }
 
+    /** Verifies typo suggestions handle unique single-character edits and case changes while omitting distant unrelated names. */
     @Test
     void handlesUniqueSingleEditsAndRejectsDistantOrTiedRepairs() {
         for (var typo : List.of("nmae", "nam", "namee", "namo", "Name", "other")) {
@@ -309,14 +344,28 @@ class StaticAnalysisTest {
     private static final String LABELS = "resources/reports/lib/labels.jgl";
     private static final String UNUSED = "resources/reports/lib/unused.jgl";
 
+    /**
+     * Loads the catalog example project with the supplied file overrides.
+     *
+     * @param changes project-relative file overrides to overlay
+     * @return the loaded project snapshot
+     * @throws Exception if loading the project fails
+     */
     private static Sources.Snapshot catalog(Map<String, String> changes) throws Exception {
         return Sources.loadProject(EXAMPLES.resolve("catalog"), changes);
     }
 
+    /**
+     * Asserts that loading the catalog project with {@code changes} throws a {@link SourceError}.
+     *
+     * @param changes project-relative file overrides expected to fail
+     * @return the thrown {@link SourceError}
+     */
     private static SourceError rejects(Map<String, String> changes) {
         return assertThrows(SourceError.class, () -> catalog(changes));
     }
 
+    /** Verifies a missing import takes precedence over a nearby local spelling typo when reporting a single actionable repair. */
     @Test
     void offersOneRepairWhenANameOnlyNeedsItsImport() {
         // The local 'labels' is one edit away, but 'label' exists and only lacks its import.
@@ -335,6 +384,12 @@ class StaticAnalysisTest {
         assertEquals("import label from \"./lib/labels\"", json.get("import"));
     }
 
+    /**
+     * Builds an override map placing a single import line at the top of the report resource.
+     *
+     * @param line the import statement to test
+     * @return file override map for {@link #REPORT}
+     */
     private static Map<String, String> imports(String line) {
         return Map.of(REPORT, line + "\n" + """
                 web resource Report
@@ -344,6 +399,7 @@ class StaticAnalysisTest {
                 """);
     }
 
+    /** Verifies misspelled imported names suggest the closest declared name in the target file while wrong paths stand alone as import fixes. */
     @Test
     void suggestsTheNearestNameInAnImportedFile() {
         var error = rejects(imports("import lable from \"./lib/labels\""));
@@ -360,6 +416,7 @@ class StaticAnalysisTest {
         assertNull(StaticAnalysis.suggestion(path));
     }
 
+    /** Verifies error payloads do not leak the existence of private helpers belonging to another resource. */
     @Test
     void answersTheSameAboutAnotherResourcesPrivateNames() {
         String secrets = "resources/health/lib/secrets.jgl";
@@ -385,6 +442,11 @@ class StaticAnalysisTest {
         assertEquals(absent, AnalysisReport.failure(rejects(changes)));
     }
 
+    /**
+     * Verifies imports are recorded as {@link Relation#IMPORT} references without creating false dependency edges or counting unused imports as used.
+     *
+     * @throws Exception if loading the catalog example project fails
+     */
     @Test
     void tracksImportsWithoutCountingThemAsUses() throws Exception {
         var analysis = new StaticAnalysis(catalog(Map.of()).program());
@@ -433,6 +495,7 @@ class StaticAnalysisTest {
         assertTrue(dead.warnings().stream().allMatch(w -> w.code().equals("JGL301")));
     }
 
+    /** Verifies imports in embedded multi-file sources without a surrounding resource report a {@code null} owner reference. */
     @Test
     void reportsImportsWithoutAResourceInEmbeddedSources() {
         var program = Program.parseFiles(Map.of("b.jgl", "let suffix as Text be \"!\"", "a.jgl", """
@@ -448,16 +511,36 @@ class StaticAnalysisTest {
         assertEquals("suffix", imported.target().name());
     }
 
+    /**
+     * Applies only the edits targeting {@code file} to its original text in {@code snapshot}.
+     *
+     * @param snapshot source snapshot containing the original file text
+     * @param file project-relative file path to update
+     * @param edits full edit list returned by {@link Rename#preview}
+     * @return the updated contents of {@code file}
+     */
     private static String renamed(Sources.Snapshot snapshot, String file, List<Rename.Edit> edits) {
         return Rename.apply(snapshot.texts().get(file), edits.stream().filter(e -> e.at().file().equals(file)).toList());
     }
 
+    /**
+     * Asserts that renaming symbol {@code from} to {@code to} is rejected with {@link IllegalArgumentException}.
+     *
+     * @param snapshot project snapshot to analyze
+     * @param from existing symbol name to rename
+     * @param to conflicting target identifier
+     */
     private static void refuses(Sources.Snapshot snapshot, String from, String to) {
         var analysis = new StaticAnalysis(snapshot.program());
         assertThrows(IllegalArgumentException.class,
                 () -> Rename.preview(snapshot, new SemanticTools(analysis), symbol(analysis, from), to), to);
     }
 
+    /**
+     * Verifies renaming an exported helper updates its declaration, import line, and call site consistently across files.
+     *
+     * @throws Exception if loading the catalog example project fails
+     */
     @Test
     void renamesImports() throws Exception {
         var snapshot = catalog(Map.of());
@@ -470,6 +553,11 @@ class StaticAnalysisTest {
         assertTrue(report.contains("{\"label\": labels(name)}"), report);
     }
 
+    /**
+     * Verifies renaming rejects collisions with siblings, imports, types, inputs, and locals in any affected file while permitting unrelated endpoint locals.
+     *
+     * @throws Exception if loading the catalog example project fails
+     */
     @Test
     void refusesRenamesThatCollideInAnyAffectedFile() throws Exception {
         String service = "resources/reports/service.jgl";
@@ -511,6 +599,11 @@ class StaticAnalysisTest {
         assertEquals(4, Rename.preview(snapshot, new SemanticTools(analysis), symbol(analysis, "ending"), "unrelated").size());
     }
 
+    /**
+     * Verifies value and type completion return only names visible at the queried file and position.
+     *
+     * @throws Exception if loading the catalog example project fails
+     */
     @Test
     void completesOnlyVisibleNames() throws Exception {
         var tools = new SemanticTools(new StaticAnalysis(catalog(Map.of(
@@ -524,10 +617,20 @@ class StaticAnalysisTest {
         assertEquals(List.of(), names(tools, LABELS, new Position(0, 0), true));
     }
 
+    /**
+     * Returns sorted completion names at the requested position.
+     *
+     * @param tools semantic tools instance to query
+     * @param file project-relative file path
+     * @param position cursor position inside {@code file}
+     * @param types {@code true} to request type completions, {@code false} for value completions
+     * @return sorted list of completion names
+     */
     private static List<String> names(SemanticTools tools, String file, Position position, boolean types) {
         return tools.complete(file, position, types).stream().map(SemanticTools.Completion::name).sorted().toList();
     }
 
+    /** Verifies error JSON includes the {@code import} repair field only when an importable file provides the missing name. */
     @Test
     void includesTheImportLineOnlyWhenThereIsOne() {
         for (boolean importable : List.of(true, false)) {

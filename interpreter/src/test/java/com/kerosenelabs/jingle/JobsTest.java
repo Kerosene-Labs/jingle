@@ -6,7 +6,15 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests parsing, schedule normalization, execution, and static validation of scheduled
+ * background jobs inside resource definitions.
+ */
 class JobsTest {
+    /**
+     * Verifies parsing and execution of {@code every N minutes}, {@code every hour},
+     * {@code every day at "HH:mm"}, and raw cron {@code schedule} jobs via {@link Program#runJob}.
+     */
     @Test
     void parsesAndRunsScheduledJobsInsideAResource() {
         var checker = new ResourceChecker();
@@ -45,6 +53,10 @@ class JobsTest {
         assertEquals("ok", program.runJob(jobs.get(1)));
     }
 
+    /**
+     * Verifies that zero intervals, unsupported units, invalid times of day, unknown
+     * target functions, and functions requiring arguments are rejected with {@link SourceError}.
+     */
     @Test
     void rejectsInvalidIntervalsTimesAndTargets() {
         for (String bad : List.of(

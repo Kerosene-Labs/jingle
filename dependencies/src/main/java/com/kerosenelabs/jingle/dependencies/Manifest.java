@@ -7,7 +7,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Deliberately narrow TOML syntax. Keep comments and declaration order when editing. */
+/**
+ * Parser and line-preserving editor for Jingle's deliberately narrow {@code jingle.toml} format.
+ *
+ * <p>Supports an optional top-level {@code name = "..."} setting, a {@code [dependencies]} table
+ * of exact {@code "group:artifact" = "version"} release entries, and a {@code [database]} table
+ * with a required {@code url = "jdbc:..."} plus optional {@code username} and {@code password}.
+ * Comments, blank lines, and declaration order are preserved when editing dependencies.</p>
+ */
 final class Manifest {
     private static final String NAME = "[A-Za-z0-9_][A-Za-z0-9_-]*(?:\\.[A-Za-z0-9_-]+)*";
     private static final String VERSION = "[A-Za-z0-9][A-Za-z0-9._+-]*";
@@ -20,7 +27,15 @@ final class Manifest {
     private final Map<String, String> versions = new LinkedHashMap<>();
     private final Map<String, String> database = new LinkedHashMap<>();
 
-    private enum Section { TOP, DEPENDENCIES, DATABASE }
+    /** Active TOML section while scanning {@code jingle.toml} line by line. */
+    private enum Section {
+        /** Top-level section before any table header (allows only a single {@code name}). */
+        TOP,
+        /** The {@code [dependencies]} table mapping {@code group:artifact} to exact release versions. */
+        DEPENDENCIES,
+        /** The {@code [database]} table configuring JDBC connection settings. */
+        DATABASE
+    }
 
     private boolean hasDependencies;
     private boolean hasDatabase;
@@ -82,6 +97,16 @@ final class Manifest {
         }
     }
 
+    /**
+     * Validates that a dependency key and version identify a concrete Maven release artifact.
+     *
+     * <p>Rejects {@code LATEST}, {@code RELEASE}, {@code -SNAPSHOT} suffixes, and timestamped
+     * snapshot qualifiers ({@code -YYYYMMDD.HHMMSS-N}).</p>
+     *
+     * @param key     dependency identifier in {@code group:artifact} form
+     * @param version exact release version string
+     * @throws IOException if either the key or version violates the allowed pattern or is non-reproducible
+     */
     private static void validate(String key, String version) throws IOException {
         if (!KEY.matcher(key).matches() || !version.matches(VERSION)
                 || version.equalsIgnoreCase("LATEST") || version.equalsIgnoreCase("RELEASE")
@@ -143,12 +168,20 @@ final class Manifest {
         versions.remove(key);
     }
 
-    /** The name that the project gives itself, or null. */
+    /**
+     * Returns the project name declared at the top level of {@code jingle.toml}, or {@code null} if omitted.
+     *
+     * @return stripped project display name, or {@code null}
+     */
     String name() {
         return name;
     }
 
-    /** The [database] configuration, or null when omitted. */
+    /**
+     * Returns the {@code [database]} configuration, or {@code null} when the section is omitted.
+     *
+     * @return parsed database settings, or {@code null}
+     */
     Dependencies.Database database() {
         if (!hasDatabase) return null;
         return new Dependencies.Database(database.get("url"), database.get("username"), database.get("password"));

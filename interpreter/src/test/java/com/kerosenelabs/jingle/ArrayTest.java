@@ -12,7 +12,18 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests typed list literals, {@code for each} loops, {@code add ... to ...} mutations,
+ * immutability of returned collections, equality semantics, resource response contracts,
+ * and nesting/size/text expansion bounds.
+ */
 class ArrayTest {
+    /**
+     * Wraps an expression in a public {@code GET /} endpoint returning {@code {"value": ...}}.
+     *
+     * @param expression the Jingle expression to evaluate and return
+     * @return complete standalone endpoint source
+     */
     private static String endpoint(String expression) {
         return """
                 endpoint GET "/"
@@ -21,6 +32,13 @@ class ArrayTest {
                 """.formatted(expression);
     }
 
+    /**
+     * Executes the documented people example, verifies the inferred semantic type and deep
+     * unmodifiability of returned collections, and confirms that {@code mixed-array.jgl}
+     * fails with {@code JGL109} on the offending element {@code 42}.
+     *
+     * @throws Exception if reading the example or fixture file fails
+     */
     @Test
     void runsTheGuideAndRejectsTheMixedElementAtItsSource() throws Exception {
         var app = Program.parse(Files.readString(Path.of("../docs/examples/people/resources/people/person.jgl")));
@@ -38,10 +56,22 @@ class ArrayTest {
         assertEquals("JGL109", error.diagnostic().code());
     }
 
+    /**
+     * Builds a public {@code GET /} endpoint that executes the supplied statements before
+     * returning {@code result} in the {@code value} field.
+     *
+     * @param statements indented-body statements to insert after {@code allow public}
+     * @param result     expression returned as {@code {"value": result}}
+     * @return complete standalone endpoint source
+     */
     private static String withLoop(String statements, String result) {
         return endpoint(result).replace("allow public\n", "allow public\n" + statements.indent(4));
     }
 
+    /**
+     * Verifies that direct list initializers in both shared and local declarations are
+     * checked against the declared element type and report {@code JGL109} at the bad item.
+     */
     @Test
     void checksDirectArrayInitializersAgainstTheLeadingType() {
         String declaration = "let names as List of Text be [\"Ada\", \"Lin\"]";
@@ -53,6 +83,10 @@ class ArrayTest {
         }
     }
 
+    /**
+     * Verifies nested {@code for each} loops building {@code List of List of Boolean}
+     * values and passing shared empty and non-empty lists into typed functions.
+     */
     @Test
     void checksNestedLoopsAndTypedSharedValues() {
         var app = Program.parse("""
@@ -72,6 +106,10 @@ class ArrayTest {
         assertEquals(List.of(List.of(), List.of(true, false, true), List.of()), app.get("/api").body().get("value"));
     }
 
+    /**
+     * Verifies that appending during iteration preserves order, iterates over a snapshot
+     * without infinite looping, and leaves aliases and shared seed lists unmodified across requests.
+     */
     @Test
     void appendsInOrderWithoutChangingAliasesOrSharedInputs() {
         var app = Program.parse("""
@@ -92,6 +130,11 @@ class ArrayTest {
         }
     }
 
+    /**
+     * Verifies that loop iteration and local bindings do not escape the loop body,
+     * duplicate Unicode-escaped object keys fail with {@code JGL106}, and type mismatches
+     * or unknown append targets report {@code JGL109} and {@code JGL108}.
+     */
     @Test
     void checksEmptyBodiesAndKeepsIterationBindingsLocal() {
         String loop = """
@@ -115,6 +158,12 @@ class ArrayTest {
         assertEquals("missing", unknown.token());
     }
 
+    /**
+     * Verifies that local and shared declarations reject missing, redundant, or mismatched
+     * type annotations and incompatible list initializers.
+     *
+     * @param declaration the invalid {@code let} declaration snippet under test
+     */
     @ParameterizedTest
     @ValueSource(strings = {"let x be 1 as Number", "let x be [1] as List of Number",
             "let x as List of Number be [1] as List of Number", "let x be 1", "let x as Text be 1", "let x be []", "let x be [1]",
@@ -125,6 +174,13 @@ class ArrayTest {
         assertThrows(SourceError.class, () -> Program.parse(declaration + "\n" + endpoint("x")));
     }
 
+    /**
+     * Verifies that invalid {@code for each} and {@code add} constructs fail with their
+     * expected diagnostic code.
+     *
+     * @param statements loop and statement lines with literal {@code \n} escapes
+     * @param code       expected Jingle diagnostic code
+     */
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
             for each n in 1\\n    add n to xs | JGL109
@@ -144,6 +200,11 @@ class ArrayTest {
         assertEquals(code, error.diagnostic().code(), error.getMessage());
     }
 
+    /**
+     * Verifies that malformed, untyped, or unsupported list expressions are rejected at parse time.
+     *
+     * @param expression the invalid expression placed in the endpoint return object
+     */
     @ParameterizedTest
     @ValueSource(strings = {"for n in [1] yield n", "[]", "[1]", "[1,] as List of Number", "[1",
             "[1] as List of Number + [2] as List of Number", "[{\"id\": true}] as List of {\"id\": Number}",
@@ -152,6 +213,10 @@ class ArrayTest {
         assertThrows(SourceError.class, () -> Program.parse(endpoint(expression)));
     }
 
+    /**
+     * Verifies that resource response types enforce list element types across imports and
+     * that query parameters continue to reject non-scalar {@code List} types.
+     */
     @Test
     void enforcesListContractsOnResourceResponsesAndKeepsRequestInputsScalar() {
         var checker = new ResourceChecker();
@@ -170,6 +235,10 @@ class ArrayTest {
                 "allow public\n    accepts q as List of Text from query")));
     }
 
+    /**
+     * Verifies that list equality is order-sensitive while object equality is key-based
+     * and order-independent.
+     */
     @Test
     void comparesArraysInOrderAndObjectsByKey() {
         var app = Program.parse(endpoint("""
@@ -177,6 +246,11 @@ class ArrayTest {
         assertEquals(List.of(true, false, true), app.get("/api").body().get("value"));
     }
 
+    /**
+     * Verifies compile-time ({@code JGL112}) and runtime ({@code collection_limit},
+     * {@code text_limit}) safeguards against excessive nesting, Cartesian list growth,
+     * aliased repetition, and expanded output size.
+     */
     @Test
     void boundsNestingConstructionAndExpandedOutput() {
         var depth = assertThrows(SourceError.class, () -> Program.parse(endpoint("[] as " + "List of ".repeat(17) + "Number")));

@@ -22,7 +22,12 @@ public record LexerRules(
         char commentPrefix,
         String punctuation
 ) {
-    /** Canonical constructor validating non-null inputs and copying sets defensively. */
+    /**
+     * Canonical constructor validating non-null inputs and copying sets defensively.
+     *
+     * @throws NullPointerException if {@code keywords}, {@code typeNames}, {@code booleanLiterals},
+     *                              or {@code punctuation} is {@code null}
+     */
     public LexerRules {
         keywords = Set.copyOf(Objects.requireNonNull(keywords, "keywords must not be null"));
         typeNames = Set.copyOf(Objects.requireNonNull(typeNames, "typeNames must not be null"));

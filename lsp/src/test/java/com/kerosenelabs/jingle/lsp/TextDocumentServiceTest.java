@@ -24,17 +24,39 @@ class TextDocumentServiceTest {
     private static final Workspace.Document DOC = new Workspace.Document("file:///t.jgl",
             new Workspace.Unit(null, "t.jgl"), "t.jgl", TEXT, 1);
 
+    /**
+     * Creates a {@link TextDocumentService} backed by the standalone fixture document {@link #DOC}.
+     *
+     * @return a configured document service instance
+     * @throws IOException if building the workspace snapshot fails
+     */
     private TextDocumentService service() throws IOException {
         return new TextDocumentService(DOC, new Workspace.Snapshot(DOC.unit(),
                 Map.of("t.jgl", DOC), false));
     }
 
+    /**
+     * Builds a JSON params object containing a zero-based LSP {@code position}.
+     *
+     * @param line zero-based line index
+     * @param character zero-based character offset
+     * @return parsed JSON node with a {@code position} field
+     * @throws Exception if JSON parsing fails
+     */
     private static JsonNode position(int line, int character) throws Exception {
         return JSON.readTree("""
                 {"position":{"line":$LINE,"character":$CHAR}}
                 """.replace("$LINE", String.valueOf(line)).replace("$CHAR", String.valueOf(character)));
     }
 
+    /**
+     * Builds a JSON params object containing a range from {@code 0:0} to the given end position.
+     *
+     * @param endLine zero-based end line index
+     * @param endCharacter zero-based end character offset
+     * @return parsed JSON node with a {@code range} field
+     * @throws Exception if JSON parsing fails
+     */
     private static JsonNode range(int endLine, int endCharacter) throws Exception {
         return JSON.readTree("""
                 {"range":{"start":{"line":0,"character":0},"end":{"line":$LINE,"character":$CHAR}}}
@@ -43,6 +65,7 @@ class TextDocumentServiceTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** Verifies {@link TextDocumentService#capabilities()} advertises the full set of 18 supported LSP capabilities. */
     @Test
     void advertisesEveryCapability() {
         var capabilities = TextDocumentService.capabilities();
@@ -51,6 +74,11 @@ class TextDocumentServiceTest {
         assertEquals(18, capabilities.size());
     }
 
+    /**
+     * Verifies semantic tokens, completion, document symbols, code lenses, folding ranges, document links, formatting, range formatting, and inlay hints all respond.
+     *
+     * @throws Exception if any document request fails
+     */
     @Test
     void answersEveryDocumentRequest() throws Exception {
         var service = service();
@@ -65,6 +93,11 @@ class TextDocumentServiceTest {
         assertNotNull(service.request("textDocument/inlayHint", range(3, 0)));
     }
 
+    /**
+     * Verifies unsupported LSP document methods throw {@link UnsupportedOperationException}.
+     *
+     * @throws Exception if constructing the service fails
+     */
     @Test
     void rejectsUnknownMethods() throws Exception {
         var service = service();
@@ -73,6 +106,11 @@ class TextDocumentServiceTest {
         assertNotNull(failed);
     }
 
+    /**
+     * Verifies hover, definition, references, prepareRename, rename validation, and prepareCallHierarchy respond on a valid position.
+     *
+     * @throws Exception if any document request fails
+     */
     @Test
     void hoversDefinitionsAndRenames() throws Exception {
         var service = service();
@@ -86,6 +124,11 @@ class TextDocumentServiceTest {
         assertNotNull(service.request("textDocument/prepareCallHierarchy", position(1, 18)));
     }
 
+    /**
+     * Verifies outgoing and incoming call hierarchy requests accept an item returned by {@code prepareCallHierarchy}.
+     *
+     * @throws Exception if any call hierarchy request fails
+     */
     @Test
     void followsTheCallHierarchy() throws Exception {
         var service = service();
@@ -97,6 +140,11 @@ class TextDocumentServiceTest {
                 JSON.readTree("{\"item\":" + JSON.writeValueAsString(item) + "}")));
     }
 
+    /**
+     * Verifies signature help and code action requests execute against the standalone fixture without error.
+     *
+     * @throws Exception if either request fails
+     */
     @Test
     void answersSignatureHelpAndQuickFixes() throws Exception {
         var service = service();
@@ -104,6 +152,12 @@ class TextDocumentServiceTest {
         assertNotNull(service.request("textDocument/codeAction", range(1, 0)));
     }
 
+    /**
+     * Verifies {@code textDocument/documentLink} omits traversal and symlink import targets while keeping in-project files.
+     *
+     * @param dir temporary directory containing the project and external target file
+     * @throws Exception if fixture setup or request handling fails
+     */
     @Test
     void documentLinksRefuseTraversalAndSymlinks(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         var project = dir.resolve("app");

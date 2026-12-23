@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 final class ServerLog {
     /** Output encoding for server log lines. */
     enum Format { TEXT, JSON }
+    /** Severity level emitted on each log line. */
     private enum Level { INFO, WARN, ERROR }
 
     private final PrintStream out;
@@ -102,7 +103,15 @@ final class ServerLog {
         write(Level.ERROR, "reload_failed", fields);
     }
 
-    /** Duration covers evaluation and encoding. It excludes the TLS handshake, request read and response write. */
+    /**
+     * Logs a completed API request. Duration covers evaluation and encoding, excluding the TLS
+     * handshake, request read, and response write.
+     *
+     * @param id      request correlation ID
+     * @param method  HTTP method name
+     * @param outcome evaluated program outcome
+     * @param nanos   elapsed evaluation duration in nanoseconds
+     */
     void request(String id, String method, Program.Outcome outcome, long nanos) {
         int status = outcome.response().status();
         var fields = requestFields(id, method, outcome.endpoint(), status, nanos);
@@ -114,7 +123,15 @@ final class ServerLog {
         write(status >= 500 ? Level.ERROR : status >= 400 ? Level.WARN : Level.INFO, "request", fields);
     }
 
-    /** Logs a built-in web UI request using a safe static route category. */
+    /**
+     * Logs a built-in web UI request using a safe static route category.
+     *
+     * @param id     request correlation ID
+     * @param method HTTP method name
+     * @param route  sanitized static route category (may be {@code null})
+     * @param status numeric HTTP response status code
+     * @param nanos  elapsed request duration in nanoseconds
+     */
     void webRequest(String id, String method, String route, int status, long nanos) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("id", id);
@@ -141,7 +158,13 @@ final class ServerLog {
         write(Level.ERROR, "request", fields);
     }
 
-    /** Rejected before routing, so there is no method or route to report. */
+    /**
+     * Logs a malformed request rejected before routing (so no method or route is recorded).
+     *
+     * @param id     request correlation ID
+     * @param status numeric HTTP error status code
+     * @param error  rejection or parse exception (type and top frame only)
+     */
     void malformedRequest(String id, int status, Throwable error) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("id", id);
@@ -150,7 +173,12 @@ final class ServerLog {
         write(Level.WARN, "malformed_request", fields);
     }
 
-    /** A JVM error ended the request outside normal handling. */
+    /**
+     * Logs a JVM error that ended request processing outside normal handler dispatch.
+     *
+     * @param id    request correlation ID
+     * @param error uncaught throwable (type and top frame only)
+     */
     void workerFailed(String id, Throwable error) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("id", id);
@@ -160,7 +188,13 @@ final class ServerLog {
         write(Level.ERROR, "worker_failed", fields);
     }
 
-    /** No response was delivered. Clients such as browsers routinely open and close unused connections. */
+    /**
+     * Logs a connection-level I/O failure where no response was delivered (EOF is logged at INFO).
+     *
+     * @param id    request correlation ID
+     * @param phase lowercase connection phase name
+     * @param error I/O failure (type and top frame only)
+     */
     void connectionFailed(String id, String phase, IOException error) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("id", id);
@@ -169,6 +203,16 @@ final class ServerLog {
         write(error instanceof EOFException ? Level.INFO : Level.WARN, "connection_failed", fields);
     }
 
+    /**
+     * Builds the common structured field map shared by API request log events.
+     *
+     * @param id       request correlation ID
+     * @param method   HTTP method name
+     * @param endpoint matched static {@code "METHOD /path"} route, or {@code null}
+     * @param status   numeric HTTP status code
+     * @param nanos    elapsed duration in nanoseconds
+     * @return mutable field map
+     */
     private static Map<String, Object> requestFields(String id, String method, String endpoint, int status, long nanos) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("id", id);
@@ -179,7 +223,13 @@ final class ServerLog {
         return fields;
     }
 
-    /** The type and code location identify a defect. Messages are omitted because they can quote request values. */
+    /**
+     * Appends exception class name and top stack frame to {@code fields}. Messages are intentionally
+     * omitted because they can quote client request values.
+     *
+     * @param error  throwable to summarize
+     * @param fields target log field map
+     */
     private static void describe(Throwable error, Map<String, Object> fields) {
         fields.put("error", error.getClass().getName());
         var trace = error.getStackTrace();
@@ -189,6 +239,13 @@ final class ServerLog {
         }
     }
 
+    /**
+     * Replaces whitespace and ASCII/C1 control characters with {@code '_'} as defense in depth
+     * against log injection in text-mode output.
+     *
+     * @param raw field value
+     * @return sanitized single-token string
+     */
     private static String sanitizeTextValue(Object raw) {
         String text = String.valueOf(raw);
         var out = new StringBuilder(text.length());
@@ -203,6 +260,14 @@ final class ServerLog {
         return out.toString();
     }
 
+    /**
+     * Formats and flushes a single log line in either {@link Format#TEXT} (plain or ANSI-colored)
+     * or {@link Format#JSON}.
+     *
+     * @param level  severity level
+     * @param event  static event name
+     * @param fields structured event fields
+     */
     private void write(Level level, String event, Map<String, Object> fields) {
         String time = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
         String line = switch (format) {
@@ -228,6 +293,15 @@ final class ServerLog {
         out.flush();
     }
 
+    /**
+     * Formats a text log line with ANSI styling for interactive terminals.
+     *
+     * @param time   ISO-8601 millisecond timestamp
+     * @param level  severity level
+     * @param event  static event name
+     * @param fields structured event fields
+     * @return ANSI-styled log line
+     */
     private String formatColoredText(String time, Level level, String event, Map<String, Object> fields) {
         String paddedLevel = String.format("%-5s", level);
         String coloredLevel = switch (level) {
@@ -248,6 +322,13 @@ final class ServerLog {
         return "%s %s %s %s".formatted(console.dim(time), coloredLevel, coloredEvent, formattedFields);
     }
 
+    /**
+     * Applies semantic ANSI coloring to a single log field value based on its key.
+     *
+     * @param key   field key name
+     * @param value sanitized field value
+     * @return colored or unchanged value
+     */
     private String colorField(String key, String value) {
         return switch (key) {
             case "status" -> colorStatus(value);
@@ -260,6 +341,12 @@ final class ServerLog {
         };
     }
 
+    /**
+     * Colors a numeric HTTP status code by status class (2xx green, 3xx cyan, 4xx yellow, 5xx red).
+     *
+     * @param value sanitized status string
+     * @return colored or unchanged status string
+     */
     private String colorStatus(String value) {
         try {
             int code = Integer.parseInt(value);

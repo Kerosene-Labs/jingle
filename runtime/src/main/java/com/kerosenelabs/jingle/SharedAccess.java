@@ -49,7 +49,15 @@ final class SharedAccess {
         }
     }
 
-    /** Browser writes must be same-origin. HTTP clients can omit browser metadata. */
+    /**
+     * Validates that browser writes originate from the same HTTPS scheme, host, and port.
+     * Non-browser HTTP clients may omit {@code Sec-Fetch-Site} and {@code Origin}.
+     *
+     * @param fetchSite value of {@code Sec-Fetch-Site} header (may be {@code null})
+     * @param origin    value of {@code Origin} header (may be {@code null})
+     * @param host      value of {@code Host} header (may be {@code null})
+     * @return {@code true} if the write request passes same-origin CSRF checks
+     */
     static boolean allowsWrite(String fetchSite, String origin, String host) {
         if (fetchSite != null && !fetchSite.equals("same-origin") && !fetchSite.equals("none")) return false;
         if (origin == null) return true;
@@ -65,12 +73,24 @@ final class SharedAccess {
         }
     }
 
+    /**
+     * Checks that {@code uri} is an HTTPS origin URI with a host and no userinfo, path, query, or fragment.
+     *
+     * @param uri parsed origin or {@code https://Host} URI
+     * @return {@code true} if structurally valid as an HTTPS origin
+     */
     private static boolean validOrigin(URI uri) {
         return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
                 && uri.getRawUserInfo() == null && uri.getRawQuery() == null && uri.getRawFragment() == null
                 && uri.getRawPath().isEmpty();
     }
 
+    /**
+     * Returns the explicit URI port, defaulting to {@code 443} for HTTPS when unspecified.
+     *
+     * @param uri parsed HTTPS URI
+     * @return effective TCP port number
+     */
     private static int port(URI uri) {
         return uri.getPort() < 0 ? 443 : uri.getPort();
     }

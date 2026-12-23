@@ -29,7 +29,14 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Integration tests verifying TLS serving, shared-access authentication, CSRF checks, structured logging, and the web console over loopback HTTPS. */
 class HttpsIT {
+    /**
+     * Verifies a non-loopback TLS server enforces Basic auth on API and web routes, rejects cross-site mutations, checks Origin headers, and never logs secrets.
+     *
+     * @param directory temporary directory for keystore, database, and logs
+     * @throws Exception if key generation, server startup, or HTTP calls fail
+     */
     @Test
     void gatesSharedCrmApiAndConsoleBeforeWriting(@TempDir Path directory) throws Exception {
         Path store = directory.resolve("server.p12");
@@ -138,6 +145,13 @@ class HttpsIT {
         }
     }
 
+    /**
+     * Invokes {@code keytool} using an environment-passed password to generate or export test TLS certificates.
+     *
+     * @param password keystore password supplied via {@code JINGLE_TEST_KEYSTORE_PASSWORD}
+     * @param arguments {@code keytool} command-line arguments
+     * @throws Exception if spawning or waiting for {@code keytool} fails
+     */
     private static void keytool(String password, String... arguments) throws Exception {
         var args = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
                 "-storepass:env", "JINGLE_TEST_KEYSTORE_PASSWORD", "-noprompt"));
@@ -153,6 +167,12 @@ class HttpsIT {
         }
     }
 
+    /**
+     * Verifies HTTP write methods over TLS match {@code jingle eval}, enforce {@code 415}/{@code 411}/{@code 413}/{@code 400} framing checks, and stream split UTF-8 bodies.
+     *
+     * @param directory temporary directory for server logs
+     * @throws Exception if server startup or TLS requests fail
+     */
     @Test
     void dispatchesWritesAndRejectsInvalidBodiesOverTls(@TempDir Path directory) throws Exception {
         String source = CliIT.EXAMPLES.resolve("store").toString();
@@ -231,6 +251,13 @@ class HttpsIT {
         }
     }
 
+    /**
+     * Verifies example projects return identical statuses, bodies, request IDs, and structured JSON log entries over verified loopback TLS.
+     *
+     * @param example example directory name under {@link CliIT#EXAMPLES}
+     * @param directory temporary directory for server logs
+     * @throws Exception if server startup or HTTP verification fails
+     */
     @ParameterizedTest
     @ValueSource(strings = {"greeting", "catalog", "people", "numbers"})
     void servesTheSameProgramOverVerifiedLoopbackTls(String example, @TempDir Path directory) throws Exception {
@@ -283,6 +310,12 @@ class HttpsIT {
         assertFalse(Files.exists(certificate), "certificate should be temporary");
     }
 
+    /**
+     * Verifies malformed requests, unsupported methods, and TLS handshake failures emit sanitized JSON logs with no leaked request data or stack traces.
+     *
+     * @param directory temporary directory for server logs
+     * @throws Exception if server startup or socket exchanges fail
+     */
     @Test
     void logsFailuresWithoutRequestDataOrStackTraces(@TempDir Path directory) throws Exception {
         Path log = directory.resolve("server.log");
@@ -343,6 +376,12 @@ class HttpsIT {
         assertEquals(4, stopped.path("requests").asInt());
     }
 
+    /**
+     * Verifies the packaged server serves {@code /web}, pinned assets, htmx form fragments, CSP headers, escaping, and cross-site refusal over TLS.
+     *
+     * @param directory temporary directory for the scaffolded project and logs
+     * @throws Exception if scaffolding, server startup, or HTTP calls fail
+     */
     @Test
     void servesWebUiAndAssetsWithCspOverTls(@TempDir Path directory) throws Exception {
         // A new project has no jingle.toml, so the console takes its name from the directory.
@@ -457,6 +496,13 @@ class HttpsIT {
         }
     }
 
+    /**
+     * Polls {@code log} until the server prints {@code Listening on https://} or fails if the process exits or times out.
+     *
+     * @param process running server process
+     * @param log path to the server stdout log file
+     * @throws Exception if reading the log fails or the wait is interrupted
+     */
     static void awaitReady(Process process, Path log) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         while (!Files.readString(log).contains("Listening on https://")) {
@@ -480,6 +526,15 @@ class HttpsIT {
         return entries;
     }
 
+    /**
+     * Sends a raw HTTP/1.1 request over a TLS socket and reads the full response text.
+     *
+     * @param context TLS context trusting the server certificate
+     * @param port loopback server port
+     * @param request raw HTTP/1.1 request payload
+     * @return raw UTF-8 HTTP response
+     * @throws IOException if socket communication fails
+     */
     private static String exchange(SSLContext context, int port, String request) throws IOException {
         try (var socket = context.getSocketFactory().createSocket("127.0.0.1", port)) {
             socket.setSoTimeout(4000);
@@ -488,6 +543,13 @@ class HttpsIT {
         }
     }
 
+    /**
+     * Builds an {@link SSLContext} that trusts only the X.509 certificate stored at {@code certificate}.
+     *
+     * @param certificate path to the PEM-encoded certificate file
+     * @return initialized TLS {@link SSLContext}
+     * @throws Exception if loading the certificate or initializing TLS fails
+     */
     static SSLContext contextTrusting(Path certificate) throws Exception {
         var keys = KeyStore.getInstance("PKCS12");
         keys.load(null, null);
@@ -501,6 +563,13 @@ class HttpsIT {
         return tls;
     }
 
+    /**
+     * Creates an HTTP/1.1 client trusting the given loopback TLS certificate.
+     *
+     * @param certificate path to the PEM-encoded certificate file
+     * @return configured {@link HttpClient}
+     * @throws Exception if initializing the {@link SSLContext} fails
+     */
     private static HttpClient clientTrusting(Path certificate) throws Exception {
         return HttpClient.newBuilder().sslContext(contextTrusting(certificate)).version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(4)).build();

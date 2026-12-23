@@ -14,21 +14,41 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests project discovery, scaffolding, overlay buffers, symlink containment, and import validation in {@link Sources}. */
 class SourcesTest {
     @TempDir Path project;
 
+    /**
+     * Writes {@code text} to a path relative to {@link #project}, creating parent directories as needed.
+     *
+     * @param name project-relative file path
+     * @param text file contents to write
+     * @return the created file path
+     * @throws IOException if writing fails
+     */
     private Path write(String name, String text) throws IOException {
         Path file = project.resolve(name);
         Files.createDirectories(file.getParent());
         return Files.writeString(file, text);
     }
 
+    /**
+     * Asserts that loading {@link #project} fails with a {@link SourceError} carrying diagnostic {@code code}.
+     *
+     * @param code expected diagnostic code
+     * @return the thrown {@link SourceError}
+     */
     private SourceError fails(String code) {
         var problem = assertThrows(SourceError.class, () -> Sources.load(project));
         assertEquals(code, problem.diagnostic().code(), problem::getMessage);
         return problem;
     }
 
+    /**
+     * Verifies {@link Sources#addResource} scaffolds an indented Jingle resource file.
+     *
+     * @throws Exception if scaffolding or reading fails
+     */
     @Test
     void scaffoldsIndentedResources() throws Exception {
         assertEquals("""
@@ -38,6 +58,12 @@ class SourcesTest {
                 """, Files.readString(Sources.addResource(project, "Customer")));
     }
 
+    /**
+     * Verifies unsaved buffers overlay new and modified files in memory while rejecting path traversal and symlink escapes.
+     *
+     * @param other external temporary directory used as a symlink target
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void overlaysNewAndChangedFilesButNeverFollowsLinksOrEscapesTheRoot(@TempDir Path other) throws Exception {
         Path original = Sources.addResource(project, "Customer");
@@ -64,6 +90,11 @@ class SourcesTest {
         assertTrue(Sources.projectRoot(project, other.resolve("file.jgl")).isEmpty());
     }
 
+    /**
+     * Verifies resources can import helpers supplied only via in-memory buffers and that buffer edits override saved files.
+     *
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void importsUnsavedHelpersFromBuffers() throws Exception {
         Path original = Sources.addResource(project, "Customer");
@@ -83,6 +114,12 @@ class SourcesTest {
         assertEquals(Map.of("name", "saved"), Sources.load(project).get("/api/customers").body());
     }
 
+    /**
+     * Verifies {@link Sources#texts} reads valid UTF-8 project files overlaid with buffers without running checks, skipping invalid UTF-8, stray files, and symlinks.
+     *
+     * @param other external temporary directory used as a symlink target
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void readsTextsWithBuffersWithoutCheckingThem(@TempDir Path other) throws Exception {
         assertEquals(Map.of(), Sources.texts(project, Map.of()));
@@ -107,6 +144,12 @@ class SourcesTest {
         assertThrows(IllegalArgumentException.class, () -> Sources.texts(project, Map.of("../outside.jgl", "bad")));
     }
 
+    /**
+     * Verifies symlinked helper files are rejected with {@code JGL202} both from disk and when overlaid by a buffer.
+     *
+     * @param other external temporary directory used as a symlink target
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void neverImportsThroughASymlink(@TempDir Path other) throws Exception {
         Path original = Sources.addResource(project, "Customer");
@@ -123,6 +166,11 @@ class SourcesTest {
         assertEquals("JGL202", buffered.diagnostic().code());
     }
 
+    /**
+     * Verifies standalone files outside a project layout cannot resolve relative imports.
+     *
+     * @throws Exception if writing fixture files fails
+     */
     @Test
     void rejectsImportsInAFileOutsideAProject() throws Exception {
         Path alone = write("drafts/draft.jgl", "import label from \"./labels\"\nendpoint GET \"/\"\n"
@@ -132,6 +180,12 @@ class SourcesTest {
         assertEquals("JGL205", error.diagnostic().code());
     }
 
+    /**
+     * Verifies unexpected files under a project root are rejected with {@code JGL202} by both {@link Sources#load} and {@link Sources#inspect}.
+     *
+     * @param path unexpected project-relative path to create
+     * @throws Exception if fixture setup fails
+     */
     @ParameterizedTest
     @ValueSource(strings = {"stray.jgl", "routes/extra.jgl", "resouces/users/user.jgl", "lib/nested/helper.jgl",
             "resources/extra.jgl", "resources/customers/foo.jgl", "resources/customers/lib/notes.txt",
@@ -146,6 +200,11 @@ class SourcesTest {
         assertEquals(path, assertThrows(SourceError.class, () -> Sources.inspect(project)).file());
     }
 
+    /**
+     * Verifies a resource definition whose name disagrees with its file path fails with {@code JGL202}.
+     *
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void rejectsADefinitionThatDisagreesWithItsPath() throws Exception {
         Path file = Sources.addResource(project, "Customer");
@@ -153,6 +212,11 @@ class SourcesTest {
         assertEquals("resources/customers/customer.jgl", fails("JGL202").file());
     }
 
+    /**
+     * Verifies types are shareable across resources, helpers remain private to their owning resource, and duplicate type names fail with {@code JGL203}.
+     *
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void sharesTypesButKeepsHelpersPrivate() throws Exception {
         write("resources/reports/types/summary.jgl", "type Summary\n    has label as Text");
@@ -179,6 +243,11 @@ class SourcesTest {
         assertTrue(fails("JGL203").getMessage().contains("types/conflict.jgl"));
     }
 
+    /**
+     * Verifies type files permit only one type declaration ({@code JGL203}) and every success branch is checked against the declared return type ({@code JGL204}).
+     *
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void checksEverySuccessBranchAndEnforcesOneTypePerFile() throws Exception {
         String type = "type Status\n    has ready as Boolean\n";
@@ -198,6 +267,11 @@ class SourcesTest {
         assertEquals(8, fails("JGL204").diagnostic().line());
     }
 
+    /**
+     * Verifies misplaced helper, policy, and endpoint files outside their designated directories fail with {@code JGL202}.
+     *
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void rejectsMisplacedCodeAndNeverSilentlyAcceptsPolicies() throws Exception {
         var file = write("resources/reports/other.jgl", "let a as Number be 1");
@@ -211,6 +285,11 @@ class SourcesTest {
         fails("JGL202");
     }
 
+    /**
+     * Verifies {@link Sources#load} and {@link Sources#inspect} require project directories while {@link Sources#check} accepts both in-project and standalone files.
+     *
+     * @throws Exception if fixture setup fails
+     */
     @Test
     void runsOnlyProjectsAndChecksSingleFiles() throws Exception {
         Path examples = Path.of("../docs/examples");

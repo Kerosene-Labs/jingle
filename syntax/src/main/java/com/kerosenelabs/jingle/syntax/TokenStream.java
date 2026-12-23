@@ -18,6 +18,8 @@ public final class TokenStream {
      * Wraps a laid-out token list starting at index {@code 0}.
      *
      * @param tokens non-empty immutable token list ending with {@link TokenKind#EOF}
+     * @throws NullPointerException     if {@code tokens} is {@code null}
+     * @throws IllegalArgumentException if {@code tokens} is empty
      */
     public TokenStream(List<Token> tokens) {
         Objects.requireNonNull(tokens, "tokens must not be null");
@@ -27,7 +29,11 @@ public final class TokenStream {
         this.tokens = List.copyOf(tokens);
     }
 
-    /** Returns the token at the current cursor position without advancing. */
+    /**
+     * Returns the token at the current cursor position without advancing.
+     *
+     * @return current token, clamped to {@link TokenKind#EOF}
+     */
     public Token current() {
         return tokens.get(Math.min(position, tokens.size() - 1));
     }
@@ -42,7 +48,11 @@ public final class TokenStream {
         return tokens.get(Math.min(position + offset, tokens.size() - 1));
     }
 
-    /** Consumes and returns the current token. */
+    /**
+     * Consumes and returns the current token, staying at {@link TokenKind#EOF} once reached.
+     *
+     * @return consumed token
+     */
     public Token advance() {
         Token token = current();
         if (position < tokens.size() - 1) {
@@ -51,12 +61,22 @@ public final class TokenStream {
         return token;
     }
 
-    /** Returns {@code true} if the current token has the given {@link TokenKind}. */
+    /**
+     * Reports whether the current token has the given {@link TokenKind}.
+     *
+     * @param kind token kind to check
+     * @return {@code true} if {@code current().kind() == kind}
+     */
     public boolean at(TokenKind kind) {
         return current().kind() == kind;
     }
 
-    /** Returns {@code true} if the current token's text exactly equals {@code text}. */
+    /**
+     * Reports whether the current token's raw text exactly equals {@code text}.
+     *
+     * @param text expected token text
+     * @return {@code true} if {@code current().isText(text)}
+     */
     public boolean at(String text) {
         return current().isText(text);
     }
@@ -78,7 +98,7 @@ public final class TokenStream {
      *
      * @param text expected token text
      * @return consumed token
-     * @throws SyntaxException with {@code JGL001} if the current token does not match
+     * @throws SyntaxException with code {@code SYN001} if the current token does not match
      */
     public Token expect(String text) {
         if (!at(text)) {
@@ -93,7 +113,7 @@ public final class TokenStream {
      * @param kind        expected token kind
      * @param description human-readable label for the error message
      * @return consumed token
-     * @throws SyntaxException with {@code JGL001} if the token kind does not match
+     * @throws SyntaxException with code {@code SYN001} if the token kind does not match
      */
     public Token expect(TokenKind kind, String description) {
         if (!at(kind)) {
@@ -113,7 +133,7 @@ public final class TokenStream {
      * Asserts that the current logical line has ended (at {@link TokenKind#NEWLINE} or {@link TokenKind#EOF})
      * and skips any following blank lines.
      *
-     * @throws SyntaxException with {@code JGL001} if trailing tokens remain on the line
+     * @throws SyntaxException with code {@code SYN001} if trailing tokens remain on the line
      */
     public void endLine() {
         if (!at(TokenKind.NEWLINE) && !at(TokenKind.EOF)) {
@@ -125,7 +145,7 @@ public final class TokenStream {
     /**
      * Consumes a {@link TokenKind#INDENT} token opening a nested block.
      *
-     * @throws SyntaxException with {@code JGL001} if no indented block begins here
+     * @throws SyntaxException with code {@code SYN001} if no indented block begins here
      */
     public void openBlock() {
         if (!at(TokenKind.INDENT)) {
@@ -138,7 +158,7 @@ public final class TokenStream {
      * Consumes and returns the {@link TokenKind#DEDENT} token closing the current block.
      *
      * @return the closing {@code DEDENT} token
-     * @throws SyntaxException with {@code JGL001} if the block does not end here
+     * @throws SyntaxException with code {@code SYN001} if the block does not end here
      */
     public Token closeBlock() {
         if (!at(TokenKind.DEDENT)) {
@@ -147,7 +167,12 @@ public final class TokenStream {
         return advance();
     }
 
-    /** Returns the last real token before the current cursor position (skipping newlines). */
+    /**
+     * Returns the last non-newline token before the current cursor position (or token {@code 0}
+     * if at the start of the stream).
+     *
+     * @return preceding non-newline token
+     */
     public Token previousLineEnd() {
         int i = Math.min(position - 1, tokens.size() - 1);
         while (i > 0 && tokens.get(i).kind() == TokenKind.NEWLINE) {
@@ -156,13 +181,18 @@ public final class TokenStream {
         return tokens.get(Math.max(0, i));
     }
 
-    /** Returns the best token for anchoring a syntax error (avoiding pointing past a DEDENT). */
+    /**
+     * Returns the best token for anchoring a syntax error, falling back to
+     * {@link #previousLineEnd()} when positioned at a synthetic {@link TokenKind#DEDENT}.
+     *
+     * @return error anchor token
+     */
     public Token errorSite() {
         return at(TokenKind.DEDENT) ? previousLineEnd() : current();
     }
 
     /**
-     * Creates a {@link SyntaxException} with code {@code JGL001} anchored at {@link #errorSite()}.
+     * Creates a {@link SyntaxException} with code {@code SYN001} anchored at {@link #errorSite()}.
      *
      * @param message concise error description
      * @return new exception instance
@@ -172,10 +202,11 @@ public final class TokenStream {
     }
 
     /**
-     * Strips surrounding double quotes from a {@link TokenKind#STRING} token.
+     * Strips surrounding double quotes from a {@link TokenKind#STRING} token and advances past it.
      *
-     * @return unquoted string text
-     * @throws SyntaxException if the current token is not a closed string literal
+     * @return unquoted string text (escapes preserved verbatim)
+     * @throws SyntaxException with code {@code SYN001} if the current token is not a string literal,
+     *                         or {@code SYN002} if the string literal is missing its closing quote
      */
     public String consumeStringLiteral() {
         Token token = current();
@@ -190,7 +221,11 @@ public final class TokenStream {
         return raw.substring(1, raw.length() - 1);
     }
 
-    /** Returns {@code true} when the cursor has reached {@link TokenKind#EOF}. */
+    /**
+     * Reports whether the cursor has reached {@link TokenKind#EOF}.
+     *
+     * @return {@code true} if {@code current().kind() == TokenKind.EOF}
+     */
     public boolean isAtEnd() {
         return at(TokenKind.EOF);
     }

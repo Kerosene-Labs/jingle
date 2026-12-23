@@ -6,7 +6,16 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests parsing and enforcement metadata for access rules declared in resource
+ * {@code access} blocks and standalone {@code endpoint} definitions.
+ */
 class AccessRulesTest {
+    /**
+     * Verifies public, default-authenticated, {@code has all}, and normalized role rules
+     * in both {@code access} blocks and endpoint {@code allow} clauses, and ensures
+     * empty roles and legacy access syntax are rejected with {@link SourceError}.
+     */
     @Test
     void parsesPublicDefaultAuthenticatedAndRoleRulesInAccessBlockAndEndpoints() {
         var program = Program.parse("""

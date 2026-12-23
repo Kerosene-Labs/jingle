@@ -3,7 +3,12 @@ package com.kerosenelabs.jingle.jsonrpc;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** JSON-RPC 2.0 responses. Each protocol owns its framing and session lifecycle. */
+/**
+ * Minimal builder for JSON-RPC 2.0 response envelopes.
+ *
+ * <p>Transport framing, request dispatch, and session lifecycle are owned by each calling protocol
+ * (such as the LSP or MCP server).</p>
+ */
 public final class JsonRpc {
     private final ObjectMapper json;
 

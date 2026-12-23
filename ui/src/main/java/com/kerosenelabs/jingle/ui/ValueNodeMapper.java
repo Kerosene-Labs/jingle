@@ -11,6 +11,7 @@ import java.util.Map;
  * for {@code details.peb}, {@code content.peb}, and {@code collection_table.peb}.
  */
 final class ValueNodeMapper {
+    /** Utility class; not instantiable. */
     private ValueNodeMapper() {}
 
     /**
@@ -55,10 +56,22 @@ final class ValueNodeMapper {
         return Map.of("kind", "details", "rows", rows);
     }
 
+    /**
+     * Returns the placeholder node representing an absent or empty value.
+     *
+     * @return {@code {kind: "none"}} node map
+     */
     private static Map<String, Object> noneNode() {
         return Map.of("kind", "none");
     }
 
+    /**
+     * Converts a collection into an {@code emptyList}, {@code table} (when every element is a
+     * non-empty map), or {@code list} view-model node.
+     *
+     * @param items collection of decoded JSON values
+     * @return view-model node map
+     */
     private static Map<String, Object> listNode(Collection<?> items) {
         if (items.isEmpty()) return Map.of("kind", "emptyList");
         if (items.stream().allMatch(item -> item instanceof Map<?, ?> map && !map.isEmpty())) {
@@ -67,6 +80,12 @@ final class ValueNodeMapper {
         return Map.of("kind", "list", "items", items.stream().map(ValueNodeMapper::valueNode).toList());
     }
 
+    /**
+     * Builds a tabular view-model node with unioned column headers across all object rows.
+     *
+     * @param rows non-empty collection of non-empty maps
+     * @return table view-model node map
+     */
     private static Map<String, Object> tableNode(Collection<?> rows) {
         var columns = new LinkedHashSet<Object>();
         rows.forEach(row -> columns.addAll(((Map<?, ?>) row).keySet()));

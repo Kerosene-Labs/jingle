@@ -15,6 +15,13 @@ import org.junit.jupiter.api.io.TempDir;
 class ProjectConfigTest {
     @TempDir Path scratch;
 
+    /**
+     * Writes a minimal project with the supplied {@code jingle.toml} content into {@link #scratch} and loads its configuration.
+     *
+     * @param toml raw TOML configuration text
+     * @return the loaded {@link ProjectConfig}
+     * @throws IOException if writing fixture files or loading config fails
+     */
     private ProjectConfig read(String toml) throws IOException {
         Files.createDirectories(scratch.resolve("resources"));
         Files.writeString(scratch.resolve("resources/home.jgl"), """
@@ -27,6 +34,11 @@ class ProjectConfigTest {
         return ProjectConfig.load(scratch);
     }
 
+    /**
+     * Verifies both the project name and all {@code [database]} fields are read from {@code jingle.toml}.
+     *
+     * @throws Exception if loading the configuration fails
+     */
     @Test
     void readsNameAndDatabase() throws Exception {
         var config = read("""
@@ -44,6 +56,11 @@ class ProjectConfigTest {
         assertEquals("hunter2", database.password());
     }
 
+    /**
+     * Verifies omitting the {@code [database]} section leaves {@link ProjectConfig#database()} empty while still reading the name.
+     *
+     * @throws Exception if loading the configuration fails
+     */
     @Test
     void noDatabaseSection() throws Exception {
         var config = read("""

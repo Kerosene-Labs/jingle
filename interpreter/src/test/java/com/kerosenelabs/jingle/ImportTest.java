@@ -10,22 +10,38 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests file-scoped {@code import} resolution across resources, helpers, types, and Java
+ * bindings, including privacy boundaries, import suggestions, unused-import diagnostics
+ * ({@code JGL206}), shadowing, and standalone source behavior.
+ */
 final class ImportTest {
+    /** Path of the primary report resource definition used across import tests. */
     private static final String REPORT = "resources/reports/report.jgl";
+    /** Path of a sibling helper file in the report resource. */
     private static final String SERVICE = "resources/reports/service.jgl";
+    /** Path of a nested library helper file in the report resource. */
     private static final String LABELS = "resources/reports/lib/labels.jgl";
+    /** Path of a resource-local type file owned by the report resource. */
     private static final String SUMMARY = "resources/reports/types/summary.jgl";
+    /** Path of a separate order resource definition used to test cross-resource visibility. */
     private static final String ORDER = "resources/orders/order.jgl";
+    /** Path of a private helper file owned by the order resource. */
     private static final String SECRETS = "resources/orders/lib/secrets.jgl";
+    /** Path of a type file owned by the order resource. */
     private static final String TOTAL = "resources/orders/types/total.jgl";
 
+    /** Reusable {@code label} helper function source. */
     private static final String LABEL = """
             function label returns Text
                 accepts name as Text
                 return "Report for " + name
             """;
+    /** Reusable {@code Summary} type definition source. */
     private static final String SUMMARY_TYPE = "type Summary\n    has label as Text\n";
+    /** Convenience import line referencing {@link #LABEL}. */
     private static final String IMPORT_LABEL = "import label from \"./lib/labels\"\n";
+    /** Minimal {@code Order} resource definition used as another resource owner. */
     private static final String ORDERS = """
             resource Order
                 endpoint GET "/"
@@ -33,7 +49,15 @@ final class ImportTest {
                     return {} with 200
             """;
 
-    /** The definition follows the imports, so its endpoint can return any expression and response type. */
+    /**
+     * Builds a {@code Report} resource definition with the given import header, optional
+     * response type clause, and returned {@code label} expression.
+     *
+     * @param imports    leading import statements
+     * @param returns    optional {@code returns Type} suffix (or empty string)
+     * @param expression expression returned in the {@code label} field
+     * @return complete {@code Report} resource source
+     */
     private static String report(String imports, String returns, String expression) {
         return imports + """
                 resource Report
@@ -43,7 +67,13 @@ final class ImportTest {
                 """.formatted(returns, expression);
     }
 
-    /** Alternating paths and sources, registered as the project loader would. */
+    /**
+     * Registers alternating file paths and sources in a {@link ResourceChecker} matching
+     * the project loader's layout rules and returns the checked {@link Program}.
+     *
+     * @param files alternating path/source pairs
+     * @return the checked program
+     */
     private static Program check(String... files) {
         var sources = new LinkedHashMap<String, String>();
         for (int i = 0; i < files.length; i += 2) sources.put(files[i], files[i + 1]);
@@ -61,7 +91,17 @@ final class ImportTest {
         return checker.check();
     }
 
-    /** The error covers exactly the first occurrence of the given text on its line. */
+    /**
+     * Asserts that checking {@code files} throws a {@link SourceError} with the given
+     * diagnostic code, file, line, and span matching the first occurrence of {@code text}.
+     *
+     * @param code  expected diagnostic code
+     * @param file  expected offending file path
+     * @param line  expected 1-based line number
+     * @param text  expected offending token substring on that line
+     * @param files alternating path/source pairs
+     * @return the thrown {@link SourceError}
+     */
     private static SourceError rejects(String code, String file, int line, String text, String... files) {
         var error = assertThrows(SourceError.class, () -> check(files));
         assertEquals(code, error.diagnostic().code(), error::getMessage);
@@ -74,6 +114,7 @@ final class ImportTest {
         return error;
     }
 
+    /** Verifies importing helpers, shared values, Java bindings, local types, and root types in one file. */
     @Test
     void usesImportedHelpersValuesAliasesAndTypes() {
         var program = check(
@@ -102,6 +143,7 @@ final class ImportTest {
         assertEquals(new Program.Response(200, Map.of("ready", true)), program.get("/api/reports/ready"));
     }
 
+    /** Verifies that a resource can import a type owned by another resource even when registered earlier. */
     @Test
     void importsTypesOwnedByAnotherResource() {
         // The owner is registered later, so types must be linked after every resource is loaded.
@@ -112,6 +154,7 @@ final class ImportTest {
         assertEquals(200, program.get("/api/reports").status());
     }
 
+    /** Verifies that a helper file can import from another directory inside the same resource. */
     @Test
     void importsHelpersFromAFileInAnotherDirectoryOfTheResource() {
         var program = check(
@@ -121,6 +164,7 @@ final class ImportTest {
         assertEquals(Map.of("label", "> a"), program.get("/api/reports").body());
     }
 
+    /** Verifies that referencing an unimported helper suggests the exact import line instead of naming it as a candidate. */
     @Test
     void suggestsTheLineForAnUnimportedHelper() {
         var error = rejects("JGL108", REPORT, 4, "label", LABELS, LABEL,
@@ -130,6 +174,7 @@ final class ImportTest {
         assertFalse(error.candidates().contains("label"));
     }
 
+    /** Verifies that imports are strictly file-scoped and are not inherited across files in the same resource. */
     @Test
     void requiresEachFileToImportForItself() {
         var error = rejects("JGL108", SERVICE, 1, "label", LABELS, LABEL,
@@ -138,6 +183,7 @@ final class ImportTest {
         assertEquals("import label from \"./lib/labels\"", error.importLine());
     }
 
+    /** Verifies that referencing an unimported type suggests its import line with {@code JGL203}. */
     @Test
     void suggestsTheLineForAnUnimportedType() {
         var error = rejects("JGL203", REPORT, 2, "Summary", SUMMARY, SUMMARY_TYPE,
@@ -147,6 +193,7 @@ final class ImportTest {
         assertEquals(List.of(), error.candidates());
     }
 
+    /** Verifies that typo suggestions for unknown types include only types already visible in the file. */
     @Test
     void offersOnlyVisibleTypesAsCandidates() {
         var error = rejects("JGL203", REPORT, 3, "Sumary", SUMMARY, SUMMARY_TYPE,
@@ -156,6 +203,7 @@ final class ImportTest {
         assertNull(error.importLine());
     }
 
+    /** Verifies that another resource's private helper is never leaked via import hints or candidates. */
     @Test
     void neverRevealsAnotherResourcesHelper() {
         var error = rejects("JGL108", REPORT, 4, "secret", ORDER, ORDERS,
@@ -165,6 +213,12 @@ final class ImportTest {
         assertEquals("Unknown name 'secret'.", error.getMessage());
     }
 
+    /**
+     * Verifies that importing a non-type file from another resource is rejected uniformly
+     * with {@code JGL205} and no import hint.
+     *
+     * @param file relative path under {@code resources/orders/}
+     */
     @ParameterizedTest
     @ValueSource(strings = {"lib/secrets", "lib/absent", "service", "order"})
     void rejectsImportingAnotherResourcesHelper(String file) {
@@ -179,6 +233,12 @@ final class ImportTest {
         }
     }
 
+    /**
+     * Verifies that letter-case mismatches in another resource's type import path produce
+     * the corrected {@code import} line suggestion.
+     *
+     * @param path differently cased type import path
+     */
     @ParameterizedTest
     @ValueSource(strings = {"resources/orders/Types/total", "resources/orders/TYPES/total", "resources/Orders/Types/Total"})
     void correctsLetterCaseInAnotherResourcesTypePath(String path) {
@@ -188,6 +248,12 @@ final class ImportTest {
         assertTrue(error.getMessage().contains(error.importLine()), error::getMessage);
     }
 
+    /**
+     * Verifies that diagnostics for private cross-resource paths are identical whether or
+     * not the target file exists, preventing file-existence probing.
+     *
+     * @param path relative path under {@code resources/orders/}
+     */
     @ParameterizedTest
     @ValueSource(strings = {"lib/secrets", "Lib/secrets", "lib/types/secrets", "lib/Types/secrets", "Types/secrets"})
     void answersTheSameWhetherOrNotAPrivateFileExists(String path) {
@@ -202,6 +268,7 @@ final class ImportTest {
         assertEquals(!types, present.getMessage().equals("Only types can be imported from another resource."), present::getMessage);
     }
 
+    /** Verifies that a wrong relative path matching another resource's private helper gives no hint. */
     @Test
     void neverHintsAtAPrivateHelperFromAWrongPath() {
         var error = rejects("JGL205", REPORT, 1, "\"./lib/secrets\"", ORDER, ORDERS,
@@ -211,6 +278,7 @@ final class ImportTest {
         assertFalse(error.getMessage().contains("orders"));
     }
 
+    /** Verifies {@code JGL205} errors when either the target file or requested symbol name does not exist. */
     @Test
     void rejectsMissingFilesAndNames() {
         var file = rejects("JGL205", REPORT, 1, "\"./lib/absent\"", LABELS, LABEL,
@@ -222,6 +290,7 @@ final class ImportTest {
         assertNull(name.importLine());
     }
 
+    /** Verifies that importing a real symbol from the wrong path suggests the canonical import line. */
     @Test
     void givesTheCorrectLineWhenTheNameIsImportableFromAnotherFile() {
         for (String path : List.of("./lib/absent", "../lib/labels", "resources/reports/lib/labels", "labels")) {
@@ -235,6 +304,12 @@ final class ImportTest {
         assertEquals("import Summary from \"./types/summary\"", type.importLine());
     }
 
+    /**
+     * Verifies that letter-case mismatches in same-resource import paths suggest the exact
+     * relative spelling.
+     *
+     * @param path differently cased import path
+     */
     @ParameterizedTest
     @ValueSource(strings = {"./lib/Labels", "./Lib/labels", "resources/Reports/lib/labels"})
     void correctsLetterCase(String path) {
@@ -243,6 +318,7 @@ final class ImportTest {
         assertTrue(error.getMessage().contains("\"./lib/labels\""), error::getMessage);
     }
 
+    /** Verifies that symbols cannot be re-exported by importing them from an intermediate file. */
     @Test
     void rejectsImportingAnImportedName() {
         var error = rejects("JGL205", REPORT, 1, "label", LABELS, LABEL,
@@ -252,6 +328,7 @@ final class ImportTest {
         assertEquals("import label from \"./lib/labels\"", error.importLine());
     }
 
+    /** Verifies that resource definitions themselves cannot be imported as helpers or types. */
     @Test
     void rejectsImportingAResource() {
         var error = rejects("JGL205", LABELS, 1, "Report",
@@ -260,6 +337,7 @@ final class ImportTest {
         assertNull(error.importLine());
     }
 
+    /** Verifies that duplicate imports and collisions with local declarations fail with {@code JGL110}. */
     @Test
     void rejectsDuplicateImportsAndLocalCollisions() {
         var duplicate = rejects("JGL110", REPORT, 2, "label", LABELS, LABEL,
@@ -271,6 +349,7 @@ final class ImportTest {
         assertTrue(collision.getMessage().contains(SERVICE + ":2:5"), collision::getMessage);
     }
 
+    /** Verifies that a resource may import a root type that shares the resource's own name. */
     @Test
     void allowsATypeNamedLikeItsResource() {
         var program = check("types/report.jgl", "type Report\n    has label as Text",
@@ -278,6 +357,7 @@ final class ImportTest {
         assertEquals(200, program.get("/api/reports").status());
     }
 
+    /** Verifies that {@code import} statements appearing after any declaration or inside a resource fail with {@code JGL001}. */
     @Test
     void rejectsImportsAfterADeclarationOrInsideAResource() {
         String message = "Put imports before the first declaration.";
@@ -295,6 +375,7 @@ final class ImportTest {
                 """).getMessage());
     }
 
+    /** Verifies that {@code type} files reject all {@code import} statements with {@code JGL001}. */
     @Test
     void rejectsImportsInTypeFiles() {
         for (String source : List.of(IMPORT_LABEL + SUMMARY_TYPE, SUMMARY_TYPE + IMPORT_LABEL)) {
@@ -304,6 +385,11 @@ final class ImportTest {
         }
     }
 
+    /**
+     * Verifies that malformed import syntax fails with {@code JGL001} on line 1.
+     *
+     * @param line invalid import line to test
+     */
     @ParameterizedTest
     @ValueSource(strings = {"import label\n", "import label from\n", "import label from ./lib/labels\n",
             "import label, other from \"./lib/labels\"\n", "import label from \"./lib/labels\" as other\n",
@@ -314,6 +400,7 @@ final class ImportTest {
         assertEquals(1, error.diagnostic().line());
     }
 
+    /** Verifies that two helper files can mutually import distinct declarations from each other. */
     @Test
     void allowsFilesToImportFromEachOther() {
         var program = check(
@@ -323,6 +410,7 @@ final class ImportTest {
         assertEquals(Map.of("label", "> Ada"), program.get("/api/reports").body());
     }
 
+    /** Verifies that circular shared value initializers across files still fail with {@code JGL111}. */
     @Test
     void stillRejectsCircularValues() {
         rejects("JGL111", SERVICE, 2, "second",
@@ -331,6 +419,7 @@ final class ImportTest {
                 REPORT, report("", "", "\"a\""));
     }
 
+    /** Verifies that endpoint-local bindings shadow imported names within that endpoint only. */
     @Test
     void letsLocalsShadowImports() {
         var program = check(LABELS, LABEL, REPORT, report(IMPORT_LABEL, "", "label")
@@ -341,6 +430,7 @@ final class ImportTest {
         assertEquals(Map.of("label", "Report for Ada"), program.get("/api/reports/imported").body());
     }
 
+    /** Verifies that standalone {@link Program#parse} and unreachable single-file sources reject imports with {@code JGL205}. */
     @Test
     void rejectsImportsInStandaloneSource() {
         String helpers = IMPORT_LABEL + "endpoint GET \"/\"\n    allow public\n    return {} with 200";
@@ -360,6 +450,7 @@ final class ImportTest {
         }
     }
 
+    /** Verifies that named sources passed to {@link Program#parseFiles} enforce the same import rules and hints. */
     @Test
     void appliesTheSameRulesToNamedSources() {
         String endpoint = "endpoint GET \"/\"\n    allow public\n    return {\"value\": suffix} with 200";
@@ -371,10 +462,17 @@ final class ImportTest {
         assertEquals(Map.of("value", "!"), Program.parseFiles(sources).get("/api").body());
     }
 
+    /**
+     * Asserts that {@link Program#parseFiles} throws a {@link SourceError} for the given map.
+     *
+     * @param sources map of file names to source text
+     * @return the thrown {@link SourceError}
+     */
     private static SourceError rejectsSources(Map<String, String> sources) {
         return assertThrows(SourceError.class, () -> Program.parseFiles(sources));
     }
 
+    /** Verifies that source names unreachable by any valid import path produce no import hint. */
     @Test
     void offersNoLineForASourceNameThatNoPathCanReach() {
         String endpoint = "endpoint GET \"/\"\n    allow public\n    return {\"value\": suffix} with 200";
@@ -392,6 +490,12 @@ final class ImportTest {
         }
     }
 
+    /**
+     * Verifies that when a type and a helper share a name, suggestions prefer the
+     * declaration nearest to the requested path.
+     *
+     * @param path wrong import path to resolve
+     */
     @ParameterizedTest
     @ValueSource(strings = {"./types/Summary", "./Types/summary", "resources/reports/types/summary", "./types/summary.jgl"})
     void suggestsTheDeclarationNearestToTheRequestedPath(String path) {
@@ -406,6 +510,7 @@ final class ImportTest {
         assertEquals("import Summary from \"./service\"", helper.importLine());
     }
 
+    /** Verifies that no import line is suggested when the name is already declared in the importing file. */
     @Test
     void offersNoLineThatCollidesWithTheFilesOwnDeclaration() {
         String shared = "    let Summary as Text be \"a\"\n";
@@ -420,6 +525,7 @@ final class ImportTest {
         assertNull(wrong.importLine());
     }
 
+    /** Verifies that no import line is suggested when the name collides with an existing import in the file. */
     @Test
     void offersNoLineThatCollidesWithAnotherImport() {
         String value = "let Summary as Text be \"a\"";
@@ -441,6 +547,7 @@ final class ImportTest {
         assertNull(wrong.importLine());
     }
 
+    /** Verifies that a private helper in another resource never claims a name conflict or blocks importing a type. */
     @Test
     void neverSaysThatAnotherResourcesHelperIsBlocked() {
         String value = "let Summary as Text be \"a\"";
@@ -458,6 +565,7 @@ final class ImportTest {
         assertEquals("import Summary from \"./types/summary\"", type.importLine());
     }
 
+    /** Verifies that typo candidates for an unknown imported name include only importable, unused symbols from that file. */
     @Test
     void listsOnlyNamesTheFileCanImportFromTheRequestedFile() {
         String tiers = "let tier as Text be \"a\"\nlet gold as Text be \"b\"";
@@ -479,6 +587,7 @@ final class ImportTest {
         assertEquals(List.of(), helper.candidates(), "A type has no use in a helper file");
     }
 
+    /** Verifies clear {@code JGL001} diagnostics for multi-name imports, aliases, and missing {@code from}. */
     @Test
     void explainsImportsOfSeveralNamesAndAliases() {
         String message = "Import one name per line, without an alias.";
@@ -493,6 +602,15 @@ final class ImportTest {
         }
     }
 
+    /**
+     * Asserts that {@code error} is an unused-import ({@code JGL206}) diagnostic pointing
+     * precisely at {@code name} in {@code file:line}.
+     *
+     * @param name  imported identifier expected to be unused
+     * @param file  expected file path
+     * @param line  expected 1-based line number
+     * @param error the diagnostic error to assert against
+     */
     private static void isUnused(String name, String file, int line, SourceError error) {
         assertEquals("JGL206", error.diagnostic().code(), error::getMessage);
         assertEquals("Unused import '" + name + "'.", error.getMessage());
@@ -503,6 +621,7 @@ final class ImportTest {
         assertNull(error.importLine());
     }
 
+    /** Verifies that unused imports are reported with {@code JGL206} in source order across helpers and resources. */
     @Test
     void reportsUnusedImports() {
         var one = rejects("JGL206", REPORT, 1, "label", LABELS, LABEL, REPORT, report(IMPORT_LABEL, "", "\"a\""));
@@ -520,6 +639,7 @@ final class ImportTest {
         isUnused("Summary", REPORT, 2, failures.get(2));
     }
 
+    /** Verifies that references inside unused helpers and {@code match} expressions count as import uses. */
     @Test
     void countsUsesInUnusedHelpersAndInMatches() {
         // JGL301 reports the unused helper itself. Its import still has a use.
@@ -542,6 +662,7 @@ final class ImportTest {
                 """);
     }
 
+    /** Verifies that an imported name shadowed by an endpoint input is still reported as unused. */
     @Test
     void reportsAnImportShadowedByAnInput() {
         var error = rejects("JGL206", REPORT, 1, "label", LABELS, LABEL, REPORT, report(IMPORT_LABEL, "", "label")
@@ -550,6 +671,7 @@ final class ImportTest {
         isUnused("label", REPORT, 1, error);
     }
 
+    /** Verifies that endpoint resolution errors are ordered ahead of unused-import diagnostics. */
     @Test
     void keepsEndpointFailuresAheadOfUnusedImports() {
         var failures = assertThrows(SourceError.class, () -> check(LABELS, LABEL, TOTAL, "type Total\n    has label as Text",
@@ -561,6 +683,7 @@ final class ImportTest {
         isUnused("Total", ORDER, 1, failures.getLast());
     }
 
+    /** Verifies that the linked {@link SemanticModel} remains available for navigation when only {@code JGL206} or type errors occur. */
     @Test
     void keepsNavigationForUnusedImports() {
         String[] unused = {LABELS, LABEL, SUMMARY, SUMMARY_TYPE, REPORT,
@@ -581,6 +704,7 @@ final class ImportTest {
         assertNull(assertThrows(SourceError.class, () -> check(unused)).linkedModel());
     }
 
+    /** Verifies that {@code JGL206} is also reported for unused imports in named sources passed to {@link Program#parseFiles}. */
     @Test
     void reportsUnusedImportsInNamedSources() {
         String endpoint = "endpoint GET \"/\"\n    allow public\n    return {} with 200";
@@ -590,6 +714,7 @@ final class ImportTest {
         assertNotNull(error.linkedModel());
     }
 
+    /** Verifies that re-checking a {@link ResourceChecker} preserves import usage tracking across runs. */
     @Test
     void remembersUsesWhenCheckingAgain() {
         var checker = new ResourceChecker();

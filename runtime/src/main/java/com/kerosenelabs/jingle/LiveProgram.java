@@ -32,6 +32,12 @@ final class LiveProgram implements Closeable {
         Program load() throws IOException;
     }
 
+    /**
+     * Immutable pair holding the active checked {@link Program} and its matching {@link WebUi}.
+     *
+     * @param program checked Jingle program
+     * @param webUi   web console built from {@code program}
+     */
     private record Snapshot(Program program, WebUi webUi) {}
 
     private final Path project;
@@ -112,7 +118,12 @@ final class LiveProgram implements Closeable {
         });
     }
 
-    /** Checks for file changes once and reloads if needed. Returns true if a reload succeeded. */
+    /**
+     * Checks for file changes once and reloads atomically if needed. Invalid edits are logged and
+     * ignored so the last valid {@link Snapshot} remains active.
+     *
+     * @return {@code true} if a reload succeeded, {@code false} if unchanged or failed
+     */
     boolean pollOnce() {
         Map<Path, String> state = scan(project);
         if (state.equals(lastState)) return false;
@@ -175,6 +186,14 @@ final class LiveProgram implements Closeable {
         return result;
     }
 
+    /**
+     * Verifies that {@code candidate} is a regular file strictly inside {@code root} with no
+     * symbolic link anywhere along the relative path from {@code root}.
+     *
+     * @param root      normalized project root directory
+     * @param candidate candidate source file path
+     * @return {@code true} if safe to inspect and read
+     */
     private static boolean isSafeFile(Path root, Path candidate) {
         Path normalized = candidate.toAbsolutePath().normalize();
         if (!normalized.startsWith(root)) return false;
@@ -185,7 +204,14 @@ final class LiveProgram implements Closeable {
         return true;
     }
 
-    /** Convenience check so callers can discover all .jgl files in a project without following symlinks. */
+    /**
+     * Discovers all {@code .jgl} source files for a single file or project directory without
+     * following symbolic links.
+     *
+     * @param target single {@code .jgl} file or project root directory
+     * @return sorted list of discovered source file paths
+     * @throws IOException if {@code target} is a symlink or neither a regular file nor directory
+     */
     static java.util.List<Path> sourceFiles(Path target) throws IOException {
         if (Files.isSymbolicLink(target)) {
             throw new IOException("Refusing to follow symbolic link: " + target + ".");

@@ -23,8 +23,14 @@ import java.util.concurrent.TimeUnit;
 import static com.kerosenelabs.jingle.CliIT.JSON;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** End-to-end stdio integration tests for the packaged {@code jingle lsp} server. */
 @Timeout(25)
 class LanguageServerIT {
+    /**
+     * Verifies semantic token highlighting across unsaved edits, diagnostic publishing, unsupported method errors, and clean shutdown over stdio.
+     *
+     * @throws Exception if running the LSP process or framing messages fails
+     */
     @Test
     void highlightsUnsavedEditsAndHonorsTheStdioLifecycle() throws Exception {
         var process = CliIT.command("lsp").redirectError(ProcessBuilder.Redirect.INHERIT).start();
@@ -82,6 +88,12 @@ class LanguageServerIT {
         }
     }
 
+    /**
+     * Verifies cross-file definition, hover, rename, references, call hierarchy, unsaved type mismatches, invalidation, quickfixes, and completions over stdio.
+     *
+     * @param temp temporary directory hosting the copied catalog project
+     * @throws Exception if running the LSP process fails
+     */
     @Test
     void tracksUnsavedProjectTypesAndOffersCheckedCrossFileEdits(@TempDir Path temp) throws Exception {
         Path root = temp.resolve("work 👋");
@@ -219,6 +231,11 @@ class LanguageServerIT {
         }
     }
 
+    /**
+     * Verifies nested call signature help, case-insensitive workspace symbols, document symbols, iterator hover/definition, and Java import navigation.
+     *
+     * @throws Exception if running the LSP process fails
+     */
     @Test
     void resolvesNestedAndUnfinishedArgumentsWithoutStaleSymbols() throws Exception {
         String uri = "untitled:tags.jgl";
@@ -288,6 +305,11 @@ class LanguageServerIT {
         }
     }
 
+    /**
+     * Verifies completions on blank indented lines inside blocks and keyword suggestions without offering {@code end}.
+     *
+     * @throws Exception if running the LSP process fails
+     */
     @Test
     void completesOnBlankLinesInsideABlockWithoutOfferingATerminator() throws Exception {
         String uri = "untitled:blank.jgl";
@@ -341,6 +363,12 @@ class LanguageServerIT {
     private static final String IMPORT_LABEL = "import label from \"./lib/labels\"\n";
     private static final String IMPORT_SUMMARY = "import Summary from \"./types/summary\"\n";
 
+    /**
+     * Copies the catalog example project into {@code root}.
+     *
+     * @param root destination workspace directory
+     * @throws IOException if copying files fails
+     */
     private static void copyCatalog(Path root) throws IOException {
         Path example = CliIT.EXAMPLES.resolve("catalog");
         try (var paths = Files.walk(example)) {
@@ -360,10 +388,27 @@ class LanguageServerIT {
         private JsonNode diagnostics;
         String text;
 
+        /**
+         * Opens an LSP session rooted at {@code root} with {@link #REPORT} as the active file.
+         *
+         * @param root project root directory
+         * @param eol line ending sequence to emit in test sources
+         * @param finalNewline whether sources end with a trailing newline
+         * @throws IOException if launching or initializing the server fails
+         */
         Editor(Path root, String eol, boolean finalNewline) throws IOException {
             this(root, REPORT, eol, finalNewline);
         }
 
+        /**
+         * Opens an LSP session rooted at {@code root} targeting {@code file}.
+         *
+         * @param root project root directory
+         * @param file project-relative active file path
+         * @param eol line ending sequence to emit in test sources
+         * @param finalNewline whether sources end with a trailing newline
+         * @throws IOException if launching or initializing the server fails
+         */
         Editor(Path root, String file, String eol, boolean finalNewline) throws IOException {
             this.root = root;
             this.file = file;
@@ -377,19 +422,44 @@ class LanguageServerIT {
             send(process.getOutputStream(), null, "initialized", Map.of());
         }
 
+        /**
+         * Converts a project-relative path into an ASCII {@code file://} URI.
+         *
+         * @param file project-relative file path
+         * @return ASCII URI string
+         */
         String uri(String file) {
             return root.resolve(file).toUri().toASCIIString();
         }
 
+        /**
+         * Formats an LF source string using this editor's configured line ending and trailing-newline preference.
+         *
+         * @param source LF-delimited source text
+         * @return normalized source text
+         */
         String source(String source) {
             return (finalNewline ? source : source.stripTrailing()).replace("\n", eol);
         }
 
+        /**
+         * Sends {@code textDocument/didOpen} for a file relative to the project root.
+         *
+         * @param file project-relative file path
+         * @param source initial document contents
+         * @throws IOException if writing to the LSP process fails
+         */
         void open(String file, String source) throws IOException {
             send(process.getOutputStream(), null, "textDocument/didOpen", Map.of("textDocument", Map.of(
                     "uri", uri(file), "version", 0, "languageId", "jingle", "text", source)));
         }
 
+        /**
+         * Opens the active document if needed and sends a full-text {@code textDocument/didChange} notification.
+         *
+         * @param source updated document text
+         * @throws IOException if writing to the LSP process fails
+         */
         void edit(String source) throws IOException {
             if (version == 0) open(file, source);
             send(process.getOutputStream(), null, "textDocument/didChange", Map.of("textDocument",
@@ -413,11 +483,26 @@ class LanguageServerIT {
             }
         }
 
+        /**
+         * Forces diagnostics to synchronize and returns the active file's current diagnostic codes.
+         *
+         * @return list of diagnostic code strings
+         * @throws IOException if LSP communication fails
+         */
         List<String> codes() throws IOException {
             ask("textDocument/documentSymbol", Map.of());
             return diagnostics.findValuesAsText("code");
         }
 
+        /**
+         * Sends a position-scoped request against the active file with {@code includeDeclaration: true}.
+         *
+         * @param method LSP method name
+         * @param line zero-based line index
+         * @param character zero-based character offset
+         * @return response {@code result} node
+         * @throws IOException if LSP communication fails
+         */
         JsonNode at(String method, int line, int character) throws IOException {
             return ask(method, Map.of("position", Map.of("line", line, "character", character),
                     "context", Map.of("includeDeclaration", true)));
@@ -438,22 +523,43 @@ class LanguageServerIT {
             edit(apply(edits.get(0)));
         }
 
+        /**
+         * Applies a single LSP {@code TextEdit} to {@link #text}.
+         *
+         * @param edit LSP text edit JSON object
+         * @return updated document text
+         */
         String apply(JsonNode edit) {
             return text.substring(0, offset(edit.at("/range/start"))) + edit.path("newText").asText()
                     + text.substring(offset(edit.at("/range/end")));
         }
 
+        /**
+         * Converts a zero-based LSP position JSON object into a character offset within {@link #text}.
+         *
+         * @param position LSP position JSON object
+         * @return character offset in {@link #text}
+         */
         private int offset(JsonNode position) {
             int start = 0;
             for (int line = position.path("line").asInt(); line > 0; line--) start = text.indexOf('\n', start) + 1;
             return start + position.path("character").asInt();
         }
 
+        /** Terminates the underlying LSP process. */
         @Override public void close() {
             process.destroyForcibly();
         }
     }
 
+    /**
+     * Verifies missing-import quickfixes add one import at a time and unused-import quickfixes clean up separators for LF/CRLF and final-newline combinations.
+     *
+     * @param crlf whether to use CRLF line endings
+     * @param finalNewline whether files end with a trailing newline
+     * @param temp temporary directory for the copied catalog project
+     * @throws Exception if LSP communication fails
+     */
     @ParameterizedTest
     @CsvSource({"false, true", "false, false", "true, true", "true, false"})
     void addsMissingImportsOneAtATimeAndRemovesUnusedOnes(boolean crlf, boolean finalNewline, @TempDir Path temp) throws Exception {
@@ -487,6 +593,12 @@ class LanguageServerIT {
         assertEquals(saved, Files.readString(root.resolve(REPORT)), "Fixes are edits for the editor to apply");
     }
 
+    /**
+     * Verifies path and name quickfixes apply only when an importable declaration exists and preserve trailing comments.
+     *
+     * @param temp temporary directory for the copied catalog project
+     * @throws Exception if LSP communication fails
+     */
     @Test
     void correctsImportPathsOnlyWhenTheNameCanBeImported(@TempDir Path temp) throws Exception {
         copyCatalog(temp.resolve("work"));
@@ -507,6 +619,12 @@ class LanguageServerIT {
         }
     }
 
+    /**
+     * Verifies import name and path completions (including unsaved buffers), duplicate exclusion, quote replacement spans, and import definition/references.
+     *
+     * @param temp temporary directory for the copied catalog project
+     * @throws Exception if LSP communication fails
+     */
     @Test
     void completesAndNavigatesImportLines(@TempDir Path temp) throws Exception {
         Path root = temp.resolve("work");
@@ -565,6 +683,12 @@ class LanguageServerIT {
         assertFalse(Files.exists(root.resolve("resources/reports/lib/draft.jgl")));
     }
 
+    /**
+     * Verifies tab-separated import lines behave identically to space-separated ones and type files never receive import or {@code java} completions.
+     *
+     * @param temp temporary directory for the copied catalog project
+     * @throws Exception if LSP communication fails
+     */
     @Test
     void completesAfterATabAndLeavesJavaOutOfTypeFiles(@TempDir Path temp) throws Exception {
         Path root = temp.resolve("work");
@@ -593,6 +717,15 @@ class LanguageServerIT {
         }
     }
 
+    /**
+     * Frames and writes a JSON-RPC message with {@code Content-Type} and {@code Content-Length} headers to {@code input}.
+     *
+     * @param input output stream connected to the LSP server stdin
+     * @param id optional request id, or {@code null} for notifications
+     * @param method JSON-RPC method name
+     * @param params request or notification payload
+     * @throws IOException if writing fails
+     */
     private static void send(OutputStream input, Object id, String method, Object params) throws IOException {
         var message = JSON.createObjectNode().put("jsonrpc", "2.0").put("method", method);
         if (id != null) {
@@ -606,6 +739,13 @@ class LanguageServerIT {
         input.flush();
     }
 
+    /**
+     * Reads one {@code Content-Length}-framed JSON-RPC message from {@code output}.
+     *
+     * @param output input stream connected to the LSP server stdout
+     * @return parsed JSON-RPC message
+     * @throws IOException if reading or parsing fails
+     */
     private static JsonNode read(InputStream output) throws IOException {
         var header = new ByteArrayOutputStream();
         while (!header.toString(StandardCharsets.US_ASCII).endsWith("\r\n\r\n")) {
@@ -619,6 +759,13 @@ class LanguageServerIT {
         return JSON.readTree(output.readNBytes(size));
     }
 
+    /**
+     * Decodes delta-encoded LSP semantic tokens into {@code line:column:length:type} strings using {@code legend}.
+     *
+     * @param message semantic tokens response message
+     * @param legend token type legend array from server capabilities
+     * @return decoded token descriptors
+     */
     private static List<String> decode(JsonNode message, JsonNode legend) {
         var data = message.path("result").path("data");
         List<String> tokens = new ArrayList<>();

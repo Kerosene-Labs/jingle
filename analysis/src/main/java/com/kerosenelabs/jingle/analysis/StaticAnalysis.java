@@ -20,7 +20,13 @@ import java.util.NavigableMap;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** A checked snapshot shared by the language server and command line. No protocol or editor state. */
+/**
+ * Immutable static-analysis snapshot shared by the language server, MCP server, and CLI.
+ *
+ * <p>Computes symbol indices, forward/reverse dependency graphs, transitive effect and capture
+ * summaries, call-hierarchy projections, unused-declaration warnings ({@code JGL301}), and
+ * diagnostic spelling suggestions without any protocol or editor state.
+ */
 public final class StaticAnalysis {
     /**
      * Non-fatal static analysis warning at a specific source span.
@@ -31,8 +37,19 @@ public final class StaticAnalysis {
      */
     public record Warning(Span at, String code, String message) {}
 
-    /** Pure functions can still depend on shared values or other functions in the same program. */
-    public enum Execution { ARGUMENTS_ONLY, REQUIRES_CONSTANTS, LOCAL_ONLY }
+    /**
+     * Execution purity classification for a declared symbol.
+     *
+     * <p>Pure functions can still depend on shared constants or other pure functions in the same program.
+     */
+    public enum Execution {
+        /** Pure function whose result depends solely on its explicit arguments. */
+        ARGUMENTS_ONLY,
+        /** Pure function that transitively reads one or more shared top-level constants. */
+        REQUIRES_CONSTANTS,
+        /** Non-function declaration or function with transitive side effects. */
+        LOCAL_ONLY
+    }
 
     /**
      * Transitive effect and capture summary for a declaration.
@@ -135,7 +152,14 @@ public final class StaticAnalysis {
      */
     public List<Warning> warnings() { return warnings; }
 
-    /** Resolve expression inputs through local aliases. Stop at each call site, without entering its callee. */
+    /**
+     * Direct bindings read and call sites required to evaluate an expression after following local aliases.
+     *
+     * <p>Traversal stops at each call site without descending into the callee's body.
+     *
+     * @param reads         distinct declarations directly read by the expression
+     * @param requiredCalls call references needed to compute the expression or its aliased locals
+     */
     public record Prerequisites(List<Symbol> reads, List<Reference> requiredCalls) {}
 
     /**
@@ -161,13 +185,25 @@ public final class StaticAnalysis {
         return new Prerequisites(reads.stream().map(this::declaration).toList(), List.copyOf(calls));
     }
 
+    /**
+     * Returns all non-import references whose start position lies inside {@code [expression.start, expression.end)}.
+     *
+     * @param expression source span bounding the lookup
+     * @return references starting within {@code expression}, or an empty collection if the file has no references
+     */
     private Collection<Reference> within(Span expression) {
         var file = byFile.get(expression.file());
         if (file == null) return List.of();
         return file.subMap(expression.start(), true, expression.end(), false).values();
     }
 
-    /** Identify exactly which typed values use a binding, including the decisions that select each branch. */
+    /**
+     * Identifies every typed endpoint response field value that uses {@code subject}, either directly,
+     * as an enclosing owner, or transitively through its assigned expression or branch guards.
+     *
+     * @param subject declaration to trace
+     * @return immutable list of affected response values
+     */
     public List<ResponseValue> responsesFor(Symbol subject) {
         var affected = reachable(dependents, List.of(subject.at()));
         var values = new ArrayList<ResponseValue>();
@@ -184,11 +220,24 @@ public final class StaticAnalysis {
         return List.copyOf(values);
     }
 
+    /**
+     * Tests whether any non-import reference within {@code expression} targets a span in {@code affected}.
+     *
+     * @param expression source span of the expression to inspect
+     * @param affected   set of affected declaration spans
+     * @return {@code true} if {@code expression} references at least one affected declaration
+     */
     private boolean dependsOnAny(Span expression, Set<Span> affected) {
         return within(expression).stream().anyMatch(ref -> affected.contains(ref.target()));
     }
 
-    /** Calls made in a local initializer belong to the containing endpoint in the call hierarchy. */
+    /**
+     * Resolves the enclosing caller span for {@code call}, walking outward past local, iterator, and
+     * payload bindings so calls in initializers are attributed to the containing endpoint or function.
+     *
+     * @param call call reference to attribute
+     * @return declaration span of the enclosing caller
+     */
     public Span caller(Reference call) {
         Symbol owner = declaration(call.from());
         while (owner.kind() == Kind.LOCAL || owner.kind() == Kind.ITERATOR || owner.kind() == Kind.PAYLOAD) {
@@ -217,11 +266,25 @@ public final class StaticAnalysis {
         return model.calls().stream().filter(site -> caller(site.call()).equals(subject.at())).toList();
     }
 
+    /**
+     * Records a directed dependency edge between {@code owner} and {@code dependency} in both
+     * forward ({@code dependencies}) and reverse ({@code dependents}) adjacency maps.
+     *
+     * @param owner      dependent declaration span
+     * @param dependency referenced declaration span
+     */
     private void dependsOn(Span owner, Span dependency) {
         dependencies.computeIfAbsent(owner, ignored -> new LinkedHashSet<>()).add(dependency);
         dependents.computeIfAbsent(dependency, ignored -> new LinkedHashSet<>()).add(owner);
     }
 
+    /**
+     * Performs a breadth-first traversal over {@code edges} starting from {@code starts}.
+     *
+     * @param edges  adjacency map of span dependencies or dependents
+     * @param starts initial seed spans (included in the returned set)
+     * @return insertion-ordered set of all reachable spans including {@code starts}
+     */
     private static Set<Span> reachable(Map<Span, Set<Span>> edges, List<Span> starts) {
         var seen = new LinkedHashSet<>(starts);
         var pending = new ArrayDeque<>(starts);
@@ -233,7 +296,13 @@ public final class StaticAnalysis {
         return seen;
     }
 
-    /** All transitively affected declarations in stable source order, including indirect callers. */
+    /**
+     * Returns all declarations transitively affected by a change to {@code changed}, in stable source
+     * order, excluding {@code changed} itself.
+     *
+     * @param changed modified declaration
+     * @return transitively affected declarations including indirect callers
+     */
     public List<Symbol> affectedBy(Symbol changed) {
         var affected = reachable(dependents, List.of(changed.at()));
         affected.remove(changed.at());
@@ -259,6 +328,13 @@ public final class StaticAnalysis {
         return new Summary(List.copyOf(effects), List.copyOf(captures), execution);
     }
 
+    /**
+     * Computes unused-declaration warnings ({@code JGL301}) by finding all declarations unreachable
+     * from endpoint and resource roots, plus unreferenced locals, iterators, payloads, and non-Java
+     * function parameters.
+     *
+     * @return immutable list of unused-declaration warnings
+     */
     private List<Warning> unused() {
         var roots = model.symbols().stream()
                 .filter(s -> s.kind() == Kind.ENDPOINT || s.kind() == Kind.RESOURCE)
@@ -295,7 +371,16 @@ public final class StaticAnalysis {
         return error.getMessage() + (suggestion == null ? "" : " Did you mean '" + suggestion + "'?");
     }
 
-    /** Only propose a unique one-edit repair. Include adjacent transpositions. An import line is the better repair. */
+    /**
+     * Proposes a single unique one-edit spelling repair for {@code JGL108} or {@code JGL205} errors,
+     * counting insertions, deletions, substitutions, and adjacent transpositions as one edit.
+     *
+     * <p>Returns {@code null} when an import line fix is already available or when zero or multiple
+     * candidates are within one edit.
+     *
+     * @param error source error to analyze
+     * @return unique suggested replacement name, or {@code null} if none applies
+     */
     public static String suggestion(SourceError error) {
         String code = error.diagnostic().code();
         if (error.importLine() != null || !code.equals("JGL108") && !code.equals("JGL205")) return null;
@@ -308,6 +393,14 @@ public final class StaticAnalysis {
         return match;
     }
 
+    /**
+     * Checks whether strings {@code a} and {@code b} differ by exactly one Damerau-Levenshtein edit
+     * (single insertion, deletion, substitution, or adjacent transposition).
+     *
+     * @param a first string
+     * @param b second string
+     * @return {@code true} if {@code a} and {@code b} are exactly one edit apart
+     */
     private static boolean oneEdit(String a, String b) {
         if (a.length() > b.length()) return oneEdit(b, a);
         if (b.length() - a.length() > 1) return false;

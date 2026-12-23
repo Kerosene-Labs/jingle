@@ -34,7 +34,12 @@ public final class SourceError extends IllegalArgumentException {
     public record FieldMismatch(String endpoint, String type, String name, Mismatch reason, String expected, String actual,
                                 SemanticModel.Span declaration) {}
 
-    /** Parameter information from the current parse survives an unfinished call. */
+    /**
+     * Parameter signature and argument-slot positions surviving an unfinished function call.
+     *
+     * @param signature target function signature
+     * @param positions argument slot start/close positions parsed so far
+     */
     public record IncompleteCall(SemanticModel.Signature signature, SemanticModel.ArgumentList positions) {}
 
     static final String UNUSED_IMPORT = "JGL206";
@@ -60,7 +65,16 @@ public final class SourceError extends IllegalArgumentException {
         return unknown(token, visible, null, null);
     }
 
-    /** The import line is null when there is none to offer. Blocking is what already has the name in this file. */
+    /**
+     * Creates an {@code unknown name} diagnostic ({@code JGL108}). {@code importLine} is {@code null}
+     * when no valid import can be offered; {@code blocking} identifies a conflicting local name in this file.
+     *
+     * @param token      unresolved identifier token
+     * @param visible    names visible at {@code token}
+     * @param importLine suggested import statement, or {@code null}
+     * @param blocking   conflicting local declaration token, or {@code null}
+     * @return constructed {@link SourceError}
+     */
     static SourceError unknown(Lexer.Token token, Set<String> visible, String importLine, Lexer.Token blocking) {
         return missing(token, "JGL108", "Unknown name '" + token.text() + "'.", "helper", visible, importLine, blocking);
     }
@@ -79,6 +93,19 @@ public final class SourceError extends IllegalArgumentException {
                 blocking);
     }
 
+    /**
+     * Shared builder for unresolved name and response-type diagnostics, appending either an import
+     * suggestion or a local-name collision explanation.
+     *
+     * @param token      unresolved token
+     * @param code       diagnostic code ({@code JGL108} or {@code JGL203})
+     * @param message    base error message
+     * @param kind       noun describing the target ({@code "helper"} or {@code "type"})
+     * @param visible    visible candidate names
+     * @param importLine suggested import statement, or {@code null}
+     * @param blocking   conflicting declaration token in this file, or {@code null}
+     * @return constructed {@link SourceError}
+     */
     private static SourceError missing(Lexer.Token token, String code, String message, String kind, Set<String> visible,
                                        String importLine, Lexer.Token blocking) {
         if (importLine != null) message += " Add '" + importLine + "'.";
@@ -87,7 +114,14 @@ public final class SourceError extends IllegalArgumentException {
         return new SourceError(token, code, message, List.copyOf(visible), null, importLine);
     }
 
-    /** The name can be imported, but not as written. */
+    /**
+     * Creates a {@code JGL205} error when a symbol is importable but the import statement is invalid as written.
+     *
+     * @param token      offending import name or path token
+     * @param message    diagnostic message
+     * @param importLine suggested replacement import statement
+     * @return constructed {@link SourceError}
+     */
     static SourceError wrongImport(Lexer.Token token, String message, String importLine) {
         return new SourceError(token, "JGL205", message, List.of(), null, importLine);
     }
@@ -137,6 +171,16 @@ public final class SourceError extends IllegalArgumentException {
         this(token, "JGL204", message, List.of(), field, null);
     }
 
+    /**
+     * Constructs a primary {@link SourceError} from a source token and optional metadata.
+     *
+     * @param token      offending source token
+     * @param code       diagnostic code
+     * @param message    error message
+     * @param candidates visible candidate names for completion/repair
+     * @param field      response field mismatch metadata, or {@code null}
+     * @param importLine suggested import line, or {@code null}
+     */
     private SourceError(Lexer.Token token, String code, String message, List<String> candidates, FieldMismatch field,
                         String importLine) {
         super(message);
@@ -151,6 +195,15 @@ public final class SourceError extends IllegalArgumentException {
         diagnostic = new Diagnostic(code, token.line() + 1, token.column() + 1, token.text().length(), message);
     }
 
+    /**
+     * Wraps a primary error together with sibling failures, optional incomplete-call metadata, and
+     * an optional linked {@link SemanticModel} for editor navigation.
+     *
+     * @param primary     first diagnostic error
+     * @param failures    all collected failures
+     * @param call        incomplete-call metadata, or {@code null}
+     * @param linkedModel linked semantic model when all names resolved, or {@code null}
+     */
     private SourceError(SourceError primary, List<SourceError> failures, IncompleteCall call, SemanticModel linkedModel) {
         super(primary.getMessage());
         this.failures = List.copyOf(failures);
@@ -164,7 +217,16 @@ public final class SourceError extends IllegalArgumentException {
         candidates = primary.candidates;
     }
 
-    /** Keep navigation usable while changing a response or its imports. No executable Program escapes a failed check. */
+    /**
+     * Throws a {@link SourceError} when {@code failures} is non-empty, attaching a linked
+     * {@link SemanticModel} if every failure is only a response mismatch or unused import so editor
+     * navigation remains usable. No executable {@link Program} escapes a failed check.
+     *
+     * @param failures collected failures
+     * @param scopes   linked scopes
+     * @param shapes   project-wide declared shapes
+     * @throws SourceError if {@code failures} is non-empty
+     */
     static void reject(List<SourceError> failures, List<Ast.Scope> scopes, Collection<Ast.Shape> shapes) {
         if (failures.isEmpty()) return;
         boolean fullyLinked = failures.stream().allMatch(SourceError::keepsLinks);
@@ -173,7 +235,12 @@ public final class SourceError extends IllegalArgumentException {
         throw new SourceError(first, failures, first.call, fullyLinked ? SemanticModel.linked(scopes, shapes) : null);
     }
 
-    /** Every name still resolves when only response fields or unused imports are wrong. */
+    /**
+     * Returns {@code true} if this failure does not invalidate symbol links (response field mismatches
+     * and unused imports).
+     *
+     * @return {@code true} when navigation links remain intact
+     */
     private boolean keepsLinks() {
         return field != null || diagnostic.code().equals(UNUSED_IMPORT);
     }
@@ -192,12 +259,22 @@ public final class SourceError extends IllegalArgumentException {
                 SemanticModel.ArgumentList.of(separators, end)), null);
     }
 
-    /** Independent endpoint, response and unused import failures, or one blocking parse or declaration error. */
+    /**
+     * Returns independent endpoint, response, and unused-import failures, or a single blocking parse
+     * or declaration error.
+     *
+     * @return non-empty immutable list of failures
+     */
     public List<SourceError> failures() {
         return failures.isEmpty() ? List.of(this) : failures;
     }
 
-    /** Current bindings for navigation only when every endpoint resolved. Response shapes and unused imports may fail. */
+    /**
+     * Returns bindings for editor navigation when every endpoint resolved, even if response shapes
+     * or unused imports failed.
+     *
+     * @return linked semantic model, or {@code null}
+     */
     public SemanticModel linkedModel() { return linkedModel; }
 
     /**
@@ -214,13 +291,27 @@ public final class SourceError extends IllegalArgumentException {
      */
     public IncompleteCall call() { return call; }
 
-    /** Present for a typed response mismatch. Missing fields lack an actual type, extra fields an expected type. */
+    /**
+     * Returns field mismatch details for a typed response error ({@code JGL204}). Missing fields
+     * lack an actual type; unexpected fields lack an expected type.
+     *
+     * @return field mismatch metadata, or {@code null}
+     */
     public FieldMismatch field() { return field; }
 
-    /** Visible names at an unresolved reference, or names its file can import instead. Never include sibling scopes. */
+    /**
+     * Returns visible names at an unresolved reference, or names its file can import instead.
+     * Never includes sibling scopes.
+     *
+     * @return immutable candidate name list
+     */
     public List<String> candidates() { return candidates; }
 
-    /** The complete import line that makes this name available, or null when there is none. */
+    /**
+     * Returns the complete import line that makes this name available, or {@code null} when none exists.
+     *
+     * @return suggested import statement, or {@code null}
+     */
     public String importLine() { return importLine; }
 
     /**
@@ -232,7 +323,11 @@ public final class SourceError extends IllegalArgumentException {
         return diagnostic;
     }
 
-    /** Source key supplied to parseFiles, or null for anonymous source. */
+    /**
+     * Returns the source key supplied to {@link Program#parseFiles}, or {@code null} for anonymous source.
+     *
+     * @return source key, or {@code null}
+     */
     public String file() {
         return file;
     }

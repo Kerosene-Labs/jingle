@@ -18,15 +18,32 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Render every console page from a catalog-style project. */
 class HtmlRendererTest {
 
+    /**
+     * Loads and parses the store example item resource as a {@link Program}.
+     *
+     * @return parsed store example program
+     * @throws IOException if reading the example file fails
+     */
     private static Program shop() throws IOException {
         var file = java.nio.file.Files.readString(java.nio.file.Path.of("../docs/examples/store/resources/items/item.jgl"));
         return Program.parse(file);
     }
 
+    /**
+     * Builds a {@link Console} view for the store example program.
+     *
+     * @return console metadata for {@link #shop()}
+     * @throws IOException if loading the store example fails
+     */
     private static Console console() throws IOException {
         return Console.of(Inspection.of(shop()), "Corner shop");
     }
 
+    /**
+     * Verifies the rendered home page includes a document title and navigation links.
+     *
+     * @throws Exception if loading the example project fails
+     */
     @Test
     void rendersTheHomePage() throws Exception {
         var renderer = new HtmlRenderer(console());
@@ -35,6 +52,11 @@ class HtmlRendererTest {
         assertTrue(home.contains("href="));
     }
 
+    /**
+     * Verifies action wrapper pages include supplied panel HTML and evaluated endpoint outcomes render content markup.
+     *
+     * @throws Exception if loading the example project fails
+     */
     @Test
     void rendersActionAndContentPages() throws Exception {
         var renderer = new HtmlRenderer(console());
@@ -48,6 +70,11 @@ class HtmlRendererTest {
         assertTrue(content.contains("</"));
     }
 
+    /**
+     * Verifies form, message, and login templates render expected HTML markup and supplied text.
+     *
+     * @throws Exception if loading the example project fails
+     */
     @Test
     void rendersFormsMessagesAndLogin() throws Exception {
         var renderer = new HtmlRenderer(console());
@@ -59,6 +86,11 @@ class HtmlRendererTest {
         assertTrue(renderer.login("Sign in failed").contains("Sign in failed"));
     }
 
+    /**
+     * Verifies collection pages, populated HTML tables, and empty missing-outcome tables render cleanly.
+     *
+     * @throws Exception if loading the example project fails
+     */
     @Test
     void rendersCollectionsAndTables() throws Exception {
         var renderer = new HtmlRenderer(console());

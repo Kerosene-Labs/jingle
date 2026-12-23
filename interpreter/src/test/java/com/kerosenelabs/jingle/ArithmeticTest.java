@@ -6,8 +6,24 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests integer arithmetic operators ({@code plus}, {@code minus}, {@code times},
+ * {@code divided by}), operator precedence, runtime overflow/division-by-zero safety,
+ * and compile-time operand type checking.
+ */
 class ArithmeticTest {
 
+    /**
+     * Verifies that {@code plus}, {@code minus}, {@code times}, and {@code divided by}
+     * compute exact 64-bit integer results across positive, negative, and zero operands.
+     *
+     * @param a    the left operand passed via query parameter
+     * @param b    the right operand passed via query parameter
+     * @param sum  expected value of {@code a plus b}
+     * @param diff expected value of {@code a minus b}
+     * @param prod expected value of {@code a times b}
+     * @param quot expected value of {@code a divided by b}
+     */
     @ParameterizedTest
     @CsvSource({
             "10, 4, 14, 6, 40, 2",
@@ -29,6 +45,10 @@ class ArithmeticTest {
         assertEquals(quot, body.get("quot"));
     }
 
+    /**
+     * Verifies standard arithmetic precedence, parenthesized grouping, and interaction
+     * with equality comparisons and logical {@code and}.
+     */
     @Test
     void respectsPrecedenceAndParentheses() {
         var program = Program.parse("""
@@ -47,6 +67,10 @@ class ArithmeticTest {
         assertEquals(true, body.get("d"));
     }
 
+    /**
+     * Verifies that division by zero returns HTTP 400 with code {@code division_by_zero}
+     * and signed 64-bit overflow returns HTTP 400 with code {@code number_overflow}.
+     */
     @Test
     void handlesDivisionByZeroAndOverflowSafely() {
         var program = Program.parse("""
@@ -71,6 +95,10 @@ class ArithmeticTest {
         assertEquals("number_overflow", overflow.failure().code());
     }
 
+    /**
+     * Verifies that non-{@code Number} operands and the malformed {@code divided}
+     * operator (missing {@code by}) are rejected at parse time with {@link SourceError}.
+     */
     @Test
     void rejectsNonNumberArithmeticOperands() {
         assertThrows(SourceError.class, () -> Program.parse("""

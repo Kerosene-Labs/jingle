@@ -10,13 +10,22 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests multi-file project parsing ({@link Program#parseFiles}), cross-file helper
+ * resolution, conflict/cycle diagnostics, call bounds, and {@code web resource} opt-in.
+ */
 class ProjectTest {
+    /** Sample public {@code GET /{who}} endpoint delegating to {@code decorate(who, suffix)}. */
     private static final String ROUTE = """
             endpoint GET "/{who}"
                 allow public
                 accepts who as Text from path
                 return {"value": decorate(who, suffix)} with 200""";
 
+    /**
+     * Verifies forward references across multiple imported files and confirms that
+     * concurrent parallel requests remain isolated.
+     */
     @Test
     void resolvesLaterDefinitionsAcrossFilesAndIsolatesCalls() {
         var program = Program.parseFiles(Map.of(
@@ -41,6 +50,10 @@ class ProjectTest {
                 assertEquals(Map.of("value", "Hi " + i + "!"), program.get("/api/" + i).body()));
     }
 
+    /**
+     * Verifies that helpers declared after an endpoint are visible to it and that
+     * function parameters shadow shared declarations of the same name.
+     */
     @Test
     void allowsHelpersAfterAnEndpointAndKeepsLocalNamesLocal() {
         var program = Program.parse(ROUTE + "\n" + """
@@ -53,6 +66,10 @@ class ProjectTest {
         assertEquals("Ada!", program.get("/api/Ada").body().get("value"));
     }
 
+    /**
+     * Verifies that conflicting route declarations report {@code JGL103} naming both
+     * file locations deterministically regardless of map insertion order.
+     */
     @Test
     void namesBothConflictingPathsRegardlessOfInsertionOrder() {
         var files = new LinkedHashMap<String, String>();
@@ -66,6 +83,10 @@ class ProjectTest {
         }
     }
 
+    /**
+     * Verifies that duplicate top-level names report {@code JGL110} referencing the prior
+     * declaration while mutually recursive shared values report {@code JGL111}.
+     */
     @Test
     void distinguishesDuplicateAndCircularDeclarations() {
         var duplicate = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
@@ -81,6 +102,10 @@ class ProjectTest {
         assertEquals(3, cycle.diagnostic().line());
     }
 
+    /**
+     * Verifies that errors inside an imported helper report the helper's own file, line,
+     * and column rather than the caller's location.
+     */
     @Test
     void reportsTheOriginalFileAndLineOfACalledHelper() {
         var error = assertThrows(SourceError.class, () -> Program.parseFiles(Map.of(
@@ -92,6 +117,12 @@ class ProjectTest {
         assertEquals(12, error.diagnostic().column());
     }
 
+    /**
+     * Verifies rejection of wrong arity ({@code JGL113}), bare function references
+     * ({@code JGL001}), and mismatched argument types ({@code JGL109}) in the calling file.
+     *
+     * @param expression invalid call expression to substitute into {@link #ROUTE}
+     */
     @ParameterizedTest
     @ValueSource(strings = {"join()", "join(true)", "join(1, 2)", "join", "join(join(42))"})
     void rejectsWrongArgumentTypesOrArity(String expression) {
@@ -106,6 +137,10 @@ class ProjectTest {
         }, problem.diagnostic().code());
     }
 
+    /**
+     * Verifies that even unused helper functions are type-checked and cannot reference
+     * endpoint-local inputs or undeclared names.
+     */
     @Test
     void checksEvenUnusedFunctionsAndKeepsEndpointLocalsPrivate() {
         for (String body : new String[]{"who", "false", "unused()"}) {
@@ -116,6 +151,10 @@ class ProjectTest {
         }
     }
 
+    /**
+     * Verifies constant folding preserves original types and equality semantics while
+     * rejecting unbounded compile-time text doubling with {@code JGL112}.
+     */
     @Test
     void checksConstantBoundsAndKeepsTheirOriginalTypesAndValues() {
         String source = """
@@ -141,6 +180,10 @@ class ProjectTest {
         assertEquals("s21", problem.token());
     }
 
+    /**
+     * Verifies that deeply nested acyclic call trees fail at runtime with HTTP 500
+     * and code {@code call_limit}.
+     */
     @Test
     void preventsRunawayExpansionOfAcyclicCalls() {
         var source = new StringBuilder("function f0 returns Text\n    return \"\"\n");
@@ -153,6 +196,10 @@ class ProjectTest {
         assertEquals(new Program.Response(500, Map.of("code", "call_limit")), program.get("/api/x"));
     }
 
+    /**
+     * Verifies that the {@code web} modifier opts a resource and its routes into the
+     * web console, while duplicate or misplaced {@code web} modifiers fail with {@code JGL001}.
+     */
     @Test
     void resourcesOptIntoTheWebConsole() {
         for (String prefix : new String[]{"", "web "}) {

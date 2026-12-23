@@ -7,7 +7,15 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests inline {@code one of} choice fields, reusable {@code choice} type declarations,
+ * default application on create, partial updates on patch, and invalid-choice diagnostics.
+ */
 class ChoicesTest {
+    /**
+     * Verifies parsing of required/optional inline choice columns with defaults, binding
+     * behavior on create, and {@code invalid_input} rejection of unlisted values.
+     */
     @Test
     void parsesAndValidatesChoiceFields() {
         var program = Program.parse("""
@@ -46,6 +54,10 @@ class ChoicesTest {
         assertEquals("status", bad.failure().field());
     }
 
+    /**
+     * Verifies that duplicate choice values, blank choice strings, and defaults not in
+     * the declared choice list fail with {@code JGL210}.
+     */
     @Test
     void rejectsDuplicateBlankAndUnknownDefaultChoices() {
         var duplicate = assertThrows(SourceError.class, () -> Program.parse("""
@@ -76,6 +88,11 @@ class ChoicesTest {
         assertEquals("JGL210", badDefault.diagnostic().code());
     }
 
+    /**
+     * Verifies reusable {@code choice} type declarations in {@code types/}, partial
+     * {@code UPDATE} binding without applying defaults to omitted fields, invalid choice
+     * rejection on patch, and duplicate-value rejection with {@code JGL203}.
+     */
     @Test
     void supportsReusableChoiceTypeDeclarationsAndPatchUpdate() {
         var checker = new ResourceChecker();

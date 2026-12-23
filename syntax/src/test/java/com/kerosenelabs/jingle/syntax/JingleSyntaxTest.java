@@ -7,6 +7,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests the configurable lexer, indentation layout engine, token stream cursor, and diagnostic spans in the syntax module. */
 class JingleSyntaxTest {
     private static final LexerRules RULES = LexerRules.of(
             Set.of("module", "fn", "if", "return"),
@@ -25,6 +26,7 @@ class JingleSyntaxTest {
     private final Scanner scanner = new Scanner(RULES);
     private final IndentationLayout layout = new IndentationLayout(LAYOUT_CONFIG);
 
+    /** Verifies {@link Scanner} tokenizes comments, keywords, names, strings, EOF, and word classifications from configured {@link LexerRules}. */
     @Test
     void tokenizesAnyConfiguredLanguage() {
         var source = new SourceFile("demo.dsl", """
@@ -44,6 +46,7 @@ class JingleSyntaxTest {
         assertEquals(TokenKind.NAME, scanner.classifyWord("other"));
     }
 
+    /** Verifies {@link IndentationLayout} inserts indent/dedent tokens and rejects tabs, stray {@code end} tokens, and unclosed blocks with configured codes. */
     @Test
     void appliesIndentationLayoutAndEnforcesConfiguredRules() {
         var source = SourceFile.anonymous("""
@@ -71,6 +74,7 @@ class JingleSyntaxTest {
         assertEquals("SYN003", unclosed.diagnostic().code());
     }
 
+    /** Verifies multi-word block openers and {@link TokenStream} consumption helpers through block open, string reading, and close. */
     @Test
     void supportsMultiWordBlockOpenersAndTokenStreamCursor() {
         var source = SourceFile.anonymous("""
@@ -89,6 +93,7 @@ class JingleSyntaxTest {
         assertTrue(stream.isAtEnd());
     }
 
+    /** Verifies {@link SourceSpan#of(Token)} computes exact bounds and {@link SyntaxDiagnostic#format()} renders 1-based line and column numbers. */
     @Test
     void buildsSpansAndFormattedDiagnostics() {
         var token = new Token(TokenKind.NAME, "widget", 2, 4, "app.dsl");

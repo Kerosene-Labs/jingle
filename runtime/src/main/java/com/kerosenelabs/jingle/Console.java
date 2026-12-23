@@ -190,11 +190,22 @@ final class Console {
         return sb.append(text).append(RESET).toString();
     }
 
+    /**
+     * Wraps {@code text} with a single ANSI escape sequence and reset when color is enabled.
+     *
+     * @param code ANSI prefix sequence
+     * @param text plain text to wrap
+     * @return styled or unchanged text
+     */
     private String wrap(String code, String text) {
         return color ? code + text + RESET : text;
     }
 
-    /** Renders the Jingle logo (9 terminal lines). */
+    /**
+     * Renders the Jingle logo (9 terminal lines using half-block Unicode characters).
+     *
+     * @return list of 9 rendered logo lines
+     */
     List<String> logoLines() {
         var lines = new java.util.ArrayList<String>(LOGO_PIXELS.length / 2);
         for (int row = 0; row < LOGO_PIXELS.length; row += 2) {
@@ -217,6 +228,13 @@ final class Console {
         return lines;
     }
 
+    /**
+     * Renders one vertically paired pixel cell (top row and bottom row) with ANSI colors.
+     *
+     * @param top top pixel character ({@code ' '}, {@code '.'}, or {@code '#'})
+     * @param bot bottom pixel character ({@code ' '}, {@code '.'}, or {@code '#'})
+     * @return ANSI-colored half-block cell string
+     */
     private static String cell(char top, char bot) {
         if (top == ' ' && bot == ' ') return " ";
         if (top == '#' && bot == '#') return GOLD + PURPLE_BG + "█" + RESET;
@@ -229,7 +247,13 @@ final class Console {
         return GOLD + "▄" + RESET;
     }
 
-    /** Prints the logo next to the Jingle wordmark, tagline, and version. */
+    /**
+     * Prints the logo next to the Jingle wordmark, tagline, and version.
+     *
+     * @param out     destination output stream
+     * @param version version string to display
+     * @param tagline short tagline displayed beside the logo
+     */
     void printBanner(PrintStream out, String version, String tagline) {
         var logo = logoLines();
         String[] side = {

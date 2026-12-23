@@ -11,8 +11,19 @@ import java.util.List;
  * Turns four-space indentation into {@code INDENT} and {@code DEDENT} tokens so the parser only sees block markers.
  */
 final class Layout {
+    /** Prevents instantiation of this layout adapter utility. */
     private Layout() {}
 
+    /**
+     * Scans {@code source} using {@link JingleGrammar#SCANNER} and applies indentation layout via
+     * {@link JingleGrammar#LAYOUT}, converting four-space indentation changes into {@code INDENT}
+     * and {@code DEDENT} tokens.
+     *
+     * @param source raw Jingle source text
+     * @param file   source key or file path attached to emitted tokens (may be {@code null})
+     * @return token stream with explicit layout markers
+     * @throws SourceError if indentation violates Jingle's layout rules (e.g. {@code JGL001} or {@code JGL003})
+     */
     static List<Token> of(String source, String file) {
         var sourceFile = new SourceFile(file, source);
         try {

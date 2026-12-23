@@ -9,9 +9,18 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@link Console} ANSI color detection, banner rendering, and colorized text
+ * versus plain JSON output in {@link ServerLog}.
+ */
 class ConsoleTest {
+    /** Shared Jackson mapper used to construct {@link ServerLog} and parse JSON log lines. */
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /**
+     * Verifies that {@link Console#enabled} honors {@code NO_COLOR}, {@code CLICOLOR_FORCE},
+     * {@code TERM=dumb}, and interactive TTY state.
+     */
     @Test
     void colorDetectionHonorsStandardEnvironmentVariables() {
         assertTrue(Console.enabled(null, null, "xterm-256color", true));
@@ -22,6 +31,10 @@ class ConsoleTest {
         assertFalse(Console.enabled(null, null, "dumb", true));
     }
 
+    /**
+     * Verifies that logo lines stay free of ANSI escapes when color is disabled and that
+     * the startup banner emits Jingle gold/purple ANSI codes and version metadata when enabled.
+     */
     @Test
     void logoAndBannerEmitAnsiOnlyWhenEnabled() {
         var plain = new Console(false);
@@ -39,6 +52,13 @@ class ConsoleTest {
         assertTrue(banner.contains("Write less. Get some REST."));
     }
 
+    /**
+     * Verifies that {@link ServerLog} applies ANSI colors to {@link ServerLog.Format#TEXT}
+     * output while keeping {@link ServerLog.Format#JSON} strictly escape-free and omitting
+     * exception message text.
+     *
+     * @throws Exception if parsing the emitted JSON log line fails
+     */
     @Test
     void serverLogColorsTextFormatWithoutAffectingJson() throws Exception {
         var textOut = new ByteArrayOutputStream();

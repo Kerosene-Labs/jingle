@@ -43,11 +43,26 @@ public final class Main {
     private final Console console = Console.detect();
     private int exitCode;
 
+    /** Checked command action executed by {@link #invoke(Action, Arguments)}. */
     @FunctionalInterface
     private interface Action {
+        /**
+         * Executes a CLI command using its parsed arguments.
+         *
+         * @param input parsed command arguments
+         * @throws IOException              on filesystem, database, or stream I/O failure
+         * @throws GeneralSecurityException on TLS or keystore configuration failure
+         * @throws InterruptedException     if a blocking command such as {@code run} is interrupted
+         */
         void run(Arguments input) throws IOException, GeneralSecurityException, InterruptedException;
     }
 
+    /**
+     * Builds the CLI parser and registers all supported {@code jingle} subcommands.
+     *
+     * @param restore {@code true} to register bare {@code jingle install} without a coordinate argument
+     * @throws DuplicateCommandException if two commands share the same name
+     */
     private Main(boolean restore) throws DuplicateCommandException {
         // Arg has required positionals. Register the zero-argument form only for a bare install.
         var install = register("install", "Restore Java dependencies or install group:artifact:version", input -> {
@@ -159,12 +174,26 @@ public final class Main {
         System.exit(cli.runArgs(args));
     }
 
+    /**
+     * Registers a named subcommand wrapped in {@link #invoke(Action, Arguments)} error handling.
+     *
+     * @param name        command name or flag (e.g., {@code "check"}, {@code "--help"})
+     * @param description short one-line help text
+     * @param action      command implementation
+     * @return registered Arg {@link Command} for chaining positionals, options, and flags
+     * @throws DuplicateCommandException if {@code name} is already registered
+     */
     private Command register(String name, String description, Action action) throws DuplicateCommandException {
         var command = Command.of(name, description, input -> invoke(action, input));
         parser.addCommand(command);
         return command;
     }
 
+    /**
+     * Writes the CLI banner (when color is enabled) and summary of all registered commands to {@code out}.
+     *
+     * @param out destination print stream ({@code System.out} for {@code --help}, {@code System.err} on usage errors)
+     */
     private void help(PrintStream out) {
         if (console.isColor()) {
             console.printBanner(out, VERSION, parser.getApplicationDescription());
@@ -187,6 +216,17 @@ public final class Main {
         }
     }
 
+    /**
+     * Runs a command action and translates failures into CLI exit codes.
+     *
+     * <p>Exit codes: {@code 0} on success, {@code 1} on {@link SourceError}, {@code 2} on
+     * {@link FileAlreadyExistsException}, {@link IOException}, {@link GeneralSecurityException},
+     * or {@link IllegalArgumentException}, and {@code 130} on {@link InterruptedException}.
+     * {@link UsageException} is rethrown for {@link #runArgs(String...)} to print help and exit {@code 2}.
+     *
+     * @param action command action to execute
+     * @param input  parsed command arguments
+     */
     private void invoke(Action action, Arguments input) {
         try {
             action.run(input);
@@ -216,6 +256,11 @@ public final class Main {
     private final DatabaseCommands dbCommands = new DatabaseCommands(console, JSON, in -> storage(in, load(in)));
     private final UserCommands userCommands = new UserCommands(console, in -> storage(in, load(in)));
 
+    /**
+     * Prints a formatted {@link SourceError} diagnostic to {@code stderr} using {@link DiagnosticFormatter}.
+     *
+     * @param failure source error to print
+     */
     private void printDiagnostic(SourceError failure) {
         DiagnosticFormatter.print(failure, console);
     }
@@ -242,18 +287,38 @@ public final class Main {
         return DiagnosticFormatter.format(failure, sourceLine, console);
     }
 
+    /**
+     * Prints the count of installed or updated Java dependencies.
+     *
+     * @param count number of resolved dependencies
+     */
     private void installed(int count) {
         String noun = count == 1 ? "dependency" : "dependencies";
         System.out.println(console.green("Installed") + " " + console.bold(String.valueOf(count))
                 + " Java " + noun + ".");
     }
 
+    /**
+     * Implements {@code jingle add resource NAME} to scaffold a new resource in the current directory.
+     *
+     * @param input parsed CLI arguments containing {@code KIND} and {@code NAME}
+     * @throws IOException    if creating the resource file fails
+     * @throws UsageException if {@code KIND} is not {@code "resource"}
+     */
     private void add(Arguments input) throws IOException {
         if (!"resource".equals(input.argument("KIND"))) throw new UsageException("Expected add resource NAME.");
         Path file = Sources.addResource(Path.of(""), input.argument("NAME"));
         System.out.println(console.green("Created") + " " + console.cyan(file.toString()));
     }
 
+    /**
+     * Implements {@code jingle new PROJECT} by creating the project directory and copying starter
+     * Jingle files and agent documentation from classpath resources.
+     *
+     * @param input parsed CLI arguments containing the target {@code PROJECT} directory path
+     * @throws IOException    if creating directories or copying starter files fails
+     * @throws UsageException if {@code PROJECT} ends with {@code .jgl}
+     */
     private void create(Arguments input) throws IOException {
         Path target = Path.of(input.argument("PROJECT"));
         if (target.toString().endsWith(".jgl")) throw new UsageException("Name a project directory, not a .jgl file.");
@@ -276,6 +341,13 @@ public final class Main {
         System.out.println(console.green("Created") + " " + console.cyan(target.toString()));
     }
 
+    /**
+     * Copies a bundled classpath starter resource to {@code file}.
+     *
+     * @param resource classpath resource path
+     * @param file     destination file path
+     * @throws IOException if the resource is missing or copying fails
+     */
     private void copyExample(String resource, Path file) throws IOException {
         try (var starter = Main.class.getResourceAsStream(resource)) {
             if (starter == null) {
@@ -285,10 +357,23 @@ public final class Main {
         }
     }
 
+    /**
+     * Loads and type-checks the Jingle program identified by the {@code PROJECT} positional argument.
+     *
+     * @param input parsed CLI arguments
+     * @return checked {@link Program}
+     * @throws IOException if source files cannot be read
+     */
     private Program load(Arguments input) throws IOException {
         return Sources.load(Path.of(input.argument("PROJECT")));
     }
 
+    /**
+     * Implements {@code jingle check PATH [--json]}, printing warnings and status or JSON output.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException if source files cannot be read
+     */
     private void check(Arguments input) throws IOException {
         String file = input.argument("PATH");
         var analysis = StaticAnalysis.check(Path.of(file));
@@ -309,6 +394,13 @@ public final class Main {
         }
     }
 
+    /**
+     * Implements {@code jingle fmt PATH [--check]} to canonically format {@code .jgl} files.
+     * Sets exit code {@code 1} when {@code --check} detects at least one unformatted file.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException if source files cannot be read or written
+     */
     private void format(Arguments input) throws IOException {
         Path target = Path.of(input.argument("PATH"));
         boolean checkOnly = input.has("check");
@@ -337,6 +429,14 @@ public final class Main {
         }
     }
 
+    /**
+     * Implements {@code jingle analyze PROJECT [--at FILE:LINE:COLUMN]}, emitting either the full
+     * project inventory or the impact report for the declaration/reference at {@code --at} as JSON.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException    if source files cannot be read
+     * @throws UsageException if {@code --at} is malformed or points to no symbol
+     */
     private void analyze(Arguments input) throws IOException {
         var analysis = new StaticAnalysis(load(input));
         var report = new AnalysisReport(analysis);
@@ -357,6 +457,13 @@ public final class Main {
         System.out.println(JSON.writeValueAsString(impact));
     }
 
+    /**
+     * Parses a one-based line or column string into a zero-based index.
+     *
+     * @param value positive integer coordinate string
+     * @return zero-based coordinate
+     * @throws UsageException if {@code value} is non-numeric or less than 1
+     */
     private static int coordinate(String value) {
         try {
             int number = Integer.parseInt(value);
@@ -367,40 +474,100 @@ public final class Main {
         throw new UsageException("Use positive line and column numbers.");
     }
 
+    /**
+     * Opens {@link JdbcStorage} for the project and optional {@code --database} override.
+     *
+     * @param input   parsed CLI arguments
+     * @param program checked program providing persistent model metadata
+     * @return open {@link JdbcStorage} handle
+     * @throws IOException if opening the database fails
+     */
     private JdbcStorage storage(Arguments input, Program program) throws IOException {
         return JdbcStorage.open(Path.of(input.argument("PROJECT")), input.value("database"), program.models());
     }
 
+    /**
+     * Delegates {@code jingle db-init} to {@link DatabaseCommands#init(Arguments)}.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException if initializing the database fails
+     */
     private void initializeDatabase(Arguments input) throws IOException {
         dbCommands.init(input);
     }
 
+    /**
+     * Delegates {@code jingle db ACTION} to {@link DatabaseCommands#manage(Arguments)}.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException if the database command fails
+     */
     private void manageDatabase(Arguments input) throws IOException {
         dbCommands.manage(input);
     }
 
+    /**
+     * Delegates {@code jingle audit} to {@link DatabaseCommands#audit(Arguments)}.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException if querying the audit log fails
+     */
     private void audit(Arguments input) throws IOException {
         dbCommands.audit(input);
     }
 
+    /**
+     * Delegates {@code jingle user-add} to {@link UserCommands#add(Arguments)}.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException if adding the user fails
+     */
     private void addUser(Arguments input) throws IOException {
         userCommands.add(input);
     }
 
+    /**
+     * Delegates {@code jingle user-list} to {@link UserCommands#list(Arguments)}.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException if listing users fails
+     */
     private void listUsers(Arguments input) throws IOException {
         userCommands.list(input);
     }
 
+    /**
+     * Delegates {@code jingle user-remove} to {@link UserCommands#remove(Arguments)}.
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException if removing the user fails
+     */
     private void removeUser(Arguments input) throws IOException {
         userCommands.remove(input);
     }
 
+    /**
+     * Pairs a checked {@link Program} with its optional open {@link JdbcStorage} handle.
+     *
+     * @param program checked program (with storage attached when persistent models exist)
+     * @param storage open database handle, or {@code null} when no database is needed
+     */
     private record Loaded(Program program, JdbcStorage storage) implements AutoCloseable {
+        /** Closes the attached {@link JdbcStorage} if present. */
         @Override public void close() {
             if (storage != null) storage.close();
         }
     }
 
+    /**
+     * Loads a program and attaches validated database storage when persistent models exist, or
+     * when serving protected routes with a configured or existing database.
+     *
+     * @param input     parsed CLI arguments
+     * @param forServer {@code true} when loading for {@code jingle run}
+     * @return loaded program and optional storage handle
+     * @throws IOException if loading sources, opening storage, or validating the schema fails
+     */
     private Loaded loadForExecution(Arguments input, boolean forServer) throws IOException {
         var program = load(input);
         if (program.models().isEmpty()) {
@@ -420,10 +587,24 @@ public final class Main {
         }
     }
 
+    /**
+     * Returns whether any inspected route in {@code program} requires non-public access.
+     *
+     * @param program checked program to inspect
+     * @return {@code true} if at least one route is not {@code "public"}
+     */
     private static boolean hasProtectedRoutes(Program program) {
         return Inspection.of(program).routes().stream().anyMatch(r -> !"public".equals(r.access()));
     }
 
+    /**
+     * Checks whether a database target is explicitly configured via {@code --database},
+     * {@code JINGLE_DATABASE_URL}, {@code jingle.toml}, or an existing {@code jingle.sqlite} file.
+     *
+     * @param input parsed CLI arguments
+     * @return {@code true} if a database target is configured or already exists on disk
+     * @throws IOException if reading {@code jingle.toml} fails
+     */
     private static boolean hasConfiguredOrExistingDatabase(Arguments input) throws IOException {
         if (input.value("database").isPresent()) return true;
         String envUrl = System.getenv("JINGLE_DATABASE_URL");
@@ -436,6 +617,14 @@ public final class Main {
         return false;
     }
 
+    /**
+     * Implements {@code jingle eval PROJECT TARGET} by evaluating one request in-process and
+     * printing the JSON response.
+     *
+     * @param input parsed CLI arguments with optional {@code --method} and {@code --body}
+     * @throws IOException    if loading the program or database fails
+     * @throws UsageException if {@code --method} is not a supported HTTP method
+     */
     private void evaluate(Arguments input) throws IOException {
         Program.Method method;
         try {
@@ -450,6 +639,13 @@ public final class Main {
         }
     }
 
+    /**
+     * Creates a {@link WebUi.AuditReader} backed by the storage instance returned by {@code storageSupplier}.
+     * Returns an empty list if storage is unavailable or querying fails.
+     *
+     * @param storageSupplier supplier returning the currently active {@link JdbcStorage}, or {@code null}
+     * @return audit log reader callback
+     */
     private static WebUi.AuditReader auditReaderFor(Supplier<JdbcStorage> storageSupplier) {
         return (resource, recordId, limit) -> {
             JdbcStorage current = storageSupplier.get();
@@ -462,6 +658,15 @@ public final class Main {
         };
     }
 
+    /**
+     * Builds the {@link WebUi} instance for {@code program}, attaching an audit reader when
+     * persistent models are present.
+     *
+     * @param program         active checked program
+     * @param name            application display name
+     * @param storageSupplier supplier returning the active {@link JdbcStorage}
+     * @return configured {@link WebUi}
+     */
     private static WebUi buildWebUi(Program program, String name, Supplier<JdbcStorage> storageSupplier) {
         var ui = new WebUi(program, name);
         if (!program.models().isEmpty()) {
@@ -470,6 +675,16 @@ public final class Main {
         return ui;
     }
 
+    /**
+     * Implements {@code jingle run PROJECT} to serve HTTPS traffic (with optional {@code --watch}
+     * hot reload, custom TLS keystore, shared password gate on non-loopback hosts, and cron scheduler).
+     *
+     * @param input parsed CLI arguments
+     * @throws IOException              if loading sources, TLS keystore, or binding the socket fails
+     * @throws GeneralSecurityException if TLS context initialization fails
+     * @throws InterruptedException     if server execution is interrupted
+     * @throws UsageException           if {@code --port} or {@code --log-format} is invalid
+     */
     private void serve(Arguments input) throws IOException, GeneralSecurityException, InterruptedException {
         String port = input.value("port").orElse("8443");
         if (!port.matches("[0-9]{1,5}") || Integer.parseInt(port) > 65535) {

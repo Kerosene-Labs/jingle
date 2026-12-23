@@ -14,7 +14,14 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
-/** Synchronous stdio transport. Each request sees the latest full-document workspace snapshot. */
+/**
+ * Synchronous Language Server Protocol (LSP) server over {@code Content-Length}-framed stdio streams
+ * (maximum frame size 8 MiB).
+ *
+ * <p>Each incoming request observes the latest full-document {@link Workspace} snapshot. Lifecycle
+ * transitions follow standard LSP semantics: {@code initialize} must precede requests (otherwise
+ * error {@code -32002}), and {@code shutdown} must precede {@code exit}/EOF for a zero exit status.
+ */
 public final class LanguageServer {
     private static final int MAX_FRAME = 8 * 1024 * 1024;
     private final Workspace workspace = new Workspace();
@@ -90,6 +97,15 @@ public final class LanguageServer {
         }
     }
 
+    /**
+     * Dispatches a single initialized LSP request ({@code workspace/symbol}, {@code textDocument/*},
+     * or {@code callHierarchy/*}) and wraps the result or error as a JSON-RPC response.
+     *
+     * @param method LSP method name
+     * @param id     JSON-RPC request ID
+     * @param params request parameters object
+     * @return JSON-RPC result or error response ({@code -32601} unsupported, {@code -32602} invalid params)
+     */
     private JsonNode request(String method, JsonNode id, JsonNode params) {
         if (method.equals("workspace/symbol")) {
             if (!params.path("query").isTextual()) return rpc.error(id, -32602, "Expected a symbol query.");
@@ -112,6 +128,13 @@ public final class LanguageServer {
         }
     }
 
+    /**
+     * Serializes {@code response} with a {@code Content-Length} header and flushes it to {@code output}.
+     *
+     * @param output   server-to-client byte stream
+     * @param response JSON-RPC message node
+     * @throws IOException if writing or flushing fails
+     */
     private void send(OutputStream output, JsonNode response) throws IOException {
         byte[] bytes = json.writeValueAsBytes(response);
         output.write(("Content-Length: " + bytes.length + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
@@ -119,6 +142,14 @@ public final class LanguageServer {
         output.flush();
     }
 
+    /**
+     * Reads one {@code Content-Length}-framed LSP payload from {@code input}.
+     *
+     * @param input client-to-server byte stream
+     * @return raw JSON payload bytes, or {@code null} on clean EOF before any header bytes
+     * @throws EOFException if EOF occurs mid-header or mid-payload
+     * @throws IOException  if headers exceed 8192 bytes or {@code Content-Length} is invalid
+     */
     private static byte[] readFrame(InputStream input) throws IOException {
         var header = new StringBuilder();
         while (header.length() < 8192) {
@@ -142,6 +173,13 @@ public final class LanguageServer {
         throw new IOException("LSP header is too large");
     }
 
+    /**
+     * Parses and validates the single {@code Content-Length} header value from an LSP header block.
+     *
+     * @param header raw CRLF-delimited HTTP-style header block
+     * @return positive payload byte length not exceeding {@value #MAX_FRAME}
+     * @throws IOException if {@code Content-Length} is missing, duplicated, non-numeric, or out of range
+     */
     private static int contentLength(String header) throws IOException {
         int length = -1;
         for (String line : header.split("\r\n")) {

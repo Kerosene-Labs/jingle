@@ -5,10 +5,16 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+/** Tests JSON-RPC envelope serialization helpers in {@link JsonRpc}. */
 class JsonRpcTest {
     private final ObjectMapper json = new ObjectMapper();
     private final JsonRpc rpc = new JsonRpc(json);
 
+    /**
+     * Verifies explicit {@code null} {@code result} and {@code id} fields are preserved for shutdown responses and parse errors.
+     *
+     * @throws Exception if JSON parsing fails
+     */
     @Test
     void keepsExplicitNullsForShutdownAndParseFailures() throws Exception {
         assertEquals(json.readTree("""

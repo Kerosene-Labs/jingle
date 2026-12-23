@@ -12,18 +12,33 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** In-process unit tests covering CLI subcommands, database lifecycle, audit output, user management, and terminal sanitization. */
 class MainUnitTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static Main CLI;
     @TempDir Path temp;
 
+    /**
+     * Lazily initializes and caches a shared {@link Main} instance configured for in-process testing.
+     *
+     * @return cached {@link Main} instance
+     * @throws Exception if creating the test instance fails
+     */
     private static synchronized Main cli() throws Exception {
         if (CLI == null) CLI = Main.createForTesting();
         return CLI;
     }
 
+    /** Captured exit code and UTF-8 stdout/stderr output from an in-process CLI invocation. */
     private record RunResult(int code, String out, String err) {}
 
+    /**
+     * Invokes {@link Main#runArgs} with stdout and stderr temporarily captured into UTF-8 buffers.
+     *
+     * @param args CLI arguments to execute
+     * @return exit code and captured output streams
+     * @throws Exception if executing the CLI fails
+     */
     private static RunResult runCli(String... args) throws Exception {
         PrintStream origOut = System.out;
         PrintStream origErr = System.err;
@@ -40,6 +55,11 @@ class MainUnitTest {
         }
     }
 
+    /**
+     * Exercises help/version, scaffolding, checking, inspection, analysis, formatting, SQLite init/eval/audit/status/sync/backup/restore, and user CRUD.
+     *
+     * @throws Exception if any CLI invocation or file operation fails
+     */
     @Test
     void exercisesDbLifecycleAuditUsersCheckFmtInspectAnalyzeAndEval() throws Exception {
         // --help and --version
@@ -126,6 +146,7 @@ class MainUnitTest {
         assertEquals(0, runCli("user-remove", crm.toString(), "admin@example.com", "--database", dbFile.toString()).code());
     }
 
+    /** Verifies {@link Main#sanitizeTerminalText} strips ANSI escape and bell control characters while preserving tabs. */
     @Test
     void sanitizesTerminalControlSequencesInDiagnostics() {
         String sanitized = Main.sanitizeTerminalText("bad \u001b[31mred\u0007\ttext");

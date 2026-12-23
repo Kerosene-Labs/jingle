@@ -12,6 +12,9 @@ import java.util.StringJoiner;
  * A call points to its declaration, never a copy of the body. All lists are frozen at linking.
  * A declaration ends at its last real token. Its boundary is the DEDENT closing its block. That is placed at the next
  * token, or just past the last line at end of file.
+ *
+ * @param scopes checked top-level file/resource scopes in the project
+ * @param shapes declared resource/model shape definitions keyed by canonical name
  */
 record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
     /** Type descriptor for expressions, parameters, fields, and return values. */
@@ -186,14 +189,44 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
      * @param type declared Jingle type
      */
     record Property(Token name, Type type) {}
-    /** One name requested from another file. The path token keeps its quotes and escapes. */
+    /**
+     * One name requested from another file. The path token keeps its quotes and escapes.
+     *
+     * @param name imported declaration name token
+     * @param path quoted path literal token
+     */
     record Import(Token name, Token path) {}
-    /** The imported name at its import line and at its declaration. */
+
+    /**
+     * Links an imported name at its import line to its target declaration token.
+     *
+     * @param name        import statement identifier token
+     * @param declaration resolved declaration token in the target file
+     */
     record LinkedImport(Token name, Token declaration) {}
-    /** Scheduled background job declared inside a resource block. */
+
+    /**
+     * Scheduled background job declared inside a resource block.
+     *
+     * @param schedule normalized interval or cron schedule string
+     * @param target   zero-argument target function token
+     * @param origin   {@code every} or {@code schedule} keyword token
+     */
     record Job(String schedule, Token target, Token origin) {}
 
-    /** The web console shows a scope marked web. Every scope keeps its API routes. */
+    /**
+     * A resource or standalone module scope. {@code web} controls whether the web console shows the
+     * resource; every scope keeps its API routes.
+     *
+     * @param resource    resource name token, or {@code null} for standalone files
+     * @param web         whether the resource is marked {@code web}
+     * @param end         last token of the resource header
+     * @param imports     linked file imports
+     * @param definitions top-level constants, functions, and Java bindings
+     * @param endpoints   declared and generated endpoints
+     * @param persistence persistent resource declaration, or {@code null}
+     * @param jobs        scheduled background jobs
+     */
     record Scope(Token resource, boolean web, Token end, List<LinkedImport> imports, List<Definition> definitions,
                  List<Endpoint> endpoints, Persistence.Declaration persistence, List<Job> jobs) {
         /**
@@ -273,7 +306,12 @@ record Ast(List<Scope> scopes, Map<String, Shape> shapes) {
         }
     }
 
-    /** Function body supporting local bindings and {@code if / else if / else} returning the declared type. */
+    /**
+     * Function body supporting local bindings and {@code if / else if / else} returning the declared type.
+     *
+     * @param statements statements executed before {@code result}
+     * @param result     terminal return expression or conditional branch
+     */
     record FunctionBody(List<Statement> statements, FunctionResult result) {}
     /** Terminal node of a {@link FunctionBody}. */
     sealed interface FunctionResult permits FunctionReturn, FunctionBranch {}

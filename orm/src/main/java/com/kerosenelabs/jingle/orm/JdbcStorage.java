@@ -130,8 +130,20 @@ public final class JdbcStorage implements Storage, AutoCloseable {
      */
     public record SyncResult(boolean dryRun, Path backupFile, List<String> actions) {}
 
+    /**
+     * Pairs a resource {@link Model} with its jOOQ {@link Table} and ordered {@link Field} list
+     * (always starting with {@code id}).
+     *
+     * @param model  declared storage model
+     * @param table  jOOQ table handle
+     * @param fields ordered column fields starting with {@code id}
+     */
     private record Mapping(Model model, Table<Record> table, List<Field<?>> fields) {}
 
+    /**
+     * Sets {@code org.sqlite.tmpdir} to an owner-only directory so sqlite-jdbc extracts native
+     * libraries into a private path rather than a shared world-writable temp folder.
+     */
     private static void configurePrivateSqliteTmpDir() {
         if (System.getProperty("org.sqlite.tmpdir") != null) return;
         try {
@@ -159,6 +171,12 @@ public final class JdbcStorage implements Storage, AutoCloseable {
      * Resolve storage for a project: explicit {@code override} (file path or {@code jdbc:} URL),
      * otherwise {@code [database]} in {@code jingle.toml}, otherwise {@code JINGLE_DATABASE_URL},
      * otherwise {@code PROJECT/jingle.sqlite}.
+     *
+     * @param project  project root directory
+     * @param override optional explicit file path or {@code jdbc:} URL override
+     * @param models   declared persistent resource models
+     * @return configured {@link JdbcStorage} instance
+     * @throws IOException if project config loading, dependency resolution, or JDBC URL validation fails
      */
     public static JdbcStorage open(Path project, Optional<String> override, List<Model> models) throws IOException {
         ClassLoader loader = resolveProjectClassLoader(project);
@@ -191,12 +209,28 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return new JdbcStorage(project.resolve("jingle.sqlite"), models);
     }
 
+    /**
+     * Returns {@code primary} if non-null and non-blank, otherwise {@code fallback} if non-null and
+     * non-blank, or {@code null}.
+     *
+     * @param primary  preferred environment variable value
+     * @param fallback fallback environment variable value
+     * @return first non-blank value, or {@code null}
+     */
     private static String nonBlank(String primary, String fallback) {
         if (primary != null && !primary.isBlank()) return primary;
         if (fallback != null && !fallback.isBlank()) return fallback;
         return null;
     }
 
+    /**
+     * Resolves a {@link ClassLoader} including project-declared JDBC driver dependencies when
+     * {@code resources/} exists under {@code project}; otherwise returns this class's loader.
+     *
+     * @param project project root directory
+     * @return class loader for JDBC driver discovery
+     * @throws IOException if project dependency resolution fails
+     */
     private static ClassLoader resolveProjectClassLoader(Path project) throws IOException {
         Path root = project.toAbsolutePath().normalize();
         if (Files.isDirectory(root.resolve("resources"), LinkOption.NOFOLLOW_LINKS)) {
@@ -223,24 +257,54 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
-    /** Open a local SQLite database file (the default backend). */
+    /**
+     * Opens a local SQLite database file (the default backend).
+     *
+     * @param file   SQLite database file path
+     * @param models declared persistent resource models
+     */
     public JdbcStorage(Path file, List<Model> models) {
         this(file.toAbsolutePath().normalize(),
                 "jdbc:sqlite:" + file.toAbsolutePath().normalize().toUri().toASCIIString(),
                 null, null, models, JdbcStorage.class.getClassLoader());
     }
 
-    /** Open any JDBC database URL with optional credentials. */
+    /**
+     * Opens any JDBC database URL with optional credentials using the default class loader.
+     *
+     * @param url      JDBC connection URL
+     * @param username optional database username
+     * @param password optional database password
+     * @param models   declared persistent resource models
+     */
     public JdbcStorage(String url, String username, String password, List<Model> models) {
         this(null, url, username, password, models, JdbcStorage.class.getClassLoader());
     }
 
-    /** Open any JDBC database URL with an explicit driver {@link ClassLoader}. */
+    /**
+     * Opens any JDBC database URL with an explicit driver {@link ClassLoader}.
+     *
+     * @param url          JDBC connection URL
+     * @param username     optional database username
+     * @param password     optional database password
+     * @param models       declared persistent resource models
+     * @param driverLoader optional class loader for external JDBC drivers
+     */
     public JdbcStorage(String url, String username, String password, List<Model> models, ClassLoader driverLoader) {
         this(null, url, username, password, models,
                 driverLoader == null ? JdbcStorage.class.getClassLoader() : driverLoader);
     }
 
+    /**
+     * Initializes immutable model-to-table mappings and detects the SQL dialect from {@code url}.
+     *
+     * @param sqliteFile   normalized SQLite file path, or {@code null} for server JDBC URLs
+     * @param url          JDBC connection URL
+     * @param username     optional database username
+     * @param password     optional database password
+     * @param models       declared persistent resource models
+     * @param driverLoader class loader used to discover external JDBC drivers
+     */
     private JdbcStorage(Path sqliteFile, String url, String username, String password, List<Model> models,
                         ClassLoader driverLoader) {
         this.sqliteFile = sqliteFile;
@@ -264,7 +328,11 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         mappings = Collections.unmodifiableMap(all);
     }
 
-    /** Returns the user & session store backed by this same database connection/pool. */
+    /**
+     * Returns the user and session store backed by this same database connection or pool.
+     *
+     * @return {@link AuthStore} bound to this storage instance
+     */
     public AuthStore auth() {
         return new AuthStore(this);
     }
@@ -308,17 +376,32 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return dialect;
     }
 
+    /**
+     * Detects the jOOQ {@link SQLDialect} corresponding to {@code url}.
+     *
+     * @param url JDBC connection URL
+     * @return detected dialect, defaulting to {@link SQLDialect#DEFAULT} when unrecognized
+     */
     private static SQLDialect detectDialect(String url) {
         if (url.startsWith("jdbc:sqlite:")) return SQLDialect.SQLITE;
         var detected = JDBCUtils.dialect(url);
         return detected == null ? SQLDialect.DEFAULT : detected;
     }
 
+    /**
+     * Returns whether this storage backend uses SQLite.
+     *
+     * @return {@code true} when {@link #dialect} is {@link SQLDialect#SQLITE}
+     */
     private boolean isSqlite() {
         return dialect == SQLDialect.SQLITE;
     }
 
-    /** Topologically orders mappings so referenced parent tables always precede referencing child tables. */
+    /**
+     * Topologically orders mappings so referenced parent tables always precede referencing child tables.
+     *
+     * @return dependency-ordered list of table mappings
+     */
     private List<Mapping> orderedMappings() {
         var ordered = new ArrayList<Mapping>(mappings.size());
         var visited = new LinkedHashSet<String>();
@@ -329,6 +412,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return ordered;
     }
 
+    /**
+     * Depth-first helper for {@link #orderedMappings()} that skips self-references and cycles by
+     * tracking currently active nodes in {@code visiting}.
+     *
+     * @param name     model name currently being visited
+     * @param visited  models already emitted into {@code ordered}
+     * @param visiting models currently on the recursion stack
+     * @param ordered  output list receiving mappings in parent-first order
+     */
     private void visitMapping(String name, Set<String> visited, Set<String> visiting, List<Mapping> ordered) {
         if (visited.contains(name)) return;
         var mapping = mappings.get(name);
@@ -344,7 +436,13 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         ordered.add(mapping);
     }
 
-    /** Create the entire initial schema atomically. Repeating against the same schema is safe. */
+    /**
+     * Creates the entire initial schema atomically, along with {@code _jingle_audit_log},
+     * {@code _jingle_users}, and {@code _jingle_sessions}. Repeating against the same schema is safe.
+     *
+     * @throws IOException if no models are declared, the JDBC URL is unsafe, the existing schema
+     *                     differs, or DDL execution fails
+     */
     public void initialize() throws IOException {
         if (mappings.isEmpty()) throw new IOException("Declare at least one persistent resource.");
         validateJdbcUrl(url);
@@ -377,7 +475,12 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
-    /** Open an existing database and refuse a schema that differs from the checked program (unless synced). */
+    /**
+     * Opens an existing database and refuses a schema that differs from the checked program (unless
+     * it matches the recorded synced digest and contains all declared columns).
+     *
+     * @throws IOException if the URL is unsafe, the database cannot be opened, or the schema differs
+     */
     public void validateSchema() throws IOException {
         validateJdbcUrl(url);
         try (var db = open(false)) {
@@ -394,6 +497,16 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
+    /**
+     * Verifies SQLite DDL matches expected {@code CREATE TABLE} statements or the recorded synced
+     * schema digest.
+     *
+     * @param db     active JDBC connection
+     * @param sql    active jOOQ context
+     * @param actual introspected {@code sqlite_schema} table DDL map
+     * @throws SQLException   if fallback metadata inspection fails
+     * @throws SchemaMismatch if neither exact DDL nor synced digest matches
+     */
     private void verifyOrSyncedSqlite(Connection db, DSLContext sql, Map<String, String> actual) throws SQLException {
         var expected = new LinkedHashMap<String, String>();
         for (var mapping : mappings.values()) {
@@ -405,6 +518,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         throw new SchemaMismatch();
     }
 
+    /**
+     * Verifies JDBC metadata table/column sets match declared models or the recorded synced digest.
+     *
+     * @param db     active JDBC connection
+     * @param sql    active jOOQ context
+     * @param actual introspected lowercase table-to-column map
+     * @throws SQLException   if fallback metadata inspection fails
+     * @throws SchemaMismatch if neither exact columns nor synced digest matches
+     */
     private void verifyOrSyncedMetadata(Connection db, DSLContext sql, Map<String, Set<String>> actual) throws SQLException {
         var expected = new LinkedHashMap<String, Set<String>>();
         for (var mapping : mappings.values()) {
@@ -420,6 +542,16 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         throw new SchemaMismatch();
     }
 
+    /**
+     * Returns whether {@code _jingle_schema_meta} records the current {@link #schemaDigest()} and
+     * every declared table contains {@code id} plus all declared columns.
+     *
+     * @param db       active JDBC connection
+     * @param sql      active jOOQ context
+     * @param existing introspected lowercase table-to-column map
+     * @return {@code true} if the database matches the last synced schema
+     * @throws SQLException if checking for {@code _jingle_schema_meta} fails
+     */
     private boolean matchesSyncedDigest(Connection db, DSLContext sql, Map<String, Set<String>> existing) throws SQLException {
         if (!tableExists(db, sql, "_jingle_schema_meta")) return false;
         String recorded = sql.select(META_VALUE).from(SCHEMA_META)
@@ -435,6 +567,11 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return true;
     }
 
+    /**
+     * Ensures {@code _jingle_schema_meta} exists and upserts the current {@link #schemaDigest()}.
+     *
+     * @param sql active transactional jOOQ context
+     */
     private void recordSyncedDigest(DSLContext sql) {
         sql.createTableIfNotExists(SCHEMA_META)
                 .column(META_KEY.getName(), SQLDataType.VARCHAR.nullable(false))
@@ -448,10 +585,24 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
+    /**
+     * Computes the deterministic SHA-256 digest of all declared models via {@link SchemaIntrospector}.
+     *
+     * @return lowercase hexadecimal schema digest
+     */
     private String schemaDigest() {
         return SchemaIntrospector.digest(mappings.values().stream().map(Mapping::model).toList());
     }
 
+    /**
+     * Builds the {@code CREATE TABLE} DDL step for {@code mapping}, including primary key,
+     * nullability, uniqueness, SQLite {@code typeof(...)} / boolean / choice {@code CHECK}
+     * constraints, and {@code ON DELETE RESTRICT} foreign keys.
+     *
+     * @param sql     active jOOQ context
+     * @param mapping resource mapping to create
+     * @return executable jOOQ create-table step
+     */
     private CreateTableElementListStep create(DSLContext sql, Mapping mapping) {
         var ddl = sql.createTable(name(mapping.model().table()))
                 .column(ID.getName(), SQLDataType.VARCHAR.nullable(false))
@@ -514,12 +665,25 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
+    /**
+     * Lazily ensures {@code _jingle_audit_log} exists before executing a mutating transaction.
+     *
+     * @param sql active jOOQ context
+     */
     private void ensureAuditReady(DSLContext sql) {
         if (auditReady) return;
         AuditLogStore.ensureTable(sql);
         auditReady = true;
     }
 
+    /**
+     * Maps SQLite result codes and standard SQLState prefixes to {@link Result.Status} categories
+     * ({@code CONFLICT} for constraint violations, {@code UNAVAILABLE} for lock/connection errors,
+     * {@code FAILED} otherwise).
+     *
+     * @param failure exception thrown during execution
+     * @return classified failure status
+     */
     private static Result.Status classifyFailure(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof SQLiteException sqlite) {
@@ -544,7 +708,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
 
     private static final com.fasterxml.jackson.core.JsonFactory JSON = new com.fasterxml.jackson.core.JsonFactory();
 
-    /** Returns recent audit log entries newest-first, optionally filtered by resource and/or record ID. */
+    /**
+     * Returns recent audit log entries newest-first, optionally filtered by resource and/or record ID.
+     *
+     * @param resource optional resource name filter
+     * @param recordId optional record UUID filter
+     * @param limit    maximum number of entries (clamped to {@code 1..200})
+     * @return immutable list of matching audit entries
+     * @throws IOException if the audit log cannot be queried
+     */
     public List<AuditEntry> auditLog(String resource, String recordId, int limit) throws IOException {
         try (var db = open(false)) {
             var sql = context(db);
@@ -555,6 +727,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
+    /**
+     * Performs a {@code CREATE}, {@code UPDATE}, {@code REPLACE}, or {@code DELETE} inside the
+     * caller's active transaction and appends the corresponding audit log entry.
+     *
+     * @param sql     active transactional jOOQ context
+     * @param mapping target table mapping
+     * @param call    storage mutation call
+     * @return updated {@link Result.Row}, {@link Result.Status#DELETED}, or {@link Result.Status#MISSING}
+     */
     private static Result write(DSLContext sql, Mapping mapping, Call call) {
         if (call.operation() == Operation.DELETE) {
             String id = call.id().toString();
@@ -589,11 +770,28 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return fetch(sql, mapping, id);
     }
 
+    /**
+     * Fetches a single record by primary key UUID.
+     *
+     * @param sql     active jOOQ context
+     * @param mapping target table mapping
+     * @param id      record UUID string
+     * @return {@link Result.Row} if found, or {@link Result.Status#MISSING}
+     */
     private static Result fetch(DSLContext sql, Mapping mapping, String id) {
         return sql.select(mapping.fields()).from(mapping.table()).where(ID.eq(id)).fetchOptional()
                 .<Result>map(row -> new Result.Row(fields(mapping, row))).orElse(Result.Status.MISSING);
     }
 
+    /**
+     * Fetches one keyset-paginated page ordered by {@code id}, capped at both {@code call.limit()}
+     * rows and approximately 1 MiB of serialized string payload.
+     *
+     * @param sql     active jOOQ context
+     * @param mapping target table mapping
+     * @param call    list call carrying optional {@code after} cursor and {@code limit}
+     * @return page of immutable record maps and optional next cursor
+     */
     private static Result.Page page(DSLContext sql, Mapping mapping, Call call) {
         var condition = call.after() == null ? noCondition() : ID.gt(call.after().toString());
         var rows = sql.select(mapping.fields()).from(mapping.table()).where(condition)
@@ -612,6 +810,14 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return new Result.Page(List.copyOf(items), next);
     }
 
+    /**
+     * Converts a jOOQ {@link Record} into an immutable field map, omitting {@code null} columns and
+     * converting integer {@code 0/1} boolean storage back to {@link Boolean}.
+     *
+     * @param mapping target table mapping
+     * @param row     fetched database row
+     * @return immutable field map containing {@code id} and non-null declared columns
+     */
     private static Map<String, Object> fields(Mapping mapping, Record row) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("id", row.get(ID));
@@ -623,6 +829,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return Collections.unmodifiableMap(fields);
     }
 
+    /**
+     * Opens a JDBC connection: direct DriverManager connection with foreign keys and a 5s busy
+     * timeout for SQLite (restricting newly created files to {@code rw-------}), or pooled HikariCP
+     * connection for server databases.
+     *
+     * @param create whether to allow creating a missing SQLite database file
+     * @return open JDBC connection
+     * @throws SQLException if connecting fails
+     */
     private Connection open(boolean create) throws SQLException {
         if (isSqlite()) {
             boolean existed = sqliteFile != null && Files.exists(sqliteFile);
@@ -639,6 +854,12 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return dataSource().getConnection();
     }
 
+    /**
+     * Lazily initializes and returns the HikariCP connection pool for non-SQLite JDBC backends.
+     *
+     * @return initialized connection pool
+     * @throws SQLException if driver discovery or pool initialization fails
+     */
     private HikariDataSource dataSource() throws SQLException {
         var existing = pool;
         if (existing != null) return existing;
@@ -662,6 +883,13 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
+    /**
+     * Discovers a JDBC {@link Driver} from {@link #driverLoader} when {@link DriverManager} does
+     * not already have one registered on the system classpath.
+     *
+     * @return wrapping {@link DataSource}, or {@code null} if {@link DriverManager} handles {@link #url}
+     * @throws SQLException if probing drivers fails
+     */
     private DataSource externalDriverDataSource() throws SQLException {
         try {
             DriverManager.getDriver(url);
@@ -676,6 +904,10 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
+    /**
+     * Minimal {@link DataSource} adapter wrapping a JDBC {@link Driver} loaded from an isolated
+     * project dependency {@link ClassLoader}.
+     */
     private static final class LoadedDriverDataSource implements DataSource {
         private final Driver driver;
         private final String url;
@@ -684,6 +916,14 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         private PrintWriter logWriter;
         private int loginTimeout;
 
+        /**
+         * Creates a {@link DataSource} delegating directly to {@code driver}.
+         *
+         * @param driver   resolved JDBC driver instance
+         * @param url      JDBC connection URL
+         * @param username optional username
+         * @param password optional password
+         */
         LoadedDriverDataSource(Driver driver, String url, String username, String password) {
             this.driver = driver;
             this.url = url;
@@ -691,11 +931,25 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             this.password = password;
         }
 
+        /**
+         * Opens a connection using the configured default username and password.
+         *
+         * @return open JDBC connection
+         * @throws SQLException if the driver fails or returns {@code null}
+         */
         @Override
         public Connection getConnection() throws SQLException {
             return getConnection(username, password);
         }
 
+        /**
+         * Opens a connection using the supplied credentials.
+         *
+         * @param user optional JDBC user property
+         * @param pass optional JDBC password property
+         * @return open JDBC connection
+         * @throws SQLException if the driver fails or returns {@code null}
+         */
         @Override
         public Connection getConnection(String user, String pass) throws SQLException {
             var props = new Properties();
@@ -706,17 +960,63 @@ public final class JdbcStorage implements Storage, AutoCloseable {
             return conn;
         }
 
+        /**
+         * Returns the configured log writer.
+         *
+         * @return log writer, or {@code null}
+         */
         @Override public PrintWriter getLogWriter() { return logWriter; }
+
+        /**
+         * Sets the log writer.
+         *
+         * @param out log writer
+         */
         @Override public void setLogWriter(PrintWriter out) { this.logWriter = out; }
+
+        /**
+         * Sets the login timeout in seconds.
+         *
+         * @param seconds timeout duration in seconds
+         */
         @Override public void setLoginTimeout(int seconds) { this.loginTimeout = seconds; }
+
+        /**
+         * Returns the configured login timeout in seconds.
+         *
+         * @return timeout duration in seconds
+         */
         @Override public int getLoginTimeout() { return loginTimeout; }
+
+        /**
+         * Always throws because the wrapped driver does not expose a parent JUL logger.
+         *
+         * @return never returns normally
+         * @throws SQLFeatureNotSupportedException always thrown
+         */
         @Override public Logger getParentLogger() throws SQLFeatureNotSupportedException {
             throw new SQLFeatureNotSupportedException();
         }
+
+        /**
+         * Unwraps this adapter if {@code iface} matches its type.
+         *
+         * @param iface target interface or class
+         * @param <T>   target type
+         * @return this instance cast to {@code iface}
+         * @throws SQLException if this adapter does not implement {@code iface}
+         */
         @Override public <T> T unwrap(Class<T> iface) throws SQLException {
             if (iface.isInstance(this)) return iface.cast(this);
             throw new SQLException("Not a wrapper for " + iface.getName());
         }
+
+        /**
+         * Checks whether this adapter is an instance of {@code iface}.
+         *
+         * @param iface target interface or class
+         * @return {@code true} if {@code iface.isInstance(this)}
+         */
         @Override public boolean isWrapperFor(Class<?> iface) { return iface.isInstance(this); }
     }
 
@@ -731,15 +1031,33 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         if (current != null) current.close();
     }
 
+    /**
+     * Wraps {@code db} in a jOOQ {@link DSLContext} with SQL execute logging disabled.
+     *
+     * @param db active JDBC connection
+     * @return configured jOOQ context
+     */
     private DSLContext context(Connection db) {
         return using(db, dialect, new Settings().withExecuteLogging(false).withRenderFormatted(false));
     }
 
+    /**
+     * Returns the {@code .jingle/backups} directory adjacent to the SQLite file (or CWD for server URLs).
+     *
+     * @return backup directory path
+     */
     private Path backupDirectory() {
         Path base = sqliteFile != null ? sqliteFile.getParent() : Path.of(".");
         return (base == null ? Path.of(".") : base).resolve(".jingle").resolve("backups");
     }
 
+    /**
+     * Applies owner-only POSIX permissions ({@code rwx------} for directories, {@code rw-------}
+     * for files), silently no-oping on non-POSIX filesystems.
+     *
+     * @param path      target file or directory
+     * @param directory {@code true} for directory permissions, {@code false} for file permissions
+     */
     private static void restrictPermissions(Path path, boolean directory) {
         try {
             if (Files.getFileStore(path).supportsFileAttributeView(PosixFileAttributeView.class)) {
@@ -751,7 +1069,13 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
-    /** Return active tables, row counts, hidden/retired tables & columns, pending safe updates, and backups. */
+    /**
+     * Returns active tables, row counts, hidden/retired tables and columns, pending safe updates,
+     * and available backups.
+     *
+     * @return current database status snapshot
+     * @throws IOException if the database cannot be opened or inspected
+     */
     public DbStatus status() throws IOException {
         try (var db = open(false)) {
             var sql = context(db);
@@ -800,8 +1124,14 @@ public final class JdbcStorage implements Storage, AutoCloseable {
     }
 
     /**
-     * Apply (or preview when {@code dryRun} is true) safe, never-drop schema updates.
-     * Retired tables and columns are kept intact forever. On SQLite, a safety backup is taken before any change.
+     * Applies (or previews when {@code dryRun} is true) safe, never-drop schema updates.
+     * Retired tables and columns are kept intact forever. On SQLite, a safety backup is taken before
+     * any change.
+     *
+     * @param dryRun {@code true} to return planned actions without modifying the database
+     * @return summary of applied or planned actions and any safety backup created
+     * @throws IOException if the URL is unsafe, a required column lacks a default on a non-empty
+     *                     table, or syncing fails
      */
     public SyncResult sync(boolean dryRun) throws IOException {
         validateJdbcUrl(url);
@@ -867,6 +1197,14 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
+    /**
+     * Adds a single missing column (plus its unique index, and on non-SQLite backends its boolean,
+     * choice, and foreign-key constraints) inside a sync transaction.
+     *
+     * @param txSql   active transactional jOOQ context
+     * @param mapping owning table mapping
+     * @param column  new column definition to add
+     */
     private void addSyncedColumn(DSLContext txSql, Mapping mapping, Column column) {
         String tableName = mapping.model().table();
         var colName = name(column.name());
@@ -906,7 +1244,14 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
-    /** Create a consistent portable JSON backup ({@code jingle-backup-v1}) across any JDBC database. */
+    /**
+     * Creates a consistent portable JSON backup ({@code jingle-backup-v1}) across any JDBC database
+     * with owner-only file permissions.
+     *
+     * @param target explicit output file path, or {@code null} to auto-name under {@code .jingle/backups}
+     * @return normalized path of the written backup file
+     * @throws IOException if creating directories, reading rows, or writing the backup fails
+     */
     public Path backup(Path target) throws IOException {
         String stamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
                 .withZone(java.time.ZoneOffset.UTC)
@@ -925,6 +1270,13 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return out;
     }
 
+    /**
+     * Streams all user tables and {@code _jingle_audit_log} (if present) into a
+     * {@code jingle-backup-v1} JSON file at {@code out}.
+     *
+     * @param out destination JSON file path
+     * @throws IOException if reading from the database or writing JSON fails
+     */
     private void writeJsonBackup(Path out) throws IOException {
         try (var db = open(false); var writer = Files.newBufferedWriter(out, StandardCharsets.UTF_8);
              var gen = JSON.createGenerator(writer)) {
@@ -965,6 +1317,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
+    /**
+     * Checks whether a physical table named {@code tableName} exists in the database.
+     *
+     * @param db        active JDBC connection
+     * @param sql       active jOOQ context
+     * @param tableName table name to check
+     * @return {@code true} if the table exists
+     * @throws SQLException if metadata lookup fails
+     */
     private boolean tableExists(Connection db, DSLContext sql, String tableName) throws SQLException {
         if (isSqlite()) {
             return sql.fetchExists(table(name("sqlite_schema")),
@@ -976,7 +1337,12 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         }
     }
 
-    /** List saved JSON backups newest-first. */
+    /**
+     * Lists saved JSON backups in {@code .jingle/backups} sorted newest-first.
+     *
+     * @return immutable list of backup metadata descriptors
+     * @throws IOException if the backup directory cannot be listed
+     */
     public List<BackupInfo> backups() throws IOException {
         Path dir = backupDirectory();
         if (!Files.isDirectory(dir)) return List.of();
@@ -995,7 +1361,14 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return List.copyOf(list);
     }
 
-    /** Restore from a portable {@code jingle-backup-v1} JSON backup, saving a safety backup first. */
+    /**
+     * Restores data from a portable {@code jingle-backup-v1} JSON backup, saving a safety backup
+     * first when existing data is present.
+     *
+     * @param backupFile path to the JSON backup file (symlinks rejected)
+     * @return path of the safety backup created prior to restoring, or {@code null}
+     * @throws IOException if the backup file is missing, invalid, or violates constraints
+     */
     public Path restore(Path backupFile) throws IOException {
         Path source = backupFile.toAbsolutePath().normalize();
         if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
@@ -1004,6 +1377,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return restoreFromJson(source);
     }
 
+    /**
+     * Parses a {@code jingle-backup-v1} JSON file, clears known tables in reverse topological order
+     * (children before parents), inserts declared columns inside one transaction, and verifies
+     * foreign key integrity on SQLite with {@code PRAGMA foreign_key_check}.
+     *
+     * @param source normalized path to the backup JSON file
+     * @return path of the safety backup created before modifying data, or {@code null}
+     * @throws IOException if parsing, backing up, or transactional restore fails
+     */
     private Path restoreFromJson(Path source) throws IOException {
         var tables = new LinkedHashMap<String, List<Map<String, Object>>>();
         try (var reader = Files.newBufferedReader(source, StandardCharsets.UTF_8);
@@ -1129,6 +1511,12 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return safety;
     }
 
+    /**
+     * Translates a declared {@link Column} type and optional default value into a jOOQ SQL data type.
+     *
+     * @param column declared column descriptor
+     * @return jOOQ SQL data type with default value applied if present
+     */
     private org.jooq.DataType<?> columnSqlType(Column column) {
         return switch (column.type()) {
             case TEXT, UUID, EMAIL, URL, TIMESTAMP, DECIMAL -> column.defaultValue() == null ? SQLDataType.VARCHAR
@@ -1140,6 +1528,15 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         };
     }
 
+    /**
+     * Returns a map of lowercase existing user table names to their lowercase column-name sets,
+     * excluding internal {@code _jingle_*} and SQLite system tables.
+     *
+     * @param db  active JDBC connection
+     * @param sql active jOOQ context
+     * @return lowercase table-to-columns map
+     * @throws SQLException if introspection fails
+     */
     private Map<String, Set<String>> existingColumnsByTable(Connection db, DSLContext sql) throws SQLException {
         var result = new LinkedHashMap<String, Set<String>>();
         if (isSqlite()) {
@@ -1159,7 +1556,9 @@ public final class JdbcStorage implements Storage, AutoCloseable {
         return SchemaIntrospector.metadataSchema(db.getMetaData(), db.getCatalog(), db.getSchema());
     }
 
+    /** Internal signal raised when the physical database schema does not match declared models. */
     private static final class SchemaMismatch extends RuntimeException {
+        /** Creates a schema mismatch exception with an actionable recovery message. */
         SchemaMismatch() { super("Database schema differs from this project's persistent resources. Run 'jingle db sync' or 'jingle db-init'."); }
     }
 }

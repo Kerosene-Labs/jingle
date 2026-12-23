@@ -61,12 +61,23 @@ public final class WebUi {
     private final boolean hasAnyPublicAction;
     private volatile AuditReader auditReader;
 
-    /** The app name for a project that does not declare one: order_desk becomes Order desk. */
+    /**
+     * Returns the app name for a project that does not declare one (e.g. {@code order_desk} becomes
+     * {@code Order desk}).
+     *
+     * @param project project root path
+     * @return formatted human-readable application name
+     */
     public static String nameOf(Path project) {
         return Wording.label(String.valueOf(project.getFileName()));
     }
 
-    /** @param name the name of the app as people should read it */
+    /**
+     * Builds the web console UI model and renderer from a checked {@link Program}.
+     *
+     * @param program checked Jingle program
+     * @param name    the name of the app as people should read it
+     */
     public WebUi(Program program, String name) {
         this.program = Objects.requireNonNull(program, "program");
         this.console = Console.of(Inspection.of(program), name);
@@ -88,7 +99,13 @@ public final class WebUi {
         return this;
     }
 
-    /** Returns true for {@code /}, {@code /web}, and {@code /web/...} (including percent-encoded {@code /web}). */
+    /**
+     * Returns {@code true} for {@code /}, {@code /web}, and {@code /web/...} (including
+     * percent-encoded {@code /web}).
+     *
+     * @param target raw request target path
+     * @return {@code true} if this web UI owns the route
+     */
     public boolean handles(String target) {
         if (target == null) return false;
         String path = stripQuery(target);
@@ -100,8 +117,12 @@ public final class WebUi {
     }
 
     /**
-     * Resolves the declarative access rule ({@code "public"}, {@code "authenticated"}, or {@code "role:..."})
-     * required for a {@code /web} target after canonical percent-decoding.
+     * Resolves the declarative access rule ({@code "public"}, {@code "authenticated"}, or
+     * {@code "role:..."}) required for a {@code /web} target after canonical percent-decoding.
+     *
+     * @param method HTTP method name
+     * @param target raw request target path
+     * @return required access rule string
      */
     public String requiredAccess(String method, String target) {
         var segments = parseSegments(target);
@@ -269,7 +290,14 @@ public final class WebUi {
         return submit(section, action, body, contentType, hxRequest, caller);
     }
 
-    /** The answer when the transport refuses or fails a console request before this class can respond. */
+    /**
+     * Returns the HTML answer when the transport refuses or fails a console request before this
+     * class can respond, using the anonymous principal.
+     *
+     * @param status    HTTP status code
+     * @param hxRequest {@code true} when responding to an HTMX partial request
+     * @return formatted HTML error response
+     */
     public WebResponse failure(int status, boolean hxRequest) {
         return failure(status, hxRequest, Program.Principal.ANONYMOUS);
     }
@@ -300,6 +328,14 @@ public final class WebUi {
         return html(status, hxRequest ? HtmlRenderer.problemPanel(heading, detail) : renderer.message(heading, detail, caller));
     }
 
+    /**
+     * Builds a {@code 401} or {@code 403} HTML response (or HTMX panel fragment) based on whether
+     * {@code caller} is authenticated.
+     *
+     * @param caller    caller principal
+     * @param hxRequest {@code true} for HTMX partial responses
+     * @return unauthorized or forbidden HTML response
+     */
     private WebResponse authFailure(Program.Principal caller, boolean hxRequest) {
         int status = caller.isAuthenticated() ? 403 : 401;
         String heading = status == 401 ? "Please sign in first" : "You don't have permission to do that";
@@ -307,8 +343,20 @@ public final class WebUi {
         return html(status, hxRequest ? HtmlRenderer.problemPanel(heading, detail) : renderer.message(heading, detail, caller));
     }
 
+    /**
+     * Pairs a matched {@link Console.Section} with the remaining subpath beneath it.
+     *
+     * @param section   matched console section
+     * @param remainder trailing subpath after the section slug (empty string for exact match)
+     */
     private record SectionMatch(Console.Section section, String remainder) {}
 
+    /**
+     * Matches the longest section slug prefix in {@code trimmed}.
+     *
+     * @param trimmed path under {@code /web/} without leading or trailing slash
+     * @return matched section and remainder, or {@code null} if no section matches
+     */
     private SectionMatch matchSection(String trimmed) {
         Console.Section section = null;
         String remainder = "";
@@ -327,6 +375,13 @@ public final class WebUi {
         return section == null ? null : new SectionMatch(section, remainder);
     }
 
+    /**
+     * Canonically splits and percent-decodes a request target path into safe segments, rejecting
+     * empty interior segments, dot segments, slashes, backslashes, and NUL bytes.
+     *
+     * @param target raw request target
+     * @return decoded segment list, or {@code null} if malformed or unsafe
+     */
     private static List<String> parseSegments(String target) {
         if (target == null || target.isEmpty() || !target.startsWith("/")) return null;
         String path = stripQuery(target);
@@ -356,6 +411,15 @@ public final class WebUi {
         return out;
     }
 
+    /**
+     * Opens a single console action page (or executes it immediately if it is a no-input view).
+     *
+     * @param section   owning section
+     * @param action    target action
+     * @param caller    authenticated or anonymous principal
+     * @param hxRequest {@code true} for HTMX partial requests
+     * @return rendered HTML response
+     */
     private WebResponse open(Console.Section section, Console.Action action, Program.Principal caller, boolean hxRequest) {
         if (!caller.allows(action.operation().access())) return authFailure(caller, hxRequest);
         if (!action.view()) {
@@ -365,6 +429,19 @@ public final class WebUi {
         return html(pageStatus(outcome), renderer.action(section, action, renderer.content(outcome, action), caller));
     }
 
+    /**
+     * Decodes a submitted action form, validates inputs via {@link RequestBuilder}, evaluates the
+     * action through {@link Program#evaluate(Program.Input)}, and renders either field errors or
+     * the formatted outcome panel.
+     *
+     * @param section     owning section
+     * @param action      target action
+     * @param body        raw form body
+     * @param contentType request {@code Content-Type} header
+     * @param hxRequest   {@code true} for HTMX partial requests
+     * @param caller      caller principal
+     * @return rendered HTML response
+     */
     private WebResponse submit(Console.Section section, Console.Action action, String body, String contentType,
                                boolean hxRequest, Program.Principal caller) {
         var values = new LinkedHashMap<String, String>();
@@ -400,41 +477,95 @@ public final class WebUi {
                 Map.of(), HtmlRenderer.outcome(outcome, action), caller), hxRequest, caller);
     }
 
+    /**
+     * Returns either the bare panel fragment (for HTMX requests) or the full action page wrapper.
+     *
+     * @param status    HTTP status code
+     * @param section   owning section
+     * @param action    target action
+     * @param panel     rendered inner panel HTML
+     * @param hxRequest {@code true} to return only {@code panel}
+     * @param caller    caller principal
+     * @return HTML {@link WebResponse}
+     */
     private WebResponse answer(int status, Console.Section section, Console.Action action, String panel,
                                boolean hxRequest, Program.Principal caller) {
         return html(status, hxRequest ? panel : renderer.action(section, action, panel, caller));
     }
 
-    /** A 204 cannot carry the page that reports it. */
+    /**
+     * Converts {@code 204 No Content} to {@code 200 OK} because HTML responses cannot carry a body
+     * with status 204.
+     *
+     * @param outcome evaluated program outcome
+     * @return HTTP status code suitable for an HTML response
+     */
     private static int pageStatus(Program.Outcome outcome) {
         int status = outcome.response().status();
         return status == 204 ? 200 : status;
     }
 
+    /**
+     * Renders a {@code 404 Not Found} HTML page scoped to {@code caller}.
+     *
+     * @param caller caller principal
+     * @return 404 HTML response
+     */
     private WebResponse notFound(Program.Principal caller) {
         return html(404, renderer.message("We couldn't find that page",
                 "The address may be wrong, or the page may have moved.", caller));
     }
 
-    // Temporary, because browsers remember a permanent redirect for whatever runs on this port next.
+    /**
+     * Builds a temporary {@code 302 Found} redirect with {@code Cache-Control: no-store} so
+     * browsers never cache a permanent redirect for whatever runs on this port next.
+     *
+     * @param location redirect target URL
+     * @return bodyless 302 redirect response
+     */
     private static WebResponse redirect(String location) {
         return new WebResponse(302, null, Map.of("Location", location, "Cache-Control", "no-store"), null);
     }
 
+    /**
+     * Strips any {@code ?query} suffix from {@code target}.
+     *
+     * @param target raw request target
+     * @return path portion only
+     */
     private static String stripQuery(String target) {
         int q = target.indexOf('?');
         return q < 0 ? target : target.substring(0, q);
     }
 
+    /**
+     * Wraps an HTML body with the console's strict CSP, {@code nosniff}, and {@code no-store} headers.
+     *
+     * @param status HTTP status code
+     * @param body   rendered HTML document or fragment
+     * @return HTML {@link WebResponse}
+     */
     private static WebResponse html(int status, String body) {
         return new WebResponse(status, WebResponse.Content.HTML, HTML_HEADERS, body);
     }
 
-    /** Render the built-in sign-in page using the same CSP-safe layout and styling. */
+    /**
+     * Renders the built-in sign-in page using the same CSP-safe layout and styling.
+     *
+     * @param status HTTP status code (e.g. {@code 200}, {@code 401}, {@code 503})
+     * @param error  optional error message banner
+     * @return rendered login page {@link WebResponse}
+     */
     public WebResponse loginPage(int status, String error) {
         return html(status, renderer.login(error));
     }
 
+    /**
+     * Returns whether {@code section} backs a persistent resource collection with a list endpoint.
+     *
+     * @param section console section
+     * @return {@code true} if the section renders the collection table/drawer view
+     */
     private boolean isCollection(Console.Section section) {
         if (findAction(section, "GET", false) == null) return false;
         String resource = section.actions().getFirst().operation().resource();
@@ -442,6 +573,14 @@ public final class WebUi {
         return program.models().stream().anyMatch(m -> m.name().equals(resource));
     }
 
+    /**
+     * Finds the standard CRUD action matching {@code method} on the section's root or {@code /{id}} path.
+     *
+     * @param section console section
+     * @param method  HTTP method name
+     * @param withId  {@code true} to match {@code /{id}}, {@code false} for the collection root
+     * @return matching action, or {@code null} if absent
+     */
     private static Console.Action findAction(Console.Section section, String method, boolean withId) {
         String resource = section.actions().isEmpty() ? null : section.actions().getFirst().operation().resource();
         for (var action : section.actions()) {
@@ -455,11 +594,25 @@ public final class WebUi {
         return null;
     }
 
+    /**
+     * Finds the edit action ({@code PUT} preferred, otherwise {@code PATCH}) for {@code section}.
+     *
+     * @param section console section
+     * @return edit action, or {@code null} if neither exists
+     */
     private static Console.Action findEditAction(Console.Section section) {
         var replace = findAction(section, "PUT", true);
         return replace != null ? replace : findAction(section, "PATCH", true);
     }
 
+    /**
+     * Finds the best edit action ({@code PUT} or {@code PATCH}) permitted for {@code caller},
+     * falling back to the declared edit action if neither is allowed.
+     *
+     * @param section console section
+     * @param caller  caller principal
+     * @return edit action, or {@code null} if none exists
+     */
     private static Console.Action findEditAction(Console.Section section, Program.Principal caller) {
         var replace = findAction(section, "PUT", true);
         if (replace != null && caller.allows(replace.operation().access())) return replace;
@@ -468,6 +621,14 @@ public final class WebUi {
         return replace != null ? replace : update;
     }
 
+    /**
+     * Loads and renders the collection index page with records fetched as {@code caller}.
+     *
+     * @param section   collection section
+     * @param caller    caller principal
+     * @param hxRequest {@code true} for HTMX partial requests
+     * @return rendered collection HTML response
+     */
     private WebResponse openCollection(Console.Section section, Program.Principal caller, boolean hxRequest) {
         var listAction = findAction(section, "GET", false);
         if (!caller.allows(listAction.operation().access())) return authFailure(caller, hxRequest);
@@ -490,6 +651,13 @@ public final class WebUi {
         return html(pageStatus(outcome), renderer.collection(section, tableHtml, createAction, extraLinks, caller));
     }
 
+    /**
+     * Re-queries the collection list to emit an out-of-band HTMX table refresh after a drawer write.
+     *
+     * @param section collection section
+     * @param caller  caller principal
+     * @return OOB-wrapped table HTML fragment, or {@code null} if unavailable
+     */
     private String refreshedTable(Console.Section section, Program.Principal caller) {
         var listAction = findAction(section, "GET", false);
         if (listAction == null) return null;
@@ -499,6 +667,16 @@ public final class WebUi {
         return renderer.collectionTable(section, outcome, true);
     }
 
+    /**
+     * Fetches a single record and renders its slide-over drawer (edit form when permitted,
+     * otherwise read-only details), appending admin-only audit history when available.
+     *
+     * @param section   collection section
+     * @param recordId  record identifier
+     * @param caller    caller principal
+     * @param hxRequest {@code true} for HTMX partial requests
+     * @return rendered drawer HTML fragment
+     */
     private WebResponse openRecordDrawer(Console.Section section, String recordId, Program.Principal caller, boolean hxRequest) {
         var findAction = findAction(section, "GET", true);
         var editAction = findEditAction(section, caller);
@@ -540,6 +718,13 @@ public final class WebUi {
         return html(200, renderer.drawer(title, bodyHtml, deleteHref, findAction.noun(), null));
     }
 
+    /**
+     * Parses query-string parameters from {@code target} into a last-value-wins map.
+     *
+     * @param target raw request target
+     * @return decoded query parameter map
+     * @throws FormDecoder.FormException if the query string contains invalid encoding
+     */
     private static Map<String, String> queryParams(String target) {
         int q = target.indexOf('?');
         if (q < 0 || q == target.length() - 1) return Map.of();
@@ -551,6 +736,13 @@ public final class WebUi {
         return map;
     }
 
+    /**
+     * Parses a numeric {@code limit} query parameter, clamping valid values to {@code 1..200}.
+     *
+     * @param raw      raw parameter string
+     * @param fallback default value when {@code raw} is missing or non-numeric
+     * @return bounded limit integer
+     */
     private static int parseLimit(String raw, int fallback) {
         if (raw == null || raw.isBlank()) return fallback;
         try {
@@ -560,6 +752,17 @@ public final class WebUi {
         }
     }
 
+    /**
+     * Handles {@code POST /web/{section}/_create}, returning validation errors in the drawer or
+     * closing the drawer with an OOB table refresh on success.
+     *
+     * @param section      collection section
+     * @param createAction POST create action
+     * @param body         raw form body
+     * @param contentType  request {@code Content-Type} header
+     * @param caller       caller principal
+     * @return rendered drawer HTML response
+     */
     private WebResponse submitCreateDrawer(Console.Section section, Console.Action createAction,
                                            String body, String contentType, Program.Principal caller) {
         var values = new LinkedHashMap<String, String>();
@@ -600,6 +803,18 @@ public final class WebUi {
         return html(200, renderer.drawerEmpty(refreshedTable(section, caller)));
     }
 
+    /**
+     * Handles {@code POST /web/{section}/_record/{id}}, applying edits via {@code editAction} and
+     * returning either validation errors in the drawer or an empty drawer with OOB table refresh.
+     *
+     * @param section     collection section
+     * @param editAction  PUT or PATCH edit action
+     * @param recordId    target record ID
+     * @param body        raw form body
+     * @param contentType request {@code Content-Type} header
+     * @param caller      caller principal
+     * @return rendered drawer HTML response
+     */
     private WebResponse submitEditDrawer(Console.Section section, Console.Action editAction, String recordId,
                                          String body, String contentType, Program.Principal caller) {
         String encodedId = FormDecoder.encodeComponent(recordId);
@@ -643,6 +858,16 @@ public final class WebUi {
         return html(200, renderer.drawerEmpty(refreshedTable(section, caller)));
     }
 
+    /**
+     * Handles {@code POST /web/{section}/_record/{id}/delete}, executing the DELETE action and
+     * closing the drawer with an OOB table refresh on success.
+     *
+     * @param section      collection section
+     * @param deleteAction DELETE action
+     * @param recordId     target record ID
+     * @param caller       caller principal
+     * @return rendered drawer HTML response
+     */
     private WebResponse submitDeleteDrawer(Console.Section section, Console.Action deleteAction,
                                            String recordId, Program.Principal caller) {
         String encodedId = FormDecoder.encodeComponent(recordId);
@@ -655,6 +880,13 @@ public final class WebUi {
         return html(200, renderer.drawerEmpty(refreshedTable(section, caller)));
     }
 
+    /**
+     * Builds a {@code 405 Method Not Allowed} HTML response with an {@code Allow} header.
+     *
+     * @param allow  permitted HTTP methods header value
+     * @param caller caller principal
+     * @return 405 HTML response
+     */
     private WebResponse methodNotAllowed(String allow, Program.Principal caller) {
         var headers = new LinkedHashMap<>(HTML_HEADERS);
         headers.put("Allow", allow);
@@ -662,6 +894,14 @@ public final class WebUi {
                 renderer.message("This page can't do that", "Go back and use the form on the page.", caller));
     }
 
+    /**
+     * Loads a bundled static web asset (HTMX, console JS, or CSS) from the classpath as UTF-8.
+     *
+     * @param name asset file name under {@value #ASSETS_DIR}
+     * @return UTF-8 asset contents
+     * @throws IllegalStateException if the resource is missing from the classpath
+     * @throws UncheckedIOException  if reading the resource stream fails
+     */
     private static String loadAsset(String name) {
         String resource = ASSETS_DIR + name;
         try (InputStream in = WebUi.class.getResourceAsStream(resource)) {

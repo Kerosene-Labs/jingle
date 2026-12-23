@@ -13,9 +13,16 @@ final class Wording {
     private static final Map<String, String> IRREGULAR = Map.of(
             "people", "person", "children", "child", "mice", "mouse", "analyses", "analysis");
 
+    /** Utility class; not instantiable. */
     private Wording() {}
 
-    /** Splits unit_price, unitPrice and unit-price into lower-case words, keeping initialisms such as ID. */
+    /**
+     * Splits {@code unit_price}, {@code unitPrice}, and {@code unit-price} into lower-case words,
+     * keeping known initialisms such as {@code ID} and {@code URL} upper-cased.
+     *
+     * @param name source identifier
+     * @return space-separated words
+     */
     static String words(String name) {
         var out = new StringBuilder();
         String spaced = name.replaceAll("([A-Z]+)([A-Z][a-z])", "$1 $2").replaceAll("([a-z0-9])([A-Z])", "$1 $2");
@@ -58,7 +65,13 @@ final class Wording {
         return words.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-");
     }
 
-    /** The singular of a plural path segment, or null when the segment does not name a collection. */
+    /**
+     * Returns the singular of a plural path segment, or {@code null} when the segment does not name
+     * a collection.
+     *
+     * @param segment raw path segment
+     * @return singularized phrase, or {@code null}
+     */
     static String singular(String segment) {
         String words = words(segment);
         int start = words.lastIndexOf(' ') + 1;
@@ -73,6 +86,13 @@ final class Wording {
         return null;
     }
 
+    /**
+     * Generates candidate singular forms for a lowercase English plural word by stripping {@code ies},
+     * {@code es}, or trailing {@code s}.
+     *
+     * @param word lowercase word to singularize
+     * @return list of candidate singular strings
+     */
     private static List<String> candidates(String word) {
         if (word.endsWith("ies")) return List.of(word.substring(0, word.length() - 3) + "y");
         // Addresses, statuses, boxes and dishes drop "es". Messages, houses and sizes drop "s".

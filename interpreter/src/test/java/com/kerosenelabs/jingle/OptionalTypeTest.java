@@ -4,8 +4,16 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@code Optional of T} return types, {@code present}/{@code absent} constructors,
+ * exhaustive {@code match} expressions, and type checking of optional match arms.
+ */
 class OptionalTypeTest {
 
+    /**
+     * Verifies exhaustive matching on {@code present} and {@code absent} for
+     * {@code Optional of Text} and confirms semantic model symbol population.
+     */
     @Test
     void matchesPresentAndAbsentExhaustively() {
         var program = Program.parse("""
@@ -36,6 +44,10 @@ class OptionalTypeTest {
         assertFalse(SemanticModel.of(program).symbols().isEmpty());
     }
 
+    /**
+     * Verifies matching {@code Optional of Number} with {@code on absent} listed before
+     * {@code on present} and binding the numeric payload correctly.
+     */
     @Test
     void supportsOptionalLocalBindingsAndNumberPayload() {
         var program = Program.parse("""
@@ -60,6 +72,10 @@ class OptionalTypeTest {
         assertEquals(0L, program.evaluate("/api/double?n=-3").response().body().get("value"));
     }
 
+    /**
+     * Verifies that missing {@code on absent} arms, duplicate {@code on absent} arms,
+     * and mismatched {@code present(...)} payload types fail with {@link SourceError}.
+     */
     @Test
     void rejectsMissingDuplicateAndMistypedOptionalCases() {
         assertThrows(SourceError.class, () -> Program.parse("""

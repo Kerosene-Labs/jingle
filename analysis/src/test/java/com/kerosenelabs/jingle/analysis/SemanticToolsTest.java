@@ -10,9 +10,14 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Exercise the semantic tools over a real example project. */
+/** Exercises {@link SemanticTools} and {@link Importables} over example projects and synthetic resources. */
 class SemanticToolsTest {
 
+    /**
+     * Verifies symbol selection, hover text, signature formatting, references, and completion at positions in the analysis example.
+     *
+     * @throws Exception if loading the example project fails
+     */
     @Test
     void selectsHoveresAndCompletes() throws Exception {
         var analysis = new StaticAnalysis(Sources.load(Path.of("../docs/examples/analysis")));
@@ -30,6 +35,11 @@ class SemanticToolsTest {
         tools.complete(file, new Position(14, 10), false);
     }
 
+    /**
+     * Verifies signature help is returned with label and parameter labels at call sites in the analysis example.
+     *
+     * @throws Exception if loading the example project fails
+     */
     @Test
     void signatureHelpAtACallSite() throws Exception {
         var analysis = new StaticAnalysis(Sources.load(Path.of("../docs/examples/analysis")));
@@ -42,6 +52,7 @@ class SemanticToolsTest {
         assertNotNull(help.get().labels());
     }
 
+    /** Verifies scheduled jobs avoid {@code JGL301}, access rules appear in hover text, payload variants format signatures, and {@code choice}/{@code type} files are importable. */
     @Test
     void tracksScheduledJobsAccessRulesPayloadVariantsAndNestedChoices() {
         var checker = new com.kerosenelabs.jingle.ResourceChecker();

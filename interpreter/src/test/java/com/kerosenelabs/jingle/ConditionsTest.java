@@ -6,8 +6,21 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests inclusive ordered comparisons, boolean logical operators and precedence,
+ * short-circuit evaluation, {@code else if} chains, semantic guards, and invalid
+ * condition syntax/type rejection.
+ */
 class ConditionsTest {
 
+    /**
+     * Verifies {@code is less than or equal to} and {@code is greater than or equal to}
+     * at boundary values below, equal to, and above the threshold.
+     *
+     * @param value input number passed as query parameter {@code n}
+     * @param le    expected result of {@code n is less than or equal to 10}
+     * @param ge    expected result of {@code n is greater than or equal to 10}
+     */
     @ParameterizedTest
     @CsvSource({
             "0, true, false",
@@ -28,6 +41,10 @@ class ConditionsTest {
         assertEquals(ge, body.get("ge"));
     }
 
+    /**
+     * Verifies precedence ({@code not} tighter than {@code and} tighter than {@code or}),
+     * parenthesized grouping, negated disjunction, and double negation.
+     */
     @Test
     void supportsLogicalOperatorsPrecedenceAndGrouping() {
         var program = Program.parse("""
@@ -49,6 +66,10 @@ class ConditionsTest {
         assertEquals(true, body.get("dbl"));
     }
 
+    /**
+     * Verifies that {@code and} and {@code or} short-circuit and do not invoke a
+     * right-hand function that would otherwise trigger a text-expansion failure.
+     */
     @Test
     void shortCircuitsAndAndOr() {
         var program = Program.parse("""
@@ -74,6 +95,13 @@ class ConditionsTest {
         assertEquals(true, body.get("orRes"));
     }
 
+    /**
+     * Verifies multi-branch {@code if} / {@code else if} / {@code else} chains in both
+     * functions and endpoints across all classification ranges.
+     *
+     * @param value    input number passed as query parameter {@code n}
+     * @param expected expected branch label returned by both endpoint and function
+     */
     @ParameterizedTest
     @CsvSource({
             "-5, negative",
@@ -116,6 +144,10 @@ class ConditionsTest {
         assertEquals(expected, body.get("fn"));
     }
 
+    /**
+     * Verifies that shared boolean declarations accept compound conditions and that
+     * {@code equal} remains usable as an ordinary identifier outside comparison phrases.
+     */
     @Test
     void supportsSharedConditionInitializersAndContextualEqualIdentifier() {
         var program = Program.parse("""
@@ -130,6 +162,10 @@ class ConditionsTest {
         assertEquals(true, body.get("fallback"));
     }
 
+    /**
+     * Verifies that {@link SemanticModel} records symbols and references for functions
+     * containing chained {@code if} / {@code else if} / {@code else} branches.
+     */
     @Test
     void buildsSemanticGuardsForFunctionBranches() {
         var program = Program.parse("""
@@ -151,6 +187,11 @@ class ConditionsTest {
         assertFalse(model.references().isEmpty());
     }
 
+    /**
+     * Verifies that non-boolean logical operands, ordered comparisons on {@code Text},
+     * malformed comparison syntax, unclosed parentheses, and mismatched branch return
+     * types are rejected with {@link SourceError}.
+     */
     @Test
     void rejectsInvalidConditionTypesAndSyntax() {
         assertThrows(SourceError.class, () -> Program.parse("""

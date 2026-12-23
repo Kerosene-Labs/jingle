@@ -23,7 +23,14 @@ final class UserCommands {
         this.opener = opener;
     }
 
-    /** Creates a new user account, requiring at least an 8-character password. */
+    /**
+     * Creates a new user account, requiring at least an 8-character password via {@code --password}
+     * or {@code JINGLE_USER_PASSWORD}. Defaults the role to {@code "user"} when {@code --role} is omitted.
+     *
+     * @param input parsed CLI arguments containing {@code PROJECT} and {@code EMAIL}
+     * @throws IOException    if the password is shorter than 8 characters or database access fails
+     * @throws UsageException if no password is provided
+     */
     void add(Arguments input) throws IOException {
         String password = input.value("password").orElseGet(() -> System.getenv("JINGLE_USER_PASSWORD"));
         if (password == null || password.isEmpty()) {
@@ -41,7 +48,12 @@ final class UserCommands {
         }
     }
 
-    /** Lists all user accounts (email, role, and UUID) without exposing password hashes. */
+    /**
+     * Lists all user accounts (email, role, and UUID) without exposing password hashes.
+     *
+     * @param input parsed CLI arguments containing {@code PROJECT}
+     * @throws IOException if opening or querying the auth store fails
+     */
     void list(Arguments input) throws IOException {
         try (var db = opener.open(input)) {
             var auth = db.auth();
@@ -57,7 +69,12 @@ final class UserCommands {
         }
     }
 
-    /** Removes a user account and cascades to its active sessions. */
+    /**
+     * Removes a user account by email and cascades deletion to its active sessions.
+     *
+     * @param input parsed CLI arguments containing {@code PROJECT} and {@code EMAIL}
+     * @throws IOException if opening or updating the auth store fails
+     */
     void remove(Arguments input) throws IOException {
         try (var db = opener.open(input)) {
             var auth = db.auth();

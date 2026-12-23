@@ -200,6 +200,14 @@ final class Persistence {
         return new Storage.Call(model, operation, id, fields, after, (int) limit, actor);
     }
 
+    /**
+     * Validates and parses a canonical hyphenated UUID string.
+     *
+     * @param value candidate UUID string, or {@code null}
+     * @param field input field name for error reporting
+     * @return parsed {@link UUID}, or {@code null} if {@code value} is {@code null}
+     * @throws Request.BadInput with {@code invalid_input} if the string is not a valid UUID
+     */
     private static UUID uuid(Object value, String field) {
         if (value == null) return null;
         var text = (String) value;
@@ -207,6 +215,13 @@ final class Persistence {
         return UUID.fromString(text);
     }
 
+    /**
+     * Creates a synthetic identifier token anchored at {@code at} for generated persistence inputs.
+     *
+     * @param name synthetic input name (e.g. {@code "id"}, {@code "after"}, {@code "limit"})
+     * @param at   declaration token providing source coordinates
+     * @return synthetic {@link Token}
+     */
     private static Token synthetic(String name, Token at) {
         return new Token(Lexer.Kind.NAME, name, at.line(), at.column(), at.file());
     }

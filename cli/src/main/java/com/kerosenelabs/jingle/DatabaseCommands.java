@@ -22,6 +22,13 @@ final class DatabaseCommands {
     /** Functional handle opening a configured {@link JdbcStorage} for the current CLI invocation. */
     @FunctionalInterface
     interface StorageOpener {
+        /**
+         * Opens a {@link JdbcStorage} backed by the project database specified in {@code input}.
+         *
+         * @param input parsed CLI arguments carrying project path and optional {@code --database} override
+         * @return open database storage handle (caller is responsible for closing it)
+         * @throws IOException if the database cannot be opened or configured
+         */
         JdbcStorage open(Arguments input) throws IOException;
     }
 
@@ -38,7 +45,12 @@ final class DatabaseCommands {
         this.opener = opener;
     }
 
-    /** Runs {@code jingle db-init} or {@code jingle db init}. */
+    /**
+     * Runs {@code jingle db-init} or {@code jingle db init} to create the initial database schema.
+     *
+     * @param input parsed CLI arguments for the command
+     * @throws IOException if opening or initializing the database fails
+     */
     void init(Arguments input) throws IOException {
         try (var db = opener.open(input)) {
             db.initialize();
@@ -46,7 +58,14 @@ final class DatabaseCommands {
         System.out.println(console.green("Database schema ready."));
     }
 
-    /** Dispatches {@code jingle db ACTION} subcommands. */
+    /**
+     * Dispatches {@code jingle db ACTION} subcommands ({@code init}, {@code status}, {@code sync},
+     * {@code backup}, {@code backups}, or {@code restore}).
+     *
+     * @param input parsed CLI arguments containing {@code ACTION} and optional flags
+     * @throws IOException    if a database or backup I/O operation fails
+     * @throws UsageException if {@code ACTION} is not one of the supported subcommands
+     */
     void manage(Arguments input) throws IOException {
         String action = input.argument("ACTION");
         boolean jsonOut = input.has("json");
@@ -61,7 +80,14 @@ final class DatabaseCommands {
         }
     }
 
-    /** Runs {@code jingle audit} to inspect recent {@code _jingle_audit_log} mutations. */
+    /**
+     * Runs {@code jingle audit} to inspect recent {@code _jingle_audit_log} mutations.
+     *
+     * @param input parsed CLI arguments containing optional {@code --limit} (1..200, default 50),
+     *              {@code --resource}, {@code --record}, and {@code --json}
+     * @throws IOException    if opening or querying the audit log fails
+     * @throws UsageException if {@code --limit} is not an integer between 1 and 200
+     */
     void audit(Arguments input) throws IOException {
         int limit = 50;
         var rawLimit = input.value("limit");
@@ -93,6 +119,13 @@ final class DatabaseCommands {
         }
     }
 
+    /**
+     * Prints active table row counts, missing/retired columns, retired tables, and pending schema actions.
+     *
+     * @param input   parsed CLI arguments
+     * @param jsonOut {@code true} to emit JSON instead of human-readable text
+     * @throws IOException if querying schema status fails
+     */
     private void status(Arguments input, boolean jsonOut) throws IOException {
         try (var db = opener.open(input)) {
             var status = db.status();
@@ -124,6 +157,13 @@ final class DatabaseCommands {
         }
     }
 
+    /**
+     * Plans ({@code --plan}) or applies pending schema migrations with an automatic safety backup.
+     *
+     * @param input   parsed CLI arguments
+     * @param jsonOut {@code true} to emit JSON instead of human-readable text
+     * @throws IOException if planning or applying schema updates fails
+     */
     private void sync(Arguments input, boolean jsonOut) throws IOException {
         boolean dryRun = input.has("plan");
         try (var db = opener.open(input)) {
@@ -146,6 +186,13 @@ final class DatabaseCommands {
         }
     }
 
+    /**
+     * Creates a database backup at {@code --out} or the default backups directory.
+     *
+     * @param input   parsed CLI arguments
+     * @param jsonOut {@code true} to emit JSON instead of human-readable text
+     * @throws IOException if creating the backup file fails
+     */
     private void backup(Arguments input, boolean jsonOut) throws IOException {
         Path destination = input.value("out").map(Path::of).orElse(null);
         try (var db = opener.open(input)) {
@@ -158,6 +205,13 @@ final class DatabaseCommands {
         }
     }
 
+    /**
+     * Lists available database backups with file paths, byte sizes, and modification timestamps.
+     *
+     * @param input   parsed CLI arguments
+     * @param jsonOut {@code true} to emit JSON instead of human-readable text
+     * @throws IOException if listing backup files fails
+     */
     private void backups(Arguments input, boolean jsonOut) throws IOException {
         try (var db = opener.open(input)) {
             var list = db.backups();
@@ -175,6 +229,14 @@ final class DatabaseCommands {
         }
     }
 
+    /**
+     * Restores the database from {@code --file BACKUP}, creating a safety backup when applicable.
+     *
+     * @param input   parsed CLI arguments requiring {@code --file}
+     * @param jsonOut {@code true} to emit JSON instead of human-readable text
+     * @throws IOException    if restoring from the backup file fails
+     * @throws UsageException if {@code --file} is omitted
+     */
     private void restore(Arguments input, boolean jsonOut) throws IOException {
         String rawFile = input.value("file").orElseThrow(() ->
                 new UsageException("Provide --file BACKUP for 'jingle db restore'."));

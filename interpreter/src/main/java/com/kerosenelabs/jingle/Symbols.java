@@ -14,8 +14,23 @@ import java.util.TreeSet;
 
 /** One resource's declaration pass, followed by dependency-ordered checking and linking. */
 final class Symbols {
+    /**
+     * Deferred declaration entry awaiting dependency-ordered type checking.
+     *
+     * @param name       declaration name token
+     * @param parameters ordered parameter declarations (empty for shared constants)
+     * @param function   {@code true} for a function, {@code false} for a shared constant
+     * @param result     declared return or value type
+     * @param body       saved parser positioned at the start of the declaration body
+     */
     private record Declaration(Token name, Map<String, Property> parameters, boolean function, Type result, Parser body) {}
 
+    /**
+     * Pending import statement paired with its decoded target path text.
+     *
+     * @param statement parsed import AST node
+     * @param path      decoded path literal text
+     */
     private record RequestedImport(Import statement, String path) {}
 
     private final List<RequestedImport> requests = new ArrayList<>();
@@ -65,11 +80,24 @@ final class Symbols {
         resolved.put(definition.name().text(), definition);
     }
 
+    /**
+     * Records a declared name in this scope's namespace, rejecting duplicate declarations.
+     *
+     * @param name declaration name token
+     * @throws SourceError with {@code JGL110} if {@code name} is already declared in this scope
+     */
     private void register(Token name) {
         var previous = names.putIfAbsent(name.text(), name);
         if (previous != null) throw alreadyDeclared(name, previous);
     }
 
+    /**
+     * Builds a {@code JGL110} duplicate-declaration diagnostic pointing to the earlier declaration.
+     *
+     * @param name     conflicting declaration token
+     * @param previous earlier declaration token with the same name
+     * @return constructed {@link SourceError}
+     */
     private static SourceError alreadyDeclared(Token name, Token previous) {
         return new SourceError(name, "JGL110", "Name '" + name.text()
                 + "' was already declared at " + previous.location() + ".");
@@ -85,7 +113,14 @@ final class Symbols {
         requests.add(new RequestedImport(statement, path));
     }
 
-    /** Link every import against the loaded files. Standalone source has none to import from. */
+    /**
+     * Links every queued import against the loaded project files and shapes. Standalone sources
+     * have no files to import from.
+     *
+     * @param files  all loaded project source keys (empty for standalone source)
+     * @param shapes project-wide declared {@code type} and {@code choice} shapes
+     * @throws SourceError with {@code JGL205} or {@code JGL110} on invalid, private, missing, or colliding imports
+     */
     void linkImports(Set<String> files, Map<String, Shape> shapes) {
         imports.clear();
         for (var request : requests) {
@@ -99,6 +134,16 @@ final class Symbols {
         }
     }
 
+    /**
+     * Resolves a single import request to the declaration token it targets, enforcing project
+     * presence, canonical paths, resource privacy, and symbol existence.
+     *
+     * @param request queued import statement and decoded path
+     * @param files   all loaded project source keys
+     * @param shapes  project-wide declared shapes
+     * @return target declaration token
+     * @throws SourceError with {@code JGL205} if the import is invalid, private, or cannot be resolved
+     */
     private Token declarationOf(RequestedImport request, Set<String> files, Map<String, Shape> shapes) {
         Token name = request.statement().name();
         Token path = request.statement().path();
@@ -126,7 +171,15 @@ final class Symbols {
                 request, helper, type, importable(target, request, shapes));
     }
 
-    /** Names the request could import from its target instead. */
+    /**
+     * Returns candidate names the request could import from {@code target} instead.
+     * Excludes resource types when the importing file is a helper file.
+     *
+     * @param target  resolved target source key
+     * @param request failing import request
+     * @param shapes  project-wide declared shapes
+     * @return sorted list of available importable names
+     */
     private List<String> importable(String target, RequestedImport request, Map<String, Shape> shapes) {
         String file = request.statement().name().file();
         var found = new TreeSet<String>();
@@ -138,7 +191,15 @@ final class Symbols {
         return List.copyOf(found);
     }
 
-    /** The declaration to import instead. When a helper and a type share the name, the requested path decides. */
+    /**
+     * Chooses the best replacement declaration for a broken import. When both a helper and a type
+     * share the same name, the requested path determines which one is suggested.
+     *
+     * @param request failing import request
+     * @param helper  matching helper declaration token, or {@code null}
+     * @param type    matching type declaration token, or {@code null}
+     * @return suggested declaration token, or {@code null}
+     */
     private Token replacement(RequestedImport request, Token helper, Token type) {
         String file = request.statement().name().file();
         if (type == null || importLine(type, file, request) == null) return helper;
@@ -146,13 +207,28 @@ final class Symbols {
         return meansType || importLine(helper, file, request) == null ? type : helper;
     }
 
-    /** The line that makes a declaration visible in a file, or null when there is none to offer. */
+    /**
+     * Builds the import statement line that makes {@code declaration} visible in {@code file}, or
+     * returns {@code null} when it is already local, private, unreachable, or shadowed.
+     *
+     * @param declaration target declaration token, or {@code null}
+     * @param file        source key of the importing file
+     * @param replaced    import request being replaced (ignored when checking name collisions), or {@code null}
+     * @return import line string, or {@code null}
+     */
     private String importLine(Token declaration, String file, RequestedImport replaced) {
         if (declaration == null || declaration.file().equals(file) || ImportPath.isPrivate(file, declaration.file())) return null;
         return isTaken(declaration.text(), file, replaced) ? null : ImportPath.line(file, declaration);
     }
 
-    /** Whether the file already declares or imports this name, apart from the import being replaced. */
+    /**
+     * Reports whether {@code file} already declares or imports {@code name}, excluding {@code replaced}.
+     *
+     * @param name     candidate identifier name
+     * @param file     source key of the importing file
+     * @param replaced import request being replaced, or {@code null}
+     * @return {@code true} if the name is already taken in {@code file}
+     */
     private boolean isTaken(String name, String file, RequestedImport replaced) {
         Token declared = names.get(name);
         if (declared != null && declared.file().equals(file)) return true;
@@ -160,7 +236,14 @@ final class Symbols {
                 && other.statement().name().text().equals(name) && other.statement().name().file().equals(file));
     }
 
-    /** The declaration that already has this name in a file, when that alone stops the import. Null otherwise. */
+    /**
+     * Returns the local declaration or linked import that blocks importing {@code declaration} into
+     * {@code file}, or {@code null} if nothing blocks it or the target is unreachable.
+     *
+     * @param declaration desired declaration token, or {@code null}
+     * @param file        source key of the importing file
+     * @return blocking declaration token, or {@code null}
+     */
     private Token blocking(Token declaration, String file) {
         if (declaration == null || ImportPath.isPrivate(file, declaration.file())
                 || ImportPath.line(file, declaration) == null) return null;
@@ -170,6 +253,18 @@ final class Symbols {
         return linked == null ? null : linked.declaration();
     }
 
+    /**
+     * Builds a {@code JGL205} error for an invalid import, attaching a suggested replacement line
+     * when one can be computed.
+     *
+     * @param token      offending import token
+     * @param problem    description of the import failure
+     * @param request    failing import request
+     * @param helper     matching helper declaration token, or {@code null}
+     * @param type       matching type declaration token, or {@code null}
+     * @param candidates alternative importable names from the target file
+     * @return constructed {@link SourceError}
+     */
     private SourceError wrongImport(Token token, String problem, RequestedImport request, Token helper, Token type,
                                     List<String> candidates) {
         Token replacement = replacement(request, helper, type);
@@ -230,7 +325,13 @@ final class Symbols {
                 null, List.copyOf(linkedJobs));
     }
 
-    /** Unused imports in source order. Skip files with an unresolved endpoint, because it may hide a use. */
+    /**
+     * Reports unused imports in source order as {@link SourceError#UNUSED_IMPORT} ({@code JGL206}).
+     * Skips files that had an unresolved endpoint error because that error may mask a use.
+     *
+     * @param failures previously collected endpoint and response failures
+     * @return unused-import diagnostics
+     */
     List<SourceError> unusedImports(List<SourceError> failures) {
         var unresolved = new HashSet<String>();
         for (var failure : failures) if (failure.field() == null) unresolved.add(failure.file());
@@ -240,7 +341,14 @@ final class Symbols {
                 .toList();
     }
 
-    /** Locals, then the helpers this file declares or imports. */
+    /**
+     * Returns all names visible in {@code file}: the given local bindings plus helpers declared in
+     * or imported into {@code file}.
+     *
+     * @param locals local variable and parameter names in scope
+     * @param file   source key of the referencing file
+     * @return sorted set of visible names
+     */
     Set<String> visible(Set<String> locals, String file) {
         var visible = new TreeSet<>(locals);
         for (var name : names.values()) if (isVisible(name, file)) visible.add(name.text());
@@ -260,12 +368,24 @@ final class Symbols {
         return visible;
     }
 
+    /**
+     * Reports whether {@code declaration} is visible to {@code file} either locally or via a linked import.
+     *
+     * @param declaration target declaration token
+     * @param file        source key of the referencing file
+     * @return {@code true} if visible
+     */
     private boolean isVisible(Token declaration, String file) {
         if (Objects.equals(declaration.file(), file)) return true;
         var linked = imports.getOrDefault(file, Map.of()).get(declaration.text());
         return linked != null && linked.declaration().equals(declaration);
     }
 
+    /**
+     * Marks the linked import matching {@code reference} as used so it is not flagged with {@code JGL206}.
+     *
+     * @param reference identifier token that referenced the imported symbol
+     */
     private void markUsed(Token reference) {
         var linked = imports.getOrDefault(reference.file(), Map.of()).get(reference.text());
         if (linked != null) used.add(linked.name());
